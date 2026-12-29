@@ -19,7 +19,8 @@ services:
       DATABASE_URL: postgresql://erp:${DB_PASSWORD}@db:5432/erp
       # 用 HTTPS 域名访问时改为 true
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-    ports: ['3000:3000']
+    # 默认只有本机能打开;要给局域网里的同事用时,在 .env 里设 APP_BIND=0.0.0.0
+    ports: ['${APP_BIND:-127.0.0.1}:3000:3000']
     restart: unless-stopped
 volumes:
   db:
