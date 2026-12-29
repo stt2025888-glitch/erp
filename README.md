@@ -15,6 +15,8 @@ docker compose up --build
 打开 http://localhost:3000 ,第一次会要求设定公司、本位币和老板账号。
 **设定完成前不要让外人访问到这个地址**,因为最先打开的人可以建立老板账号。
 
+不用 Docker 直接运行时,设 `HOST=127.0.0.1` 可以只让本机打开。
+
 ## 开发
 
 需要 Node 22 和 PostgreSQL 16。
