@@ -3,6 +3,7 @@ import {
   CheckOutlined,
   EnvironmentOutlined,
   InboxOutlined,
+  PlusOutlined,
   ShopOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
@@ -71,14 +72,30 @@ export function HomePage() {
   ];
   const showSteps = me.isBoss && (!ready || steps.some((s) => !s.done));
 
+  const shortcuts = [
+    { key: 'customers', permission: 'customer.edit' },
+    { key: 'products', permission: 'product.edit' },
+    { key: 'boms', permission: 'bom.edit' },
+  ] as const;
   const finished = steps.filter((x) => x.done).length;
 
   return (
     <>
       <section className="hero">
         <RouteLines />
-        <h1>{t('home.hello', { name: me.name })}</h1>
-        <p>{new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', { dateStyle: 'full' }).format(new Date())}</p>
+        <div>
+          <h1>{t('home.hello', { name: me.name })}</h1>
+          <p>{new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', { dateStyle: 'full' }).format(new Date())}</p>
+        </div>
+        <div className="hero-actions">
+          {shortcuts
+            .filter((s) => can(s.permission))
+            .map((s) => (
+              <Link key={s.key} to={`/${s.key}?open=new`}>
+                <PlusOutlined /> {t('home.new', { name: t(s.key) })}
+              </Link>
+            ))}
+        </div>
       </section>
       {counted.length > 0 && (
         <div className="counts">

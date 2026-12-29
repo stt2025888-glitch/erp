@@ -8,14 +8,24 @@ import { errorText, useI18n, type Key } from '../i18n';
 import { SourceSelect } from '../master/fields';
 import { PageHead } from '../ui';
 
-const TEXT_FIELDS: [string, number][] = [
-  ['nameZh', 12],
-  ['nameEn', 12],
-  ['addressZh', 24],
-  ['addressEn', 24],
-  ['phone', 8],
-  ['email', 8],
-  ['taxNo', 8],
+const SECTIONS: { title: Key; fields: [string, number][] }[] = [
+  {
+    title: 'sec.basic',
+    fields: [
+      ['nameZh', 12],
+      ['nameEn', 12],
+      ['addressZh', 24],
+      ['addressEn', 24],
+    ],
+  },
+  {
+    title: 'sec.contactInfo',
+    fields: [
+      ['phone', 8],
+      ['email', 8],
+      ['taxNo', 8],
+    ],
+  },
 ];
 
 export function CompanyPage() {
@@ -45,7 +55,7 @@ export function CompanyPage() {
   return (
     <>
       <PageHead title={t('company')} />
-      <div className="panel panel-pad" style={{ maxWidth: 860 }}>
+      <div style={{ maxWidth: 860 }}>
         <FailureAlert
           code={failure}
           onReload={() => {
@@ -54,33 +64,42 @@ export function CompanyPage() {
           }}
         />
         <Form form={form} layout="vertical" disabled={!canEdit} onFinish={save}>
-          <GridRow gutter={16}>
-            {TEXT_FIELDS.map(([name, span]) => (
-              <Col xs={24} md={span} key={name}>
-                <Form.Item name={name} label={t(`f.${name}` as Key)} required={name === 'nameZh'}>
-                  <Input />
+          {SECTIONS.map((section) => (
+            <section key={section.title} className="form-card">
+              <h2>{t(section.title)}</h2>
+              <GridRow gutter={16}>
+                {section.fields.map(([name, span]) => (
+                  <Col xs={24} md={span} key={name}>
+                    <Form.Item name={name} label={t(`f.${name}` as Key)} required={name === 'nameZh'}>
+                      <Input />
+                    </Form.Item>
+                  </Col>
+                ))}
+              </GridRow>
+            </section>
+          ))}
+          <section className="form-card">
+            <h2>{t('f.baseCurrencyCode')}</h2>
+            <GridRow gutter={16}>
+              <Col xs={24} md={12}>
+                <Form.Item
+                  name="baseCurrencyCode"
+                  aria-label={t('f.baseCurrencyCode')}
+                  extra={t(locked ? 'hint.baseCurrencyLocked' : 'hint.baseCurrency')}
+                >
+                  <SourceSelect source={{ lookup: 'currencies', by: 'code' }} disabled={locked || !canEdit} />
                 </Form.Item>
               </Col>
-            ))}
-            <Col xs={24} md={12}>
-              <Form.Item
-                name="baseCurrencyCode"
-                label={t('f.baseCurrencyCode')}
-                required
-                extra={t(locked ? 'hint.baseCurrencyLocked' : 'hint.baseCurrency')}
-              >
-                <SourceSelect source={{ lookup: 'currencies', by: 'code' }} disabled={locked || !canEdit} />
-              </Form.Item>
-            </Col>
-          </GridRow>
-          {changing && (
-            <Alert
-              type="warning"
-              showIcon
-              style={{ marginBottom: 16 }}
-              title={t('hint.baseCurrencyChange', { code: chosen })}
-            />
-          )}
+            </GridRow>
+            {changing && (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginBottom: 16 }}
+                title={t('hint.baseCurrencyChange', { code: chosen })}
+              />
+            )}
+          </section>
           {canEdit && (
             <Button type="primary" htmlType="submit" loading={busy}>
               {t('act.save')}

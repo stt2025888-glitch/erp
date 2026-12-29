@@ -34,6 +34,7 @@ export const theme: ThemeConfig = {
     fontSize: 14,
     fontFamily:
       '"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif',
+    colorBgMask: 'rgba(11, 36, 64, 0.38)',
     boxShadowSecondary: '0 12px 32px rgba(11, 36, 64, 0.14), 0 2px 6px rgba(11, 36, 64, 0.06)',
   },
   components: {
@@ -44,7 +45,7 @@ export const theme: ThemeConfig = {
       headerSplitColor: 'transparent',
       borderColor: '#edf1f6',
       rowHoverBg: '#f6f9fd',
-      cellPaddingBlock: 13,
+      cellPaddingBlock: 10,
       cellPaddingInline: 16,
       cellPaddingBlockSM: 9,
       cellPaddingInlineSM: 12,

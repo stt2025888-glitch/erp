@@ -57,6 +57,7 @@ export function ProductSelect({
   if (selected && !typed && !options.some((p) => p.id === selected.id)) options.unshift(selected);
   return (
     <Select
+      placeholder={t('ui.select')}
       {...props}
       value={selected ? selected.id : undefined}
       loading={found.isFetching && open}

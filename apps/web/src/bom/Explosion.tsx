@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { BomExplosion, BomNode, BomProduct, BomTotal } from '@erp/shared';
 import { api, ApiFailure, type Row } from '../api';
 import { errorText, localName, useI18n, type Key } from '../i18n';
+import { grouped } from '../ui';
 
 /** 做若干个产品要用多少料:逐层展开,加上最底层合计。计算都在后端 */
 export function Explosion({ bom }: { bom: Row }) {
@@ -37,7 +38,7 @@ export function Explosion({ bom }: { bom: Row }) {
     align: 'right' as const,
     render: (_: unknown, r: BomNode | BomTotal) => (
       <span className="num">
-        <b>{r.required}</b> {r.unitCode}
+        <b>{grouped(r.required)}</b> {r.unitCode}
       </span>
     ),
   };

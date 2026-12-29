@@ -81,7 +81,7 @@ export function RolesPage() {
       <div className="panel">
         <Table<Row>
           rowKey="id"
-          loading={roles.isFetching}
+          loading={roles.isPending}
           dataSource={roles.data}
           pagination={false}
           scroll={{ x: 900 }}
@@ -91,7 +91,7 @@ export function RolesPage() {
             {
               title: t('f.permissions'),
               render: (_, r) =>
-                r.code === BOSS_ROLE ? <span title={t('roles.boss')}>{t('roles.allPermissions')}</span> : summary(r.permissions),
+                r.code === BOSS_ROLE ? <span title={t('roles.boss')}>{t('roles.allPermissions')}</span> : <span className="tags">{summary(r.permissions)}</span>,
             },
             { title: t('ui.status'), width: 100, render: (_, r) => <StatusTag active={r.active} /> },
             {

@@ -46,7 +46,7 @@ export function UsersPage() {
       <div className="panel">
         <Table<Row>
           rowKey="id"
-          loading={users.isFetching}
+          loading={users.isPending}
           dataSource={users.data}
           pagination={{ pageSize: 20, hideOnSinglePage: true }}
           scroll={{ x: 'max-content' }}
@@ -54,18 +54,24 @@ export function UsersPage() {
             { title: t('f.personName'), render: (_, u) => <TitleCell title={u.name} sub={u.username} mark /> },
             {
               title: t('f.roles'),
-              render: (_, u) => u.roles.map((r: Row) => <Tag key={r.id}>{localName(locale, r)}</Tag>),
+              render: (_, u) => (
+                <span className="tags">
+                  {u.roles.map((r: Row) => (
+                    <Tag key={r.id}>{localName(locale, r)}</Tag>
+                  ))}
+                </span>
+              ),
             },
             {
               title: t('ui.status'),
               render: (_, u) => (
-                <>
-                  <StatusTag active={u.active} />{' '}
+                <span className="tags">
+                  <StatusTag active={u.active} />
                   {u.active && u.mustChangePassword && <Tag color="gold">{t('users.temporary')}</Tag>}
                   {u.lockedUntil && Date.parse(u.lockedUntil) > Date.now() && (
                     <Tag color="error">{t('users.locked')}</Tag>
                   )}
-                </>
+                </span>
               ),
             },
             {

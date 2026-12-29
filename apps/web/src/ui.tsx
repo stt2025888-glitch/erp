@@ -1,3 +1,5 @@
+import { BlockOutlined, ContainerOutlined, ExperimentOutlined, GiftOutlined, PlusOutlined } from '@ant-design/icons';
+import { Button } from 'antd';
 import { useI18n } from './i18n';
 
 // 各页面共用的小组件。新模块直接用这些,不要另写样式。
@@ -35,10 +37,10 @@ export function Monogram({ text, round }: { text: string; round?: boolean }) {
 }
 
 /** 列表第一栏:名称在上,编号在下 */
-export function TitleCell({ title, sub, mark }: { title: string; sub?: string; mark?: boolean }) {
+export function TitleCell({ title, sub, mark }: { title: string; sub?: string; mark?: React.ReactNode }) {
   return (
     <span className="title-cell">
-      {mark && <Monogram text={title} />}
+      {mark === true ? <Monogram text={title} /> : mark}
       <span>
         <b>{title}</b>
         {sub && <small className="num">{sub}</small>}
@@ -46,6 +48,82 @@ export function TitleCell({ title, sub, mark }: { title: string; sub?: string; m
     </span>
   );
 }
+
+const PRODUCT_MARKS: Record<string, [number, React.ReactNode]> = {
+  FINISHED: [0, <GiftOutlined />],
+  SEMI: [5, <BlockOutlined />],
+  MATERIAL: [2, <ExperimentOutlined />],
+  PACKAGING: [3, <ContainerOutlined />],
+};
+
+/** 产品的小图标:成品、半成品、原料、包装材料各一种颜色,到处都一样 */
+export function ProductMark({ type }: { type: string }) {
+  const [color, icon] = PRODUCT_MARKS[type] ?? PRODUCT_MARKS.MATERIAL!;
+  return (
+    <span className={`monogram tone-${color}`} aria-hidden>
+      {icon}
+    </span>
+  );
+}
+
+/** 列表没有内容时:说明原因,并给出下一步 */
+export function EmptyList({
+  name,
+  text,
+  filtered,
+  onNew,
+  onClear,
+}: {
+  name: string;
+  text?: string;
+  filtered: boolean;
+  /** 没有新建权限时不传 */
+  onNew?: () => void;
+  onClear: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="empty">
+      <svg width="132" height="84" viewBox="0 0 132 84" fill="none" aria-hidden>
+        <path d="M8 66q10-7 20 0t20 0 20 0 20 0 20 0 16 0" stroke="#c9d8ea" strokeWidth="2" strokeLinecap="round" />
+        <path d="M24 76q10-6 20 0t20 0 20 0 20 0" stroke="#e1e9f3" strokeWidth="2" strokeLinecap="round" />
+        <path d="M26 46h80l-9 17H36z" fill="#dbe7f5" />
+        <rect x="38" y="30" width="16" height="14" rx="2" fill="#8fb4de" />
+        <rect x="57" y="30" width="16" height="14" rx="2" fill="#e2b25a" />
+        <rect x="76" y="30" width="16" height="14" rx="2" fill="#b9cfe8" />
+        <rect x="57" y="13" width="16" height="14" rx="2" fill="#b9cfe8" />
+      </svg>
+      <b>{filtered ? t('ui.noMatch') : t('ui.emptyTitle', { name })}</b>
+      <span className="muted">{filtered ? t('ui.noMatchText') : (text ?? t(onNew ? 'ui.emptyText' : 'ui.emptyReadOnly'))}</span>
+      {filtered ? (
+        <Button onClick={onClear}>{t('ui.clearFilters')}</Button>
+      ) : (
+        onNew && (
+          <Button icon={<PlusOutlined />} onClick={onNew}>
+            {t('ui.addFirst')}
+          </Button>
+        )
+      )}
+    </div>
+  );
+}
+
+/** 资料卡里的一格:上面是名称,下面是内容。没有内容就不显示 */
+export function Info({ label, wide, children }: { label: string; wide?: boolean; children?: React.ReactNode }) {
+  if (children === null || children === undefined || children === '') return null;
+  return (
+    <div className={wide ? 'wide' : undefined}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+/** 千分位。直接处理字符串,不经过浮点数 */
+export const grouped = (value: string) => {
+  const [whole = '', fraction] = value.split('.');
+  return whole.replace(/\B(?=(\d{3})+$)/g, ',') + (fraction ? `.${fraction}` : '');
+};
 
 export function Person({ name }: { name?: string }) {
   if (!name) return null;

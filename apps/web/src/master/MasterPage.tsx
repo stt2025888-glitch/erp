@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Drawer, Empty, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
+import { EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { can, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
@@ -8,8 +8,8 @@ import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
-import { PageHead, StatusTag } from '../ui';
-import { Fields, SourceSelect } from './fields';
+import { EmptyList, PageHead, StatusTag } from '../ui';
+import { Fields, RecordView, SourceSelect } from './fields';
 import { PAGES, type PageConfig } from './pages';
 
 const PAGE_SIZE = 20;
@@ -66,7 +66,11 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   }, [search]);
 
   const open = params.get('open');
-  const filtered = Boolean(params.get('q')) || filters.some((f) => params.get(f.name));
+  const filtered = ['q', 'active', ...filters.map((f) => f.name)].some((name) => params.get(name));
+  const clear = () => {
+    setSearch('');
+    setParams({});
+  };
 
   return (
     <>
@@ -82,7 +86,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
           <Input
             allowClear
             prefix={<SearchOutlined style={{ color: '#a3b0be' }} />}
-            placeholder={t('ui.searchIn')}
+            placeholder={t(page.searchHint ?? 'ui.searchIn')}
             aria-label={t('ui.search')}
             style={{ width: 280 }}
             value={search}
@@ -123,15 +127,18 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
           <Table<Row>
             className="clickable"
             rowKey="id"
-            loading={list.isFetching}
+            loading={list.isPending || list.isPlaceholderData}
+            sticky={{ offsetHeader: 60 }}
             dataSource={list.data?.items}
             scroll={{ x: 'max-content' }}
             onRow={(row) => ({ onClick: () => change({ open: row.id }, false) })}
             locale={{
-              emptyText: (
-                <Empty
-                  image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description={t(filtered ? 'ui.noMatch' : 'ui.empty')}
+              emptyText: list.data && (
+                <EmptyList
+                  name={t(resource)}
+                  filtered={filtered}
+                  onNew={canEdit ? () => change({ open: 'new' }, false) : undefined}
+                  onClear={clear}
                 />
               ),
             }}
@@ -168,12 +175,17 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
                   );
                 },
               })),
-              {
-                key: 'active',
-                title: t('ui.status'),
-                width: 110,
-                render: (_: unknown, row: Row) => <StatusTag active={row.active} voidable={page.voidable} />,
-              },
+              // 只看启用的时候每一行都一样,不用列出来
+              ...(params.get('active') === 'all'
+                ? [
+                    {
+                      key: 'active',
+                      title: t('ui.status'),
+                      width: 110,
+                      render: (_: unknown, row: Row) => <StatusTag active={row.active} voidable={page.voidable} />,
+                    },
+                  ]
+                : []),
             ]}
           />
         )}
@@ -209,6 +221,8 @@ function RecordDrawer({
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
   const [newRecordId] = useState(newId);
+  // 打开已有的资料先看,点“编辑”才变成表单,免得不小心改到
+  const [editing, setEditing] = useState(id === null);
   const { submit, busy, failure, clearFailure } = useSubmit(form);
   const act = useAction();
 
@@ -226,12 +240,12 @@ function RecordDrawer({
   // 表单里的内容对应哪个版本;保存时用它判断别人有没有先改
   const [loaded, setLoaded] = useState<Row | null>(null);
   useEffect(() => {
-    if (row && !dirty && row !== loaded) {
+    if (editing && row && !dirty && row !== loaded) {
       form.resetFields();
       form.setFieldsValue(row);
       setLoaded(row);
     }
-  }, [row, dirty, loaded, form]);
+  }, [editing, row, dirty, loaded, form]);
 
   const reload = async () => {
     setDirty(false);
@@ -247,20 +261,29 @@ function RecordDrawer({
         ? api('POST', `/master/${resource}`, { ...values, id: newRecordId })
         : api('PATCH', `/master/${resource}/${id}`, { ...values, version: loaded!.version }),
     );
-    if (saved) onClose();
+    if (!saved) return;
+    if (id === null) onClose();
+    else backToView();
   };
 
-  const close = () => {
-    if (!dirty) return onClose();
+  const backToView = () => {
+    setDirty(false);
+    setLoaded(null);
+    clearFailure();
+    setEditing(false);
+  };
+  const leave = (then: () => void) => {
+    if (!dirty) return then();
     modal.confirm({
       title: t('ui.unsavedTitle'),
       content: t('ui.unsavedText'),
       okText: t('act.discard'),
       cancelText: t('act.continue'),
       okButtonProps: { danger: true },
-      onOk: onClose,
+      onOk: then,
     });
   };
+  const close = () => leave(onClose);
 
   const toggle = (current: Row) => {
     const run = () =>
@@ -281,16 +304,20 @@ function RecordDrawer({
     ...(resource === 'exchange-rates' && { date: localToday() }),
   };
 
-  const details = (
+  const view = row && (
     <>
-      <FailureAlert code={failure} onReload={() => void reload()} />
-      {row && page.readOnly?.(row) && (
+      {page.readOnly?.(row) && (
         <Alert type="info" showIcon title={t('hint.systemWarehouse')} style={{ marginBottom: 16 }} />
       )}
+      <RecordView sections={page.sections} row={row} />
+    </>
+  );
+  const edit = (
+    <>
+      <FailureAlert code={failure} onReload={() => void reload()} />
       <Form
         form={form}
         layout="vertical"
-        disabled={!editable}
         initialValues={id === null ? initial : undefined}
         onFinish={save}
         onValuesChange={() => setDirty(true)}
@@ -298,7 +325,7 @@ function RecordDrawer({
         {page.sections.map((s) => (
           <section key={s.title} className="form-card">
             {page.sections.length > 1 && <h2>{t(s.title)}</h2>}
-            <Fields fields={s.fields} creating={id === null} editable={editable} />
+            <Fields fields={s.fields} creating={id === null} editable />
           </section>
         ))}
       </Form>
@@ -315,30 +342,33 @@ function RecordDrawer({
       title={id === null ? `${t('act.new')} · ${t(resource)}` : row ? page.title(row) : t(resource)}
       extra={row && <StatusTag active={row.active} voidable={page.voidable} />}
       footer={
-        editable && (
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <div>
-              {row && !dirty && (
-                <Button danger={row.active} onClick={() => toggle(row)}>
-                  {t(
-                    row.active
-                      ? page.voidable
-                        ? 'act.void'
-                        : 'act.deactivate'
-                      : page.voidable
-                        ? 'act.restore'
-                        : 'act.activate',
-                  )}
-                </Button>
-              )}
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Button onClick={close}>{t('act.cancel')}</Button>
-              <Button type="primary" loading={busy} onClick={() => form.submit()}>
-                {t('act.save')}
+        editing ? (
+          <div className="drawer-foot">
+            <Button onClick={() => (id === null ? close() : leave(backToView))}>{t('act.cancel')}</Button>
+            <Button type="primary" loading={busy} onClick={() => form.submit()}>
+              {t('act.save')}
+            </Button>
+          </div>
+        ) : (
+          editable && row && (
+            <div className="drawer-foot">
+              <Button className="first" danger={row.active} onClick={() => toggle(row)}>
+                {t(
+                  row.active
+                    ? page.voidable
+                      ? 'act.void'
+                      : 'act.deactivate'
+                    : page.voidable
+                      ? 'act.restore'
+                      : 'act.activate',
+                )}
+              </Button>
+              <Button onClick={onClose}>{t('act.close')}</Button>
+              <Button type="primary" icon={<EditOutlined />} onClick={() => setEditing(true)}>
+                {t('act.edit')}
               </Button>
             </div>
-          </div>
+          )
         )
       }
     >
@@ -346,13 +376,13 @@ function RecordDrawer({
         <Result status="warning" title={errorText(t, record.error.message)} />
       ) : id !== null && !row ? (
         <Skeleton active />
-      ) : id === null ? (
-        details
+      ) : editing ? (
+        edit
       ) : (
         <Tabs
           items={[
-            { key: 'details', label: t('ui.details'), children: details, forceRender: true },
-            { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id} /> },
+            { key: 'details', label: t('ui.details'), children: view },
+            { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id!} /> },
           ]}
         />
       )}

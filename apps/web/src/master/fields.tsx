@@ -1,9 +1,10 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Col, DatePicker, Form, Input, InputNumber, Row as GridRow, Select } from 'antd';
 import dayjs from 'dayjs';
-import { newId, useCan, useLookups, useMe, type Option } from '../api';
-import { countryOptions } from '../countries';
+import { newId, useCan, useLookups, useMe, type Option, type Row } from '../api';
+import { countryName, countryOptions } from '../countries';
 import { localName, useI18n, type Key } from '../i18n';
+import { grouped, Info } from '../ui';
 import type { Field, Source } from './pages';
 
 const NO_OPTIONS: Option[] = [];
@@ -46,6 +47,7 @@ export function SourceSelect({
   }
   return (
     <Select
+      placeholder={t('ui.select')}
       {...props}
       value={value ?? undefined}
       onChange={(v?: string) => props.onChange?.(v ?? null)}
@@ -57,7 +59,7 @@ export function SourceSelect({
 }
 
 /** Form.Item 会把 id、value、onChange 传进来,必须原样交给真正的输入框 */
-function Control({ field, ...props }: { field: Field; id?: string }) {
+function Control({ field, ...props }: { field: Field; id?: string; placeholder?: string }) {
   switch (field.kind) {
     case 'area':
       return <Input.TextArea {...props} autoSize={{ minRows: 2, maxRows: 6 }} />;
@@ -81,8 +83,9 @@ function FieldItem({ field, creating, prefix }: { field: Field; creating: boolea
   const readOnly = Boolean((field.createOnly && !creating) || (field.permission && !can(field.permission)));
   const label = t(field.label ?? (`f.${field.name}` as Key));
   const name = prefix === undefined ? field.name : [prefix, field.name];
-  const hint = field.createOnly && !creating ? 'hint.immutableCode' : field.hint;
-  const extra = hint && !(field.createOnly && !creating && field.name !== 'code') ? t(hint, { base }) : undefined;
+  // “留空自动编号”写在格子里;其他说明写在格子下面
+  const placeholder = field.hint === 'ui.autoCode' && creating ? t('ui.autoCode') : undefined;
+  const extra = field.hint && field.hint !== 'ui.autoCode' ? t(field.hint, { base }) : undefined;
   // undefined 会继承表单自己的禁用状态(没有编辑权限时整张表单只读)
   const disabled = readOnly || undefined;
 
@@ -106,7 +109,7 @@ function FieldItem({ field, creating, prefix }: { field: Field; creating: boolea
         getValueProps={date ? (v?: string) => ({ value: v ? dayjs(v) : undefined }) : undefined}
         normalize={date ? (v: dayjs.Dayjs | null) => v?.format('YYYY-MM-DD') ?? null : undefined}
       >
-        {readOnly ? <ReadOnly field={field} /> : <Control field={field} />}
+        {readOnly ? <ReadOnly field={field} /> : <Control field={field} {...(placeholder && { placeholder })} />}
       </Form.Item>
     </Col>
   );
@@ -167,4 +170,60 @@ export function Fields({ fields, creating, editable }: { fields: Field[]; creati
       )}
     </GridRow>
   );
+}
+
+const isEmpty = (field: Field, value: unknown) =>
+  field.kind === 'list' ? !(value as Row[] | undefined)?.length : value === null || value === undefined || value === '';
+
+/** 只看不改时的内容:下拉选单显示名称,金额加千分位 */
+function Value({ field, value }: { field: Field; value: unknown }) {
+  const { t, locale } = useI18n();
+  const lookups = useLookups().data;
+  if (field.kind === 'check') return t(value ? 'ui.yes' : 'ui.no');
+  if (field.kind === 'decimal') return <span className="num">{grouped(String(value))}</span>;
+  const { source } = field;
+  if (!source) return String(value);
+  if (source === 'countries') return countryName(locale, String(value));
+  if ('enum' in source) return source.prefix ? t(`${source.prefix}.${value}` as Key) : String(value);
+  const option = lookups?.[source.lookup].find((o) => o[source.by] === value);
+  if (!option) return source.by === 'code' ? String(value) : '…';
+  const name = option.name ?? localName(locale, option);
+  return source.by === 'code' ? `${option.code} ${name}` : name;
+}
+
+function Infos({ fields, row }: { fields: Field[]; row: Row }) {
+  const { t } = useI18n();
+  return (
+    <dl className="infos">
+      {fields
+        .filter((f) => !isEmpty(f, row[f.name]))
+        .map((f) => (
+          <Info key={f.name} label={t(f.label ?? (`f.${f.name}` as Key))} wide={f.span === 24}>
+            <Value field={f} value={row[f.name]} />
+          </Info>
+        ))}
+    </dl>
+  );
+}
+
+/** 资料卡:只列有内容的格子,整段都空就不显示 */
+export function RecordView({ sections, row }: { sections: { title: Key; fields: Field[] }[]; row: Row }) {
+  const { t } = useI18n();
+  return sections
+    .filter((s) => s.fields.some((f) => !isEmpty(f, row[f.name])))
+    .map((s) => (
+      <section key={s.title} className="form-card">
+        <h2>{t(s.title)}</h2>
+        {s.fields.map(
+          (f) =>
+            f.kind === 'list' &&
+            (row[f.name] as Row[]).map((item) => (
+              <div className="info-row" key={item.id}>
+                <Infos fields={f.rows!} row={item} />
+              </div>
+            )),
+        )}
+        {s.fields.some((f) => f.kind !== 'list') && <Infos fields={s.fields.filter((f) => f.kind !== 'list')} row={row} />}
+      </section>
+    ));
 }

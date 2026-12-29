@@ -73,7 +73,7 @@ export function AuditPage() {
         ) : (
           <AuditTable
             entries={list.data?.items}
-            loading={list.isFetching}
+            loading={list.isPending || list.isPlaceholderData}
             pagination={{
               current: page,
               pageSize: 20,

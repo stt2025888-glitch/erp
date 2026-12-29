@@ -10,7 +10,7 @@ import {
 import type { LookupName, Option, Row } from '../api';
 import { countryName } from '../countries';
 import { localName, type Key, type T } from '../i18n';
-import { Person, TitleCell } from '../ui';
+import { Person, ProductMark, TitleCell } from '../ui';
 
 // 每种基础资料的页面长什么样:列表有哪些列、表单有哪些格子。校验规则在 @erp/shared,这里不重复写。
 
@@ -48,6 +48,8 @@ export interface PageConfig {
   columns: Column[];
   sections: { title: Key; fields: Field[] }[];
   filters?: Field[];
+  /** 搜索框里的提示,默认是“编号、名称” */
+  searchHint?: Key;
   /** 新建时的初始值 */
   defaults?: Row;
   /** 作废/恢复,而不是停用/启用 */
@@ -165,10 +167,10 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
         name: 'supplierKind',
         width: 210,
         render: (r, { t }) => (
-          <>
+          <span className="tags">
             {r.isMaterial && <Tag>{t('f.isMaterial')}</Tag>}
             {r.isSubcontract && <Tag color="gold">{t('f.isSubcontract')}</Tag>}
-          </>
+          </span>
         ),
       },
       country,
@@ -223,8 +225,14 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
 
   products: {
     title: (r) => `${r.code} ${r.nameZh}`,
+    searchHint: 'ui.searchProduct',
     columns: [
-      title('local'),
+      {
+        name: 'name',
+        render: (r, { locale }) => (
+          <TitleCell title={localName(locale, r)} sub={r.code} mark={<ProductMark type={r.type} />} />
+        ),
+      },
       { name: 'nameEn' },
       { name: 'spec' },
       { name: 'type', width: 120, render: (r, { t }) => t(`type.${r.type}` as Key) },
@@ -235,10 +243,10 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
         label: 'sec.tracking',
         width: 170,
         render: (r, { t }) => (
-          <>
+          <span className="tags">
             {r.trackBatch && <Tag>{t('f.trackBatch')}</Tag>}
             {r.trackSerial && <Tag color="processing">{t('f.trackSerial')}</Tag>}
-          </>
+          </span>
         ),
       },
     ],
@@ -305,6 +313,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
   locations: {
     title: (r) => `${r.warehouse?.code ?? ''} ${r.code}`,
     readOnly: (r) => r.warehouse?.type === 'SUBCONTRACT',
+    searchHint: 'ui.searchLocation',
     columns: [
       code,
       { name: 'warehouseId', render: (r, { locale }) => `${r.warehouse.code} ${localName(locale, r.warehouse)}` },
@@ -334,6 +343,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
   'exchange-rates': {
     title: (r) => `${r.currencyCode}/${r.baseCurrencyCode} ${r.date}`,
     voidable: true,
+    searchHint: 'ui.searchRate',
     columns: [
       { name: 'date', width: 130 },
       { name: 'currencyCode', width: 110, render: (r) => <span className="code-chip">{r.currencyCode}</span> },

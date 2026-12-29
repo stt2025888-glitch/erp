@@ -51,7 +51,7 @@ test('首次设置公司、本位币和老板账号', async () => {
   await boss.getByLabel('用户名').fill('Boss');
   await boss.getByLabel('密码').fill(PASSWORD);
   await button(boss, '开始使用').click();
-  await expect(boss.getByRole('heading', { name: '王总,你好' })).toBeVisible();
+  await expect(boss.getByRole('heading', { name: '王总，你好' })).toBeVisible();
   await expect(boss.getByText('去填写')).toHaveCount(6);
 });
 
@@ -112,6 +112,17 @@ test('录入产品,毛重小于净重会标红', async () => {
   await boss.getByLabel('每箱毛重(千克)').fill('12');
   await button(boss, '保存').click();
   await expect(boss.getByRole('link', { name: 'P00001' })).toBeVisible();
+
+  // 点开先是只读的资料卡,改到一半取消要先确认,取消后回到资料卡
+  await boss.getByRole('link', { name: 'P00001' }).click();
+  await expect(drawer(boss).getByText('9617001100')).toBeVisible();
+  await expect(drawer(boss).getByRole('textbox')).toHaveCount(0);
+  await button(boss, '编辑').click();
+  await boss.getByLabel('海关编码').fill('9617009000');
+  await button(boss, '取消').click();
+  await button(boss, '放弃修改').click();
+  await expect(drawer(boss).getByText('9617001100')).toBeVisible();
+  await expect(drawer(boss).getByText('9617009000')).toHaveCount(0);
 });
 
 test('外加工厂自动出现在仓位里,并且只能查看', async () => {
@@ -133,7 +144,7 @@ test('外加工厂自动出现在仓位里,并且只能查看', async () => {
   await boss.goto('/locations');
   await boss.getByRole('link', { name: 'S00001' }).click();
   await expect(boss.getByText('外加工厂的仓位由供应商资料自动产生')).toBeVisible();
-  await expect(button(boss, '保存')).toHaveCount(0);
+  await expect(button(boss, '编辑')).toHaveCount(0);
 });
 
 test('建立业务员账号,首次登录必须改密码', async () => {
@@ -153,7 +164,7 @@ test('建立业务员账号,首次登录必须改密码', async () => {
   await sales.getByLabel('新密码').fill(PASSWORD);
   await sales.getByLabel('再输入一次').fill(PASSWORD);
   await button(sales, '保存').click();
-  await expect(sales.getByRole('heading', { name: '小陈,你好' })).toBeVisible();
+  await expect(sales.getByRole('heading', { name: '小陈，你好' })).toBeVisible();
 });
 
 test('业务员只看到分工内的菜单,客户自动归自己,不能设信用额度', async () => {
@@ -177,11 +188,14 @@ test('业务员只看到分工内的菜单,客户自动归自己,不能设信用
 test('两个人同时改同一个客户,后保存的会得到提示,重新载入后可以继续', async () => {
   await boss.goto('/customers');
   await boss.getByRole('link', { name: 'C00001' }).click();
+  await button(boss, '编辑').click();
   await sales.getByRole('link', { name: 'C00001' }).click();
+  await button(sales, '编辑').click();
   await sales.getByLabel('网站').fill('pacific.example');
   await boss.getByLabel('信用额度').fill('50000');
   await button(boss, '保存').click();
-  await expect(drawer(boss)).toBeHidden();
+  await expect(drawer(boss).getByText('50,000')).toBeVisible(); // 保存后回到资料卡
+  await expect(button(boss, '编辑')).toBeVisible();
 
   await button(sales, '保存').click();
   await expect(sales.getByText('别人刚刚改过这条资料')).toBeVisible();
@@ -190,11 +204,12 @@ test('两个人同时改同一个客户,后保存的会得到提示,重新载入
   await expect(sales.getByLabel('网站')).toHaveValue('');
   await sales.getByLabel('网站').fill('pacific.example');
   await button(sales, '保存').click();
-  await expect(drawer(sales)).toBeHidden();
+  await expect(drawer(sales).getByText('pacific.example')).toBeVisible();
+  await expect(button(sales, '编辑')).toBeVisible();
 
-  await boss.getByRole('link', { name: 'C00001' }).click();
-  await expect(boss.getByLabel('网站')).toHaveValue('pacific.example');
-  await expect(boss.getByLabel('信用额度')).toHaveValue('50000');
+  await boss.reload();
+  await expect(drawer(boss).getByText('pacific.example')).toBeVisible();
+  await expect(drawer(boss).getByText('50,000')).toBeVisible();
   await boss.getByRole('tab', { name: '操作记录' }).click();
   await expect(drawer(boss).getByText('50000')).toBeVisible();
   await expect(drawer(boss).getByRole('cell', { name: '小陈', exact: true })).toHaveCount(2);
@@ -214,6 +229,9 @@ test('停用、筛选和搜索', async () => {
   await expect(boss.getByRole('link', { name: 'C00001' })).toBeVisible();
   await boss.getByPlaceholder('搜索编号、名称').fill('no such customer');
   await expect(boss.getByText('没有符合条件的资料')).toBeVisible();
+  await button(boss, '清除条件').click();
+  await expect(boss.getByRole('link', { name: 'C00001' })).toBeVisible();
+  await expect(boss.getByPlaceholder('搜索编号、名称')).toHaveValue('');
 });
 
 test('切换英文并记住,退出后回到登录页', async () => {
@@ -222,6 +240,7 @@ test('切换英文并记住,退出后回到登录页', async () => {
   await boss.reload();
   await expect(boss.getByRole('heading', { name: 'Customers' })).toBeVisible();
   await button(boss, '中文').click();
+  await button(sales, '关闭').last().click();
   await button(sales, '小陈').click();
   await sales.getByText('退出登录').click();
   await expect(button(sales, '登录')).toBeVisible();

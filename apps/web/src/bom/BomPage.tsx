@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { Button, Empty, Input, Result, Select, Table } from 'antd';
+import { Button, Input, Result, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { BOM_STATUSES, type BomStatus } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
 import { errorText, localName, useI18n } from '../i18n';
-import { PageHead, TitleCell } from '../ui';
+import { EmptyList, PageHead, ProductMark, TitleCell } from '../ui';
 import { BomDrawer } from './BomDrawer';
 import { ProductSelect } from './ProductSelect';
 
@@ -109,13 +109,23 @@ export function BomPage() {
           <Table<Row>
             className="clickable"
             rowKey="id"
-            loading={list.isFetching}
+            loading={list.isPending || list.isPlaceholderData}
+            sticky={{ offsetHeader: 60 }}
             dataSource={list.data?.items}
             scroll={{ x: 'max-content' }}
             onRow={(row) => ({ onClick: () => change({ open: row.id }, false) })}
             locale={{
-              emptyText: (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(filtered ? 'ui.noMatch' : 'ui.empty')} />
+              emptyText: list.data && (
+                <EmptyList
+                  name=" BOM"
+                  text={t('ui.emptyBom')}
+                  filtered={filtered}
+                  onNew={canEdit ? () => change({ open: 'new' }, false) : undefined}
+                  onClear={() => {
+                    setSearch('');
+                    setParams({});
+                  }}
+                />
               ),
             }}
             pagination={{
@@ -137,7 +147,11 @@ export function BomPage() {
                       e.preventDefault();
                     }}
                   >
-                    <TitleCell mark title={localName(locale, r.product)} sub={r.product.code} />
+                    <TitleCell
+                      mark={<ProductMark type={r.product.type} />}
+                      title={localName(locale, r.product)}
+                      sub={r.product.code}
+                    />
                   </a>
                 ),
               },

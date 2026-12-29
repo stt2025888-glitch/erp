@@ -1,6 +1,7 @@
 import { Table, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import type { AuditEntry } from '@erp/shared';
+import { Person } from './ui';
 import { isKey, useI18n, type Key, type T } from './i18n';
 
 const translated = (t: T, key: string, fallback: string) => (isKey(key) ? t(key) : fallback);
@@ -8,7 +9,7 @@ const translated = (t: T, key: string, fallback: string) => (isKey(key) ? t(key)
 function show(t: T, value: unknown): string {
   if (value === null || value === undefined || value === '') return t('ui.none');
   if (typeof value === 'boolean') return t(value ? 'ui.yes' : 'ui.no');
-  if (Array.isArray(value)) return value.length === 0 ? t('ui.none') : value.map((v) => show(t, v)).join(';');
+  if (Array.isArray(value)) return value.length === 0 ? t('ui.none') : value.map((v) => show(t, v)).join('\n');
   if (typeof value === 'object') {
     return Object.entries(value)
       .filter(([k, v]) => k !== 'id' && v !== '' && v !== null)
@@ -27,13 +28,15 @@ function Changes({ entry }: { entry: AuditEntry }) {
       {Object.entries(entry.changes).map(([field, [from, to]]) => (
         <div key={field}>
           <span className="field">{translated(t, `f.${field}`, field)}</span>
-          {entry.action !== 'CREATE' && (
-            <>
-              <span className="from">{show(t, from)}</span>
-              {' → '}
-            </>
-          )}
-          <span>{show(t, to)}</span>
+          <span>
+            {entry.action !== 'CREATE' && (
+              <>
+                <span className="from">{show(t, from)}</span>
+                {' → '}
+              </>
+            )}
+            {show(t, to)}
+          </span>
         </div>
       ))}
     </div>
@@ -65,9 +68,9 @@ export function AuditTable({
         {
           title: t('f.at'),
           width: 150,
-          render: (_, e) => <span className="num">{dayjs(e.at).format('YYYY-MM-DD HH:mm')}</span>,
+          render: (_, e) => <span className="num nowrap">{dayjs(e.at).format('YYYY-MM-DD HH:mm')}</span>,
         },
-        { title: t('f.user'), width: 110, dataIndex: 'userName' },
+        { title: t('f.user'), width: 140, render: (_, e) => <Person name={e.userName} /> },
         ...(single
           ? []
           : [
@@ -78,7 +81,7 @@ export function AuditTable({
               },
               { title: t('f.record'), width: 220, dataIndex: 'label' },
             ]),
-        { title: t('f.action'), width: 110, render: (_, e) => translated(t, `action.${e.action}`, e.action) },
+        { title: t('f.action'), width: 110, render: (_, e) => <span className={`act act-${e.action}`}>{translated(t, `action.${e.action}`, e.action)}</span> },
         { title: t('f.changes'), render: (_, e) => <Changes entry={e} /> },
       ]}
     />

@@ -11,6 +11,7 @@ import { BomStatusTag } from './BomPage';
 import { Explosion } from './Explosion';
 import { Fees } from './Fees';
 import { ProductSelect } from './ProductSelect';
+import { BomView } from './BomView';
 
 const byId = (products: BomProduct[]) => Object.fromEntries(products.map((p) => [p.id, p]));
 
@@ -51,13 +52,13 @@ export function BomDrawer({
 
   const [loaded, setLoaded] = useState<Row | null>(null);
   useEffect(() => {
-    if (row && !dirty && row !== loaded) {
+    if (editable && row && !dirty && row !== loaded) {
       setKnown((k) => ({ ...k, ...byId([row.product, ...row.lines.map((l: Row) => l.product)]) }));
       form.resetFields();
       form.setFieldsValue(row);
       setLoaded(row);
     }
-  }, [row, dirty, loaded, form]);
+  }, [editable, row, dirty, loaded, form]);
 
   const reload = async () => {
     setDirty(false);
@@ -104,18 +105,19 @@ export function BomDrawer({
     if (await act(() => api('POST', `/boms/${id}/copy`, { id: copyId }))) onOpen(copyId);
   };
 
-  const details = (
+  const details = !editable ? (
     <>
-      <FailureAlert code={failure} onReload={() => void reload()} />
       {canEdit && row && ['ACTIVE', 'RETIRED'].includes(row.status) && (
         <Alert type="info" showIcon title={t('bom.locked')} style={{ marginBottom: 16 }} />
       )}
+      {row && <BomView bom={row} />}
+    </>
+  ) : (
+    <>
+      <FailureAlert code={failure} onReload={() => void reload()} />
       <Form
         form={form}
         layout="vertical"
-        disabled={!editable}
-        className={editable ? undefined : 'read-form'}
-        variant={editable ? 'outlined' : 'borderless'}
         initialValues={id === null ? { outputQty: '1', lines: [{ id: newId(), scrapPercent: '0' }], operations: [] } : undefined}
         onFinish={save}
         onValuesChange={() => setDirty(true)}
@@ -147,11 +149,11 @@ export function BomDrawer({
         </section>
         <section className="form-card">
           <h2>{t('bom.lines')}</h2>
-          <Lines editable={editable} known={known} onPick={(p) => setKnown((k) => ({ ...k, [p.id]: p }))} />
+          <Lines known={known} onPick={(p) => setKnown((k) => ({ ...k, [p.id]: p }))} />
         </section>
         <section className="form-card">
           <h2>{t('bom.operations')}</h2>
-          <Operations editable={editable} />
+          <Operations />
         </section>
       </Form>
     </>
@@ -169,8 +171,8 @@ export function BomDrawer({
       footer={
         canEdit &&
         (id === null || (row && row.status !== 'VOID')) && (
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <div>
+          <div className="drawer-foot">
+            <div className="first">
               {!dirty && row?.status === 'DRAFT' && (
                 <Button danger onClick={() => confirmStatus('VOID')}>
                   {t('bom.void')}
@@ -182,8 +184,8 @@ export function BomDrawer({
                 </Button>
               )}
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Button onClick={close}>{t('act.cancel')}</Button>
+            <>
+              <Button onClick={close}>{t(editable ? 'act.cancel' : 'act.close')}</Button>
               {row && row.status !== 'DRAFT' && (
                 <Button type={row.status === 'ACTIVE' ? 'primary' : 'default'} onClick={() => void copy()}>
                   {t('bom.copy')}
@@ -199,7 +201,7 @@ export function BomDrawer({
                   {t(row.status === 'DRAFT' ? 'bom.activate' : 'bom.reactivate')}
                 </Button>
               )}
-            </div>
+            </>
           </div>
         )
       }
@@ -246,11 +248,9 @@ function Unit({ known, name }: { known: Record<string, BomProduct>; name: string
 }
 
 function Lines({
-  editable,
   known,
   onPick,
 }: {
-  editable: boolean;
   known: Record<string, BomProduct>;
   onPick: (p: BomProduct) => void;
 }) {
@@ -324,34 +324,28 @@ function Lines({
                   </Form.Item>
                 ),
               },
-              ...(editable
-                ? [
-                    {
-                      width: 52,
-                      render: (_: unknown, r: { name: number }) => (
-                        <IconButton icon={<DeleteOutlined />} label="act.remove" onClick={() => remove(r.name)} />
-                      ),
-                    },
-                  ]
-                : []),
+              {
+                width: 52,
+                render: (_, r) => (
+                  <IconButton icon={<DeleteOutlined />} label="act.remove" onClick={() => remove(r.name)} />
+                ),
+              },
             ]}
           />
-          {editable && (
-            <Button
-              icon={<PlusOutlined />}
-              onClick={() => add({ id: newId(), scrapPercent: '0' })}
-              style={{ marginBottom: 18 }}
-            >
-              {t('bom.addLine')}
-            </Button>
-          )}
+          <Button
+            icon={<PlusOutlined />}
+            onClick={() => add({ id: newId(), scrapPercent: '0' })}
+            style={{ marginBottom: 18 }}
+          >
+            {t('bom.addLine')}
+          </Button>
         </>
       )}
     </Form.List>
   );
 }
 
-function Operations({ editable }: { editable: boolean }) {
+function Operations() {
   const { t } = useI18n();
   const form = Form.useFormInstance();
   const operations: Row[] = Form.useWatch('operations') ?? [];
@@ -441,51 +435,43 @@ function Operations({ editable }: { editable: boolean }) {
                     </Form.Item>
                   ),
                 },
-                ...(editable
-                  ? [
-                      {
-                        width: 130,
-                        render: (_: unknown, r: { name: number }, i: number) => (
-                          <span style={{ whiteSpace: 'nowrap' }}>
-                            <IconButton
-                              icon={<ArrowUpOutlined />}
-                              label="bom.moveUp"
-                              disabled={i === 0}
-                              onClick={() => move(i, i - 1)}
-                            />
-                            <IconButton
-                              icon={<ArrowDownOutlined />}
-                              label="bom.moveDown"
-                              disabled={i === rows.length - 1}
-                              onClick={() => move(i, i + 1)}
-                            />
-                            <IconButton
-                              icon={<DeleteOutlined />}
-                              label="act.remove"
-                              onClick={() => {
-                                clearLines(form.getFieldValue(['operations', r.name, 'id']));
-                                remove(r.name);
-                              }}
-                            />
-                          </span>
-                        ),
-                      },
-                    ]
-                  : []),
+                {
+                  width: 130,
+                  render: (_, r, i) => (
+                    <span style={{ whiteSpace: 'nowrap' }}>
+                      <IconButton
+                        icon={<ArrowUpOutlined />}
+                        label="bom.moveUp"
+                        disabled={i === 0}
+                        onClick={() => move(i, i - 1)}
+                      />
+                      <IconButton
+                        icon={<ArrowDownOutlined />}
+                        label="bom.moveDown"
+                        disabled={i === rows.length - 1}
+                        onClick={() => move(i, i + 1)}
+                      />
+                      <IconButton
+                        icon={<DeleteOutlined />}
+                        label="act.remove"
+                        onClick={() => {
+                          clearLines(form.getFieldValue(['operations', r.name, 'id']));
+                          remove(r.name);
+                        }}
+                      />
+                    </span>
+                  ),
+                },
               ]}
             />
           )}
-          {editable ? (
-            <Button
-              icon={<PlusOutlined />}
-              onClick={() => add({ id: newId(), type: 'INHOUSE' })}
-              style={{ marginBottom: 18 }}
-            >
-              {t('bom.addOperation')}
-            </Button>
-          ) : (
-            rows.length === 0 && <p className="muted">{t('ui.none')}</p>
-          )}
+          <Button
+            icon={<PlusOutlined />}
+            onClick={() => add({ id: newId(), type: 'INHOUSE' })}
+            style={{ marginBottom: 18 }}
+          >
+            {t('bom.addOperation')}
+          </Button>
         </>
       )}
     </Form.List>

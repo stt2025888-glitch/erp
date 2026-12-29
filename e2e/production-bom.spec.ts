@@ -64,8 +64,9 @@ test('半成品 BOM:没填的地方标红,保存后生效', async () => {
   await button(boss, '生效').click();
   await confirm('生效');
   await expect(drawer().getByText('用料和工序已锁定')).toBeVisible();
-  await expect(drawer().getByLabel('用量')).toBeDisabled();
-  await drawer().getByRole('button', { name: '取消' }).click();
+  await expect(drawer().getByLabel('用量')).toHaveCount(0);
+  await expect(drawer().getByText('0.35')).toBeVisible();
+  await button(boss, '关闭').last().click(); // 第一个是右上角的叉
 });
 
 test('成品 BOM:多行用料、工序和外加工厂', async () => {
