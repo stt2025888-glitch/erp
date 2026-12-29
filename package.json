@@ -1,0 +1,37 @@
+{
+  "name": "erp",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "generate": "npm run generate -w @erp/api",
+    "build": "npm run build -w @erp/shared && npm run build -w @erp/api && npm run build -w @erp/web",
+    "typecheck": "npm run build -w @erp/shared && npm run typecheck -w @erp/api && npm run typecheck -w @erp/web",
+    "db:migrate": "npm run migrate -w @erp/api",
+    "start": "npm run start -w @erp/api",
+    "dev": "npm run build -w @erp/shared && concurrently -k npm:dev:*",
+    "dev:shared": "npm run dev -w @erp/shared",
+    "dev:api": "npm run dev -w @erp/api",
+    "dev:web": "npm run dev -w @erp/web",
+    "test": "npm run build -w @erp/shared && vitest run",
+    "test:e2e": "playwright test",
+    "test:load": "tsx scripts/load.ts",
+    "rehearse": "tsx scripts/rehearse-upgrade.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "concurrently": "^10.1.0",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

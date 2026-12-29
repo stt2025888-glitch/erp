@@ -1,0 +1,84 @@
+/**
+ * 升级演练:把数据库复制一份,在副本上执行全部待上线的迁移,
+ * 然后逐表核对升级前就有的字段,内容必须一字不差、行数只能不变。正式库只读不写。
+ *
+ *   DATABASE_URL=postgresql://…/erp npm run rehearse
+ *
+ * 需要 pg_dump、psql,以及建立数据库的权限。
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pg from 'pg';
+
+const source = process.env.DATABASE_URL;
+if (!source) throw new Error('DATABASE_URL is required');
+const copyName = `erp_rehearsal_${Date.now()}`;
+const copyUrl = new URL(source);
+copyUrl.pathname = `/${copyName}`;
+const copy = copyUrl.toString();
+
+type Shape = Map<string, string[]>;
+
+async function withClient<T>(url: string, run: (c: pg.Client) => Promise<T>) {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
+
+const readShape = (c: pg.Client) =>
+  c
+    .query<{ table: string; columns: string[] }>(
+      `SELECT c.table_name AS table, array_agg(c.column_name::text ORDER BY c.column_name) AS columns
+       FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
+       WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND c.table_name <> '_prisma_migrations'
+       GROUP BY 1`,
+    )
+    .then((r): Shape => new Map(r.rows.map((x) => [x.table, x.columns])));
+
+/** 每张表的行数和内容指纹,只看 shape 里列出的字段 */
+async function fingerprint(c: pg.Client, shape: Shape) {
+  const result = new Map<string, string>();
+  for (const [table, columns] of shape) {
+    const fields = columns.map((x) => `"${x}"::text`).join(', ');
+    try {
+      const { rows } = await c.query(
+        `SELECT count(*) || ' rows ' || coalesce(sum(hashtextextended(ROW(${fields})::text, 0)::numeric), 0) AS f FROM "${table}"`,
+      );
+      result.set(table, rows[0].f);
+    } catch (e) {
+      result.set(table, `unreadable: ${(e as Error).message}`); // 表或字段被删掉了
+    }
+  }
+  return result;
+}
+
+const work = mkdtempSync(join(tmpdir(), 'erp-rehearsal-'));
+let failed = false;
+try {
+  const dump = join(work, 'dump.sql');
+  execFileSync('pg_dump', ['--no-owner', '--no-privileges', '-f', dump, source]);
+  await withClient(source, (c) => c.query(`CREATE DATABASE ${copyName}`));
+  execFileSync('psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-f', dump, copy], { stdio: ['ignore', 'ignore', 'inherit'] });
+
+  const shape = await withClient(copy, readShape);
+  const before = await withClient(copy, (c) => fingerprint(c, shape));
+  execFileSync('npm', ['run', 'db:migrate'], { env: { ...process.env, DATABASE_URL: copy }, stdio: 'inherit' });
+  const after = await withClient(copy, (c) => fingerprint(c, shape));
+
+  for (const [table, value] of before) {
+    const same = after.get(table) === value;
+    if (!same) failed = true;
+    console.log(`${same ? 'OK  ' : 'DIFF'} ${table}: ${value}${same ? '' : ` -> ${after.get(table)}`}`);
+  }
+} finally {
+  await withClient(source, (c) => c.query(`DROP DATABASE IF EXISTS ${copyName} WITH (FORCE)`));
+  rmSync(work, { recursive: true, force: true });
+}
+console.log(failed ? '\n旧数据有变化,不能上线。' : '\n旧数据完全一致,可以上线。');
+process.exit(failed ? 1 : 0);

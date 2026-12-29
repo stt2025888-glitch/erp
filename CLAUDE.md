@@ -1,0 +1,48 @@
+# 给维护这个项目的 AI
+
+代码全部由 AI 编写和维护,使用者用中文沟通,不写代码。界面、注释和文档用中文,标识符用英文。
+
+## 不能违反的规则
+
+1. **不删除。** 没有删除接口。基础资料只能停用,已生效的单据只能作废或冲回。
+2. **数据库只增不改。** 新功能只加新表、新字段或新迁移,不改已有迁移文件,不删字段,不改变旧字段的含义。需要这样做时先停下来问使用者。
+3. **单据保存当时的内容。** 单据明细要把品名、单价、汇率、地址等抄进自己的表,不能只引用基础资料。
+4. **金额、汇率、数量不经过浮点数。** 数据库用 Decimal,接口用字符串,前端用 `InputNumber stringMode`。每笔保存原币金额、汇率和本位币金额。
+5. **每次改动都有操作记录**,和业务数据在同一个事务里写(`writeAudit`)。
+6. **并发安全。** 修改必须带 `version`,对不上就返回 `conflict`。新建的 id 由前端生成,重复提交只会建立一条。
+7. **权限在后端判断。** 前端隐藏按钮只是方便。数据范围(例如业务员只看自己的客户)写在查询条件里。
+
+## 结构
+
+```
+packages/shared   字段校验、权限清单、接口类型,前后端共用。先改这里
+apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/auth 登录
+apps/web          前端。src/master 基础资料通用页面,src/pages 其他页面,src/i18n.ts 全部界面文字
+e2e               在真实浏览器里走完整流程
+scripts           升级演练、压力测试
+```
+
+- 所有基础资料共用一套流程(`master.service.ts`、`MasterPage.tsx`)。加一种资料:
+  `schema.prisma` 加表并写迁移 → `shared/resources.ts` 定义字段 → `api/master/registry.ts` 写特殊规则 → `web/master/pages.tsx` 配置页面 → `i18n.ts` 加文字 → `shell.tsx` 加菜单。
+- 业务单据(报价、订单等)流程各不相同,每个模块自己写一个目录,不要塞进基础资料的通用流程。
+- 建立第一张业务单据时,在同一事务里调用 `lockBaseCurrency(tx)`(`api/system/company.ts`)。
+- 产品有库存流水后,单位、批次和序列号设置不能再改;第三阶段要在 `registry.ts` 的 products 规则里加这个检查。
+- 错误只返回代码,文字在 `i18n.ts` 的 `err.*`,中英文都要有。
+
+## 数据库迁移
+
+```sh
+npx prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --script   # 在 apps/api 下,需要 shadow database
+```
+
+生成后逐行检查:部分唯一索引、触发器和 CHECK 是手写在迁移里的,Prisma 不认识,自动生成的 `DROP INDEX` 要去掉。
+新权限要用迁移加给相应角色(老板角色是 `*`,不用加)。初始资料也写在迁移里,只执行一次,不会覆盖用户后来的修改。
+
+## 完成一个功能之前
+
+`npm run typecheck`、`npm test`、`npm run build && npm run test:e2e` 全部通过,并为新规则补测试(金额、数量、权限、重复提交、同时修改)。
+涉及数据库时再跑 `npm run rehearse`。先用中文把业务规则写进 `docs/`,请使用者确认。
+
+## 版本选择
+
+TypeScript 固定在 6(NestJS 12 要求),Prisma 三个包固定在同一个 7.x 版本。升级大版本前先看官方迁移说明并跑完全部测试。

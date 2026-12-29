@@ -1,0 +1,326 @@
+// 数据结构的唯一定义。规则(见 /CLAUDE.md):只增加新表或新字段,不删除、不改变旧字段的含义。
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── 系统管理 ─────────────
+
+model User {
+  id                 String     @id @db.Uuid
+  username           String     @unique
+  name               String
+  passwordHash       String
+  mustChangePassword Boolean    @default(true)
+  locale             String     @default("zh")
+  failedLogins       Int        @default(0)
+  lockedUntil        DateTime?  @db.Timestamptz(3)
+  active             Boolean    @default(true)
+  version            Int        @default(1)
+  createdById        String?    @db.Uuid
+  createdAt          DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @db.Timestamptz(3)
+  roles              UserRole[]
+  sessions           Session[]
+  customers          Customer[]
+}
+
+model Role {
+  id          String     @id @db.Uuid
+  code        String     @unique
+  nameZh      String
+  nameEn      String
+  permissions String[]
+  active      Boolean    @default(true)
+  version     Int        @default(1)
+  createdById String?    @db.Uuid
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+  users       UserRole[]
+}
+
+model UserRole {
+  userId String @db.Uuid
+  roleId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+}
+
+// id 是令牌的 SHA-256,数据库里不保存令牌本身
+model Session {
+  id        String   @id
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+}
+
+// 只能新增;数据库触发器禁止修改和删除
+model AuditLog {
+  id       BigInt   @id @default(autoincrement())
+  at       DateTime @default(now()) @db.Timestamptz(3)
+  userId   String?  @db.Uuid
+  userName String
+  entity   String
+  entityId String
+  label    String
+  action   String
+  changes  Json
+
+  @@index([entity, entityId, id])
+  @@index([at])
+}
+
+// 自动编号。取号用一条原子更新,并发时不会重复
+model NumberSequence {
+  key  String @id
+  last Int
+}
+
+// ───────────── 基础资料 ─────────────
+
+// 只有一行(id 固定为 1)。baseCurrencyLockedAt 有值后,数据库触发器禁止改本位币
+model Company {
+  id                   Int       @id @default(1)
+  nameZh               String
+  nameEn               String    @default("")
+  addressZh            String    @default("")
+  addressEn            String    @default("")
+  phone                String    @default("")
+  email                String    @default("")
+  taxNo                String    @default("")
+  baseCurrencyCode     String
+  baseCurrencyLockedAt DateTime? @db.Timestamptz(3)
+  version              Int       @default(1)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
+  baseCurrency         Currency  @relation(fields: [baseCurrencyCode], references: [code], onUpdate: Restrict)
+}
+
+model CompanyBankAccount {
+  id           String   @id @db.Uuid
+  code         String   @unique
+  currencyCode String
+  accountName  String
+  accountNo    String
+  bankName     String
+  bankAddress  String   @default("")
+  swift        String   @default("")
+  remark       String   @default("")
+  active       Boolean  @default(true)
+  version      Int      @default(1)
+  createdById  String?  @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  currency     Currency @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+}
+
+model Currency {
+  id           String               @id @db.Uuid
+  code         String               @unique
+  nameZh       String
+  nameEn       String
+  symbol       String               @default("")
+  decimals     Int
+  active       Boolean              @default(true)
+  version      Int                  @default(1)
+  createdById  String?              @db.Uuid
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @db.Timestamptz(3)
+  companies    Company[]
+  bankAccounts CompanyBankAccount[]
+  rates        ExchangeRate[]       @relation("rateCurrency")
+  baseRates    ExchangeRate[]       @relation("rateBase")
+  customers    Customer[]
+  suppliers    Supplier[]
+}
+
+// 1 单位交易货币 = rate 单位本位币。同时记下当时的本位币,换本位币后旧汇率不会被误用
+model ExchangeRate {
+  id               String   @id @db.Uuid
+  currencyCode     String
+  baseCurrencyCode String
+  date             DateTime @db.Date
+  rate             Decimal  @db.Decimal(18, 8)
+  remark           String   @default("")
+  active           Boolean  @default(true)
+  version          Int      @default(1)
+  createdById      String?  @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+  currency         Currency @relation("rateCurrency", fields: [currencyCode], references: [code], onUpdate: Restrict)
+  baseCurrency     Currency @relation("rateBase", fields: [baseCurrencyCode], references: [code], onUpdate: Restrict)
+
+  @@index([currencyCode, baseCurrencyCode, date])
+}
+
+model Unit {
+  id          String    @id @db.Uuid
+  code        String    @unique
+  nameZh      String
+  nameEn      String
+  decimals    Int       @default(0)
+  active      Boolean   @default(true)
+  version     Int       @default(1)
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  products    Product[]
+}
+
+model Port {
+  id          String     @id @db.Uuid
+  code        String     @unique
+  nameZh      String     @default("")
+  nameEn      String
+  country     String
+  active      Boolean    @default(true)
+  version     Int        @default(1)
+  createdById String?    @db.Uuid
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+  customers   Customer[]
+}
+
+model PaymentTerm {
+  id             String     @id @db.Uuid
+  code           String     @unique
+  nameZh         String
+  nameEn         String
+  depositPercent Decimal    @db.Decimal(5, 2)
+  balanceTrigger String
+  balanceDays    Int        @default(0)
+  active         Boolean    @default(true)
+  version        Int        @default(1)
+  createdById    String?    @db.Uuid
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
+  customers      Customer[]
+  suppliers      Supplier[]
+}
+
+model Customer {
+  id                String       @id @db.Uuid
+  code              String       @unique
+  name              String
+  shortName         String       @default("")
+  country           String
+  currencyCode      String
+  paymentTermId     String?      @db.Uuid
+  tradeTerm         String?
+  destinationPortId String?      @db.Uuid
+  creditLimit       Decimal?     @db.Decimal(18, 2)
+  ownerId           String       @db.Uuid
+  taxNo             String       @default("")
+  website           String       @default("")
+  contacts          Json         @default("[]")
+  addresses         Json         @default("[]")
+  remark            String       @default("")
+  active            Boolean      @default(true)
+  version           Int          @default(1)
+  createdById       String?      @db.Uuid
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @db.Timestamptz(3)
+  currency          Currency     @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  paymentTerm       PaymentTerm? @relation(fields: [paymentTermId], references: [id], onDelete: Restrict)
+  destinationPort   Port?        @relation(fields: [destinationPortId], references: [id], onDelete: Restrict)
+  owner             User         @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+
+  @@index([ownerId])
+}
+
+model Supplier {
+  id            String       @id @db.Uuid
+  code          String       @unique
+  name          String
+  nameEn        String       @default("")
+  shortName     String       @default("")
+  isMaterial    Boolean      @default(true)
+  isSubcontract Boolean      @default(false)
+  country       String
+  currencyCode  String
+  paymentTermId String?      @db.Uuid
+  leadTimeDays  Int?
+  taxNo         String       @default("")
+  address       String       @default("")
+  contacts      Json         @default("[]")
+  bankAccounts  Json         @default("[]")
+  remark        String       @default("")
+  active        Boolean      @default(true)
+  version       Int          @default(1)
+  createdById   String?      @db.Uuid
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+  currency      Currency     @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  paymentTerm   PaymentTerm? @relation(fields: [paymentTermId], references: [id], onDelete: Restrict)
+  location      Location?
+}
+
+model Product {
+  id                String   @id @db.Uuid
+  code              String   @unique
+  type              String
+  nameZh            String
+  nameEn            String   @default("")
+  spec              String   @default("")
+  specEn            String   @default("")
+  unitCode          String
+  hsCode            String   @default("")
+  barcode           String   @default("")
+  qtyPerCarton      Decimal? @db.Decimal(18, 4)
+  cartonGrossWeight Decimal? @db.Decimal(18, 4)
+  cartonNetWeight   Decimal? @db.Decimal(18, 4)
+  cartonVolume      Decimal? @db.Decimal(18, 6)
+  trackBatch        Boolean  @default(false)
+  trackSerial       Boolean  @default(false)
+  remark            String   @default("")
+  active            Boolean  @default(true)
+  version           Int      @default(1)
+  createdById       String?  @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  unit              Unit     @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+}
+
+model Warehouse {
+  id          String     @id @db.Uuid
+  code        String     @unique
+  nameZh      String
+  nameEn      String     @default("")
+  // OWN 自有仓库;SUBCONTRACT 外加工厂(系统自带一个,每家加工厂是其中一个仓位)
+  type        String     @default("OWN")
+  address     String     @default("")
+  remark      String     @default("")
+  active      Boolean    @default(true)
+  version     Int        @default(1)
+  createdById String?    @db.Uuid
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+  locations   Location[]
+}
+
+model Location {
+  id          String    @id @db.Uuid
+  warehouseId String    @db.Uuid
+  code        String
+  zone        String    @default("")
+  supplierId  String?   @unique @db.Uuid
+  remark      String    @default("")
+  active      Boolean   @default(true)
+  version     Int       @default(1)
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  supplier    Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@unique([warehouseId, code])
+}

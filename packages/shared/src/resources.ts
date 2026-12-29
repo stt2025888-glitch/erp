@@ -1,0 +1,234 @@
+import { z } from 'zod';
+import {
+  autoCode,
+  code,
+  compareDecimal,
+  countryCode,
+  currencyCode,
+  day,
+  decimal,
+  email,
+  flag,
+  id,
+  int,
+  isZero,
+  optionalDecimal,
+  optionalRef,
+  optionalText,
+  ref,
+  text,
+} from './fields.js';
+
+export const INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'] as const;
+export const PRODUCT_TYPES = ['FINISHED', 'SEMI', 'MATERIAL', 'PACKAGING'] as const;
+export const BALANCE_TRIGGERS = [
+  'BEFORE_SHIPMENT',
+  'BL_COPY',
+  'BL_DATE',
+  'LC_SIGHT',
+  'DELIVERY',
+  'INVOICE_DATE',
+] as const;
+
+const contact = z.object({
+  id: id(),
+  name: text(100),
+  title: optionalText(100),
+  email: email(),
+  phone: optionalText(50),
+  remark: optionalText(200),
+});
+
+const shippingAddress = z.object({
+  id: id(),
+  label: text(100),
+  consignee: optionalText(200),
+  address: text(500),
+});
+
+const supplierBankAccount = z.object({
+  id: id(),
+  currencyCode: currencyCode(),
+  accountName: text(200),
+  accountNo: text(50),
+  bankName: text(200),
+  swift: optionalText(20),
+});
+
+const list = <T extends z.ZodType>(item: T) => z.array(item).max(50, 'range').default([]);
+
+/**
+ * 所有基础资料的唯一定义:字段和校验规则(前后端共用)、所需权限、自动编号前缀。
+ * 后端的特殊规则在 apps/api/src/master/registry.ts,页面在 apps/web/src/master/pages.tsx。
+ */
+export const RESOURCES = {
+  customers: {
+    permission: 'customer',
+    codePrefix: 'C',
+    schema: z.object({
+      code: autoCode(),
+      name: text(200),
+      shortName: optionalText(100),
+      country: countryCode(),
+      currencyCode: currencyCode(),
+      paymentTermId: optionalRef(),
+      tradeTerm: z.enum(INCOTERMS, { error: 'invalid' }).nullish().transform((v) => v ?? null),
+      destinationPortId: optionalRef(),
+      creditLimit: optionalDecimal(18, 2),
+      ownerId: ref(),
+      taxNo: optionalText(50),
+      website: optionalText(200),
+      contacts: list(contact),
+      addresses: list(shippingAddress),
+      remark: optionalText(1000),
+    }),
+  },
+  suppliers: {
+    permission: 'supplier',
+    codePrefix: 'S',
+    schema: z
+      .object({
+        code: autoCode(),
+        name: text(200),
+        nameEn: optionalText(200),
+        shortName: optionalText(100),
+        isMaterial: flag().default(true),
+        isSubcontract: flag().default(false),
+        country: countryCode(),
+        currencyCode: currencyCode(),
+        paymentTermId: optionalRef(),
+        leadTimeDays: int(0, 3650).nullish().transform((v) => v ?? null),
+        taxNo: optionalText(50),
+        address: optionalText(500),
+        contacts: list(contact),
+        bankAccounts: list(supplierBankAccount),
+        remark: optionalText(1000),
+      })
+      .refine((v) => v.isMaterial || v.isSubcontract, { path: ['isMaterial'], error: 'supplierKind' }),
+  },
+  products: {
+    permission: 'product',
+    codePrefix: 'P',
+    schema: z
+      .object({
+        code: autoCode(),
+        type: z.enum(PRODUCT_TYPES, { error: 'required' }),
+        nameZh: text(200),
+        nameEn: optionalText(200),
+        spec: optionalText(500),
+        specEn: optionalText(500),
+        unitCode: code(),
+        hsCode: z
+          .string()
+          .trim()
+          .regex(/^(\d{6,13})?$/, 'hsCode')
+          .nullish()
+          .transform((v) => v ?? ''),
+        barcode: optionalText(50),
+        qtyPerCarton: optionalDecimal(18, 4),
+        cartonGrossWeight: optionalDecimal(18, 4),
+        cartonNetWeight: optionalDecimal(18, 4),
+        cartonVolume: optionalDecimal(18, 6),
+        trackBatch: flag().default(false),
+        trackSerial: flag().default(false),
+        remark: optionalText(1000),
+      })
+      .refine((v) => v.qtyPerCarton === null || !isZero(v.qtyPerCarton), {
+        path: ['qtyPerCarton'],
+        error: 'positive',
+      })
+      .refine(
+        (v) =>
+          v.cartonGrossWeight === null ||
+          v.cartonNetWeight === null ||
+          compareDecimal(v.cartonGrossWeight, v.cartonNetWeight) >= 0,
+        { path: ['cartonGrossWeight'], error: 'grossBelowNet' },
+      ),
+  },
+  warehouses: {
+    permission: 'warehouse',
+    codePrefix: null,
+    schema: z.object({
+      code: code(),
+      nameZh: text(100),
+      nameEn: optionalText(100),
+      address: optionalText(500),
+      remark: optionalText(1000),
+    }),
+  },
+  locations: {
+    permission: 'warehouse',
+    codePrefix: null,
+    schema: z.object({
+      warehouseId: ref(),
+      code: code(),
+      zone: optionalText(50),
+      remark: optionalText(1000),
+    }),
+  },
+  'exchange-rates': {
+    permission: 'rate',
+    codePrefix: null,
+    schema: z.object({
+      currencyCode: currencyCode(),
+      date: day(),
+      rate: decimal(18, 8).refine((v) => !isZero(v), 'positive'),
+      remark: optionalText(200),
+    }),
+  },
+  currencies: {
+    permission: 'basic',
+    codePrefix: null,
+    schema: z.object({
+      code: currencyCode(),
+      nameZh: text(50),
+      nameEn: text(50),
+      symbol: optionalText(10),
+      decimals: int(0, 4),
+    }),
+  },
+  units: {
+    permission: 'basic',
+    codePrefix: null,
+    schema: z.object({ code: code(), nameZh: text(50), nameEn: text(50), decimals: int(0, 4) }),
+  },
+  ports: {
+    permission: 'basic',
+    codePrefix: null,
+    schema: z.object({
+      code: code(),
+      nameZh: optionalText(100),
+      nameEn: text(100),
+      country: countryCode(),
+    }),
+  },
+  'payment-terms': {
+    permission: 'basic',
+    codePrefix: null,
+    schema: z.object({
+      code: code(),
+      nameZh: text(100),
+      nameEn: text(200),
+      depositPercent: decimal(5, 2).refine((v) => compareDecimal(v, '100') <= 0, 'range'),
+      balanceTrigger: z.enum(BALANCE_TRIGGERS, { error: 'required' }),
+      balanceDays: int(0, 365).default(0),
+    }),
+  },
+  'bank-accounts': {
+    permission: 'company',
+    codePrefix: null,
+    schema: z.object({
+      code: code(),
+      currencyCode: currencyCode(),
+      accountName: text(200),
+      accountNo: text(50),
+      bankName: text(200),
+      bankAddress: optionalText(500),
+      swift: optionalText(20),
+      remark: optionalText(1000),
+    }),
+  },
+} as const;
+
+export type ResourceKey = keyof typeof RESOURCES;
+export const RESOURCE_KEYS = Object.keys(RESOURCES) as ResourceKey[];

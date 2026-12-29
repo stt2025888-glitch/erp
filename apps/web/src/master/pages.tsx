@@ -1,0 +1,452 @@
+import { Tag } from 'antd';
+import {
+  BALANCE_TRIGGERS,
+  INCOTERMS,
+  PRODUCT_TYPES,
+  type Locale,
+  type Permission,
+  type ResourceKey,
+} from '@erp/shared';
+import type { LookupName, Option, Row } from '../api';
+import { countryName } from '../countries';
+import { localName, type Key, type T } from '../i18n';
+
+// 每种基础资料的页面长什么样:列表有哪些列、表单有哪些格子。校验规则在 @erp/shared,这里不重复写。
+
+export type Source =
+  | { lookup: LookupName; by: 'id' | 'code'; filter?: (o: Option) => boolean }
+  | { enum: readonly string[]; prefix?: 'type' | 'trigger' }
+  | 'countries';
+
+export interface Field {
+  name: string;
+  label?: Key;
+  kind?: 'text' | 'area' | 'decimal' | 'int' | 'select' | 'check' | 'date' | 'list';
+  required?: boolean;
+  source?: Source;
+  /** 一行 24 格,默认 12 */
+  span?: number;
+  hint?: Key;
+  /** 新建时可填,之后只读 */
+  createOnly?: boolean;
+  /** 没有这个权限时只读 */
+  permission?: Permission;
+  /** kind 为 list 时每一行的格子 */
+  rows?: Field[];
+}
+
+export interface Column {
+  name: string;
+  label?: Key;
+  width?: number;
+  align?: 'right';
+  render?: (row: Row, ctx: { t: T; locale: Locale; options: Record<LookupName, Option[]> }) => React.ReactNode;
+}
+
+export interface PageConfig {
+  columns: Column[];
+  sections: { title: Key; fields: Field[] }[];
+  filters?: Field[];
+  /** 新建时的初始值 */
+  defaults?: Row;
+  /** 作废/恢复,而不是停用/启用 */
+  voidable?: boolean;
+  /** 系统维护、不能手工改的行 */
+  readOnly?: (row: Row) => boolean;
+  title: (row: Row) => string;
+}
+
+const byCode = (lookup: LookupName): Source => ({ lookup, by: 'code' });
+const byId = (lookup: LookupName, filter?: (o: Option) => boolean): Source => ({ lookup, by: 'id', filter });
+
+const code: Column = { name: 'code', width: 130, render: (r) => <strong className="num">{r.code}</strong> };
+const codeField = (auto: boolean): Field => ({
+  name: 'code',
+  createOnly: true,
+  required: !auto,
+  hint: auto ? 'ui.autoCode' : undefined,
+});
+const country: Column = {
+  name: 'country',
+  width: 150,
+  render: (r, { locale }) => countryName(locale, r.country),
+};
+const names: Field[] = [
+  { name: 'nameZh', required: true },
+  { name: 'nameEn', required: true },
+];
+const contacts: Field = {
+  name: 'contacts',
+  kind: 'list',
+  rows: [
+    { name: 'name', label: 'f.personName', required: true },
+    { name: 'title' },
+    { name: 'email' },
+    { name: 'phone' },
+    { name: 'remark', span: 24 },
+  ],
+};
+const remark: Field = { name: 'remark', kind: 'area', span: 24 };
+
+export const PAGES: Record<ResourceKey, PageConfig> = {
+  customers: {
+    title: (r) => `${r.code} ${r.name}`,
+    columns: [
+      code,
+      { name: 'name' },
+      country,
+      { name: 'currencyCode', width: 90 },
+      { name: 'paymentTermId', width: 130, render: (r) => r.paymentTerm?.code },
+      { name: 'ownerId', width: 130, render: (r) => r.owner?.name },
+    ],
+    filters: [
+      { name: 'country', kind: 'select', source: 'countries' },
+      { name: 'ownerId', kind: 'select', source: byId('users'), permission: 'customer.viewAll' },
+    ],
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          { name: 'name', required: true, span: 24 },
+          codeField(true),
+          { name: 'shortName' },
+          { name: 'country', kind: 'select', source: 'countries', required: true },
+          { name: 'ownerId', kind: 'select', source: byId('users'), required: true, permission: 'customer.viewAll' },
+          { name: 'taxNo' },
+          { name: 'website' },
+        ],
+      },
+      {
+        title: 'sec.trade',
+        fields: [
+          { name: 'currencyCode', kind: 'select', source: byCode('currencies'), required: true },
+          { name: 'paymentTermId', kind: 'select', source: byId('paymentTerms') },
+          { name: 'tradeTerm', kind: 'select', source: { enum: INCOTERMS } },
+          { name: 'destinationPortId', kind: 'select', source: byId('ports') },
+          { name: 'creditLimit', kind: 'decimal', permission: 'customer.credit', hint: 'hint.credit' },
+        ],
+      },
+      { title: 'sec.contacts', fields: [contacts] },
+      {
+        title: 'sec.addresses',
+        fields: [
+          {
+            name: 'addresses',
+            kind: 'list',
+            rows: [
+              { name: 'label', required: true },
+              { name: 'consignee' },
+              { name: 'address', kind: 'area', span: 24, required: true },
+            ],
+          },
+        ],
+      },
+      { title: 'sec.other', fields: [remark] },
+    ],
+  },
+
+  suppliers: {
+    title: (r) => `${r.code} ${r.name}`,
+    columns: [
+      code,
+      { name: 'name' },
+      {
+        name: 'supplierKind',
+        width: 210,
+        render: (r, { t }) => (
+          <>
+            {r.isMaterial && <Tag>{t('f.isMaterial')}</Tag>}
+            {r.isSubcontract && <Tag color="gold">{t('f.isSubcontract')}</Tag>}
+          </>
+        ),
+      },
+      country,
+      { name: 'currencyCode', width: 90 },
+      { name: 'leadTimeDays', width: 100, align: 'right' },
+    ],
+    filters: [{ name: 'country', kind: 'select', source: 'countries' }],
+    defaults: { isMaterial: true, isSubcontract: false },
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          { name: 'name', required: true, span: 24 },
+          codeField(true),
+          { name: 'shortName' },
+          { name: 'nameEn', span: 24 },
+          { name: 'isMaterial', kind: 'check' },
+          { name: 'isSubcontract', kind: 'check', hint: 'hint.subcontract' },
+          { name: 'country', kind: 'select', source: 'countries', required: true },
+          { name: 'taxNo' },
+          { name: 'address', kind: 'area', span: 24 },
+        ],
+      },
+      {
+        title: 'sec.trade',
+        fields: [
+          { name: 'currencyCode', kind: 'select', source: byCode('currencies'), required: true },
+          { name: 'paymentTermId', kind: 'select', source: byId('paymentTerms') },
+          { name: 'leadTimeDays', kind: 'int' },
+        ],
+      },
+      { title: 'sec.contacts', fields: [contacts] },
+      {
+        title: 'sec.bankAccounts',
+        fields: [
+          {
+            name: 'bankAccounts',
+            kind: 'list',
+            rows: [
+              { name: 'currencyCode', kind: 'select', source: byCode('currencies'), required: true },
+              { name: 'accountName', required: true },
+              { name: 'accountNo', required: true },
+              { name: 'swift' },
+              { name: 'bankName', required: true, span: 24 },
+            ],
+          },
+        ],
+      },
+      { title: 'sec.other', fields: [remark] },
+    ],
+  },
+
+  products: {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [
+      code,
+      { name: 'nameZh' },
+      { name: 'nameEn' },
+      { name: 'spec' },
+      { name: 'type', width: 120, render: (r, { t }) => t(`type.${r.type}` as Key) },
+      { name: 'unitCode', width: 80 },
+      { name: 'hsCode', width: 130 },
+      {
+        name: 'tracking',
+        label: 'sec.tracking',
+        width: 170,
+        render: (r, { t }) => (
+          <>
+            {r.trackBatch && <Tag>{t('f.trackBatch')}</Tag>}
+            {r.trackSerial && <Tag color="blue">{t('f.trackSerial')}</Tag>}
+          </>
+        ),
+      },
+    ],
+    filters: [{ name: 'type', kind: 'select', source: { enum: PRODUCT_TYPES, prefix: 'type' } }],
+    defaults: { type: 'FINISHED', unitCode: 'PCS', trackBatch: false, trackSerial: false },
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          { name: 'nameZh', required: true },
+          { name: 'nameEn' },
+          codeField(true),
+          { name: 'type', kind: 'select', source: { enum: PRODUCT_TYPES, prefix: 'type' }, required: true },
+          { name: 'spec', kind: 'area' },
+          { name: 'specEn', kind: 'area' },
+          { name: 'unitCode', kind: 'select', source: byCode('units'), required: true },
+          { name: 'hsCode' },
+          { name: 'barcode' },
+        ],
+      },
+      {
+        title: 'sec.packing',
+        fields: [
+          { name: 'qtyPerCarton', kind: 'decimal' },
+          { name: 'cartonVolume', kind: 'decimal' },
+          { name: 'cartonGrossWeight', kind: 'decimal' },
+          { name: 'cartonNetWeight', kind: 'decimal' },
+        ],
+      },
+      {
+        title: 'sec.tracking',
+        fields: [
+          { name: 'trackBatch', kind: 'check' },
+          { name: 'trackSerial', kind: 'check' },
+        ],
+      },
+      { title: 'sec.other', fields: [remark] },
+    ],
+  },
+
+  warehouses: {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    readOnly: (r) => r.type === 'SUBCONTRACT',
+    columns: [
+      code,
+      { name: 'nameZh', label: 'f.name', render: (r, { locale }) => localName(locale, r) },
+      { name: 'type', width: 160, render: (r, { t }) => t(`type.${r.type}` as Key) },
+      { name: 'locationCount', width: 110, align: 'right', render: (r) => r._count?.locations },
+      { name: 'address' },
+    ],
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          codeField(false),
+          { name: 'nameZh', required: true },
+          { name: 'nameEn' },
+          { name: 'address', kind: 'area', span: 24 },
+          remark,
+        ],
+      },
+    ],
+  },
+
+  locations: {
+    title: (r) => `${r.warehouse?.code ?? ''} ${r.code}`,
+    readOnly: (r) => r.warehouse?.type === 'SUBCONTRACT',
+    columns: [
+      code,
+      { name: 'warehouseId', render: (r, { locale }) => `${r.warehouse.code} ${localName(locale, r.warehouse)}` },
+      { name: 'zone', width: 140 },
+      { name: 'remark', render: (r) => r.supplier?.name ?? r.remark },
+    ],
+    filters: [{ name: 'warehouseId', kind: 'select', source: byId('warehouses') }],
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          {
+            name: 'warehouseId',
+            kind: 'select',
+            source: byId('warehouses', (w) => w.type === 'OWN'),
+            required: true,
+            createOnly: true,
+          },
+          codeField(false),
+          { name: 'zone' },
+          remark,
+        ],
+      },
+    ],
+  },
+
+  'exchange-rates': {
+    title: (r) => `${r.currencyCode}/${r.baseCurrencyCode} ${r.date}`,
+    voidable: true,
+    columns: [
+      { name: 'date', width: 130 },
+      { name: 'currencyCode', width: 110, render: (r) => <strong>{r.currencyCode}</strong> },
+      {
+        name: 'rate',
+        width: 260,
+        render: (r) => <span className="num">{`1 ${r.currencyCode} = ${r.rate} ${r.baseCurrencyCode}`}</span>,
+      },
+      { name: 'remark' },
+    ],
+    filters: [{ name: 'currencyCode', kind: 'select', source: byCode('currencies') }],
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          { name: 'currencyCode', kind: 'select', source: byCode('currencies'), required: true },
+          { name: 'date', kind: 'date', required: true },
+          { name: 'rate', kind: 'decimal', required: true, span: 24, hint: 'hint.rate' },
+          remark,
+        ],
+      },
+    ],
+  },
+
+  currencies: {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [
+      code,
+      { name: 'nameZh' },
+      { name: 'nameEn' },
+      { name: 'symbol', width: 90 },
+      { name: 'decimals', width: 110, align: 'right' },
+    ],
+    defaults: { decimals: 2 },
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [codeField(false), { name: 'symbol' }, ...names, { name: 'decimals', kind: 'int', required: true }],
+      },
+    ],
+  },
+
+  units: {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [code, { name: 'nameZh' }, { name: 'nameEn' }, { name: 'decimals', width: 110, align: 'right' }],
+    defaults: { decimals: 0 },
+    sections: [
+      { title: 'sec.basic', fields: [codeField(false), { name: 'decimals', kind: 'int', required: true }, ...names] },
+    ],
+  },
+
+  ports: {
+    title: (r) => `${r.code} ${r.nameEn}`,
+    columns: [code, { name: 'nameZh' }, { name: 'nameEn' }, country],
+    filters: [{ name: 'country', kind: 'select', source: 'countries' }],
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          codeField(false),
+          { name: 'country', kind: 'select', source: 'countries', required: true },
+          { name: 'nameZh' },
+          { name: 'nameEn', required: true },
+        ],
+      },
+    ],
+  },
+
+  'payment-terms': {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [
+      code,
+      { name: 'nameZh', label: 'f.name', render: (r, { locale }) => localName(locale, r) },
+      { name: 'depositPercent', width: 130, align: 'right' },
+      { name: 'balanceTrigger', width: 180, render: (r, { t }) => t(`trigger.${r.balanceTrigger}` as Key) },
+      { name: 'balanceDays', width: 110, align: 'right' },
+    ],
+    defaults: { depositPercent: '0', balanceDays: 0 },
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          codeField(false),
+          { name: 'depositPercent', kind: 'decimal', required: true },
+          { name: 'nameZh', required: true, span: 24 },
+          { name: 'nameEn', required: true, span: 24 },
+          {
+            name: 'balanceTrigger',
+            kind: 'select',
+            source: { enum: BALANCE_TRIGGERS, prefix: 'trigger' },
+            required: true,
+          },
+          { name: 'balanceDays', kind: 'int', required: true },
+        ],
+      },
+    ],
+  },
+
+  'bank-accounts': {
+    title: (r) => `${r.code} ${r.bankName}`,
+    columns: [
+      code,
+      { name: 'currencyCode', width: 90 },
+      { name: 'bankName' },
+      { name: 'accountName' },
+      { name: 'accountNo', render: (r) => <span className="num">{r.accountNo}</span> },
+      { name: 'swift', width: 140 },
+    ],
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          codeField(false),
+          { name: 'currencyCode', kind: 'select', source: byCode('currencies'), required: true },
+          { name: 'accountName', required: true, span: 24 },
+          { name: 'accountNo', required: true },
+          { name: 'swift' },
+          { name: 'bankName', required: true, span: 24 },
+          { name: 'bankAddress', kind: 'area', span: 24 },
+          remark,
+        ],
+      },
+    ],
+  },
+};

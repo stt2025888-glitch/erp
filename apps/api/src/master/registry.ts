@@ -1,0 +1,225 @@
+import { can, type ResourceKey } from '@erp/shared';
+import type { Actor } from '../audit.js';
+import type { Tx } from '../db.js';
+import { AppError, fieldError } from '../errors.js';
+
+// 每种基础资料的后端特殊规则。通用流程(校验、权限、编号、并发、操作记录)在 master.service.ts。
+
+export type Row = Record<string, any>;
+
+/** 引用另一张表:校验对方存在且启用,并在操作记录里写名称而不是内部 id */
+export interface Reference {
+  model: string;
+  key: 'id' | 'code';
+  label: string;
+}
+
+export interface ResourceRules {
+  model: string;
+  /** 列表关键字搜索的字段 */
+  search: string[];
+  /** 列表允许的精确筛选 */
+  filters?: string[];
+  orderBy: Record<string, 'asc' | 'desc'>[];
+  include?: Row;
+  references?: Record<string, Reference>;
+  /** 建立后不能再改的字段 */
+  immutable?: string[];
+  /** 限制能看到哪些行 */
+  scope?: (actor: Actor) => Row;
+  /** 保存前的额外检查;返回值会一并写入 */
+  beforeSave?: (ctx: { tx: Tx; actor: Actor; input: Row; existing: Row | null }) => Promise<Row | void>;
+  /** 启用或停用前的额外检查 */
+  beforeSetActive?: (ctx: { tx: Tx; existing: Row; active: boolean }) => Promise<void>;
+  /** 保存、启用或停用之后,在同一事务里执行 */
+  afterChange?: (ctx: { tx: Tx; actor: Actor; row: Row }) => Promise<void>;
+  label: (row: Row) => string;
+}
+
+const currency: Reference = { model: 'currency', key: 'code', label: 'code' };
+const paymentTerm: Reference = { model: 'paymentTerm', key: 'id', label: 'code' };
+const byCode = [{ code: 'asc' as const }];
+const codeAndName = (name: string) => (row: Row) => `${row.code} ${row[name]}`;
+
+const rejectSubcontractWarehouse = async ({ existing }: { existing: Row | null }) => {
+  if (existing?.type === 'SUBCONTRACT') throw new AppError(422, 'systemWarehouse');
+};
+
+const rejectSubcontractLocation = async (tx: Tx, warehouseId: string) => {
+  const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId } });
+  if (warehouse?.type === 'SUBCONTRACT') throw new AppError(422, 'systemWarehouse');
+};
+
+export const RULES: Record<ResourceKey, ResourceRules> = {
+  customers: {
+    model: 'customer',
+    search: ['code', 'name', 'shortName'],
+    filters: ['country', 'ownerId', 'currencyCode'],
+    orderBy: byCode,
+    include: { owner: { select: { name: true } }, paymentTerm: { select: { code: true } } },
+    references: {
+      currencyCode: currency,
+      paymentTermId: paymentTerm,
+      destinationPortId: { model: 'port', key: 'id', label: 'code' },
+      ownerId: { model: 'user', key: 'id', label: 'name' },
+    },
+    scope: (actor) => (can(actor.permissions, 'customer.viewAll') ? {} : { ownerId: actor.id }),
+    async beforeSave({ actor, input, existing }) {
+      if (!can(actor.permissions, 'customer.viewAll') && input.ownerId !== actor.id) {
+        throw fieldError('ownerId', 'ownCustomersOnly');
+      }
+      const before = existing?.creditLimit ?? null;
+      if (!can(actor.permissions, 'customer.credit') && input.creditLimit !== before) {
+        throw fieldError('creditLimit', 'creditPermission');
+      }
+    },
+    label: codeAndName('name'),
+  },
+
+  suppliers: {
+    model: 'supplier',
+    search: ['code', 'name', 'nameEn', 'shortName'],
+    filters: ['country', 'currencyCode', 'isMaterial', 'isSubcontract'],
+    orderBy: byCode,
+    include: { paymentTerm: { select: { code: true } } },
+    references: { currencyCode: currency, paymentTermId: paymentTerm },
+    async beforeSave({ tx, input }) {
+      const codes: string[] = input.bankAccounts.map((a: Row) => a.currencyCode);
+      const known = await tx.currency.findMany({ where: { code: { in: codes } }, select: { code: true } });
+      codes.forEach((code, i) => {
+        if (!known.some((c) => c.code === code)) throw fieldError(`bankAccounts.${i}.currencyCode`, 'reference');
+      });
+    },
+    // 每家外加工厂对应“外加工厂”仓库里的一个仓位,发出去的料记在那里
+    async afterChange({ tx, row }) {
+      const active = row.active && row.isSubcontract;
+      const location = await tx.location.findUnique({ where: { supplierId: row.id } });
+      if (location) {
+        if (location.active !== active) {
+          await tx.location.update({
+            where: { id: location.id },
+            data: { active, version: { increment: 1 } },
+          });
+        }
+      } else if (active) {
+        const warehouse = await tx.warehouse.findFirstOrThrow({ where: { type: 'SUBCONTRACT' } });
+        await tx.location.create({
+          data: { id: crypto.randomUUID(), warehouseId: warehouse.id, code: row.code, supplierId: row.id },
+        });
+      }
+    },
+    label: codeAndName('name'),
+  },
+
+  products: {
+    model: 'product',
+    search: ['code', 'nameZh', 'nameEn', 'spec', 'barcode', 'hsCode'],
+    filters: ['type', 'unitCode'],
+    orderBy: byCode,
+    references: { unitCode: { model: 'unit', key: 'code', label: 'code' } },
+    async beforeSave({ tx, input }) {
+      if (!input.trackSerial) return;
+      const unit = await tx.unit.findUnique({ where: { code: input.unitCode } });
+      if (unit && unit.decimals > 0) throw fieldError('trackSerial', 'serialNeedsWholeUnit');
+    },
+    label: codeAndName('nameZh'),
+  },
+
+  warehouses: {
+    model: 'warehouse',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    include: { _count: { select: { locations: { where: { active: true } } } } },
+    beforeSave: rejectSubcontractWarehouse,
+    beforeSetActive: rejectSubcontractWarehouse,
+    label: codeAndName('nameZh'),
+  },
+
+  locations: {
+    model: 'location',
+    search: ['code', 'zone'],
+    filters: ['warehouseId'],
+    orderBy: [{ warehouseId: 'asc' }, { code: 'asc' }],
+    include: {
+      warehouse: { select: { code: true, nameZh: true, nameEn: true, type: true } },
+      supplier: { select: { name: true } },
+    },
+    references: { warehouseId: { model: 'warehouse', key: 'id', label: 'code' } },
+    immutable: ['warehouseId'],
+    beforeSave: ({ tx, input }) => rejectSubcontractLocation(tx, input.warehouseId),
+    beforeSetActive: ({ tx, existing }) => rejectSubcontractLocation(tx, existing.warehouseId),
+    label: (row) => row.code,
+  },
+
+  'exchange-rates': {
+    model: 'exchangeRate',
+    search: ['currencyCode', 'remark'],
+    filters: ['currencyCode', 'baseCurrencyCode'],
+    orderBy: [{ date: 'desc' }, { currencyCode: 'asc' }, { createdAt: 'desc' }],
+    references: { currencyCode: currency },
+    async beforeSave({ tx, input, existing }) {
+      const { baseCurrencyCode } = await tx.company.findUniqueOrThrow({ where: { id: 1 } });
+      if (existing && existing.baseCurrencyCode !== baseCurrencyCode) throw new AppError(422, 'rateOldBase');
+      if (input.currencyCode === baseCurrencyCode) throw fieldError('currencyCode', 'rateIsBase');
+      // 服务器用 UTC,留一天余量给东边的时区
+      const latest = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+      if (input.date > latest) throw fieldError('date', 'futureDate');
+      return { baseCurrencyCode };
+    },
+    label: (row) => `${row.currencyCode}/${row.baseCurrencyCode} ${row.date}`,
+  },
+
+  currencies: {
+    model: 'currency',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    async beforeSave({ tx, input, existing }) {
+      if (!existing || existing.decimals === input.decimals) return;
+      const company = await tx.company.findUnique({ where: { id: 1 } });
+      if (company?.baseCurrencyLockedAt) throw fieldError('decimals', 'lockedByDocuments');
+    },
+    async beforeSetActive({ tx, existing, active }) {
+      const company = await tx.company.findUnique({ where: { id: 1 } });
+      if (!active && company?.baseCurrencyCode === existing.code) throw new AppError(422, 'baseCurrencyInUse');
+    },
+    label: codeAndName('nameZh'),
+  },
+
+  units: {
+    model: 'unit',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    async beforeSave({ tx, input, existing }) {
+      if (!existing || existing.decimals === input.decimals) return;
+      // 改小数位会改变已有产品的数量精度
+      if (await tx.product.count({ where: { unitCode: existing.code } })) {
+        throw fieldError('decimals', 'unitInUse');
+      }
+    },
+    label: codeAndName('nameZh'),
+  },
+
+  ports: {
+    model: 'port',
+    search: ['code', 'nameZh', 'nameEn'],
+    filters: ['country'],
+    orderBy: byCode,
+    label: codeAndName('nameEn'),
+  },
+
+  'payment-terms': {
+    model: 'paymentTerm',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    label: codeAndName('nameZh'),
+  },
+
+  'bank-accounts': {
+    model: 'companyBankAccount',
+    search: ['code', 'accountName', 'accountNo', 'bankName'],
+    filters: ['currencyCode'],
+    orderBy: byCode,
+    references: { currencyCode: currency },
+    label: codeAndName('bankName'),
+  },
+};

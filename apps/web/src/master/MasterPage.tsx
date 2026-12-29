@@ -1,0 +1,382 @@
+import { useEffect, useMemo, useState } from 'react';
+import { PlusOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Drawer, Empty, Form, Input, Result, Select, Skeleton, Table, Tabs, Tag } from 'antd';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router';
+import { can, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
+import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
+import { AuditTable } from '../AuditTable';
+import { FailureAlert, useAction, useSubmit } from '../forms';
+import { errorText, useI18n, type Key } from '../i18n';
+import { Fields, SourceSelect } from './fields';
+import { PAGES, type PageConfig } from './pages';
+
+const PAGE_SIZE = 20;
+const EMPTY_LOOKUPS = {
+  currencies: [],
+  units: [],
+  ports: [],
+  paymentTerms: [],
+  warehouses: [],
+  users: [],
+  roles: [],
+};
+
+/** 所有基础资料共用的列表页。搜索、筛选、页码和打开的资料都记在网址里,刷新或分享链接不会丢 */
+export function MasterPage({ resource }: { resource: ResourceKey }) {
+  const { t, locale } = useI18n();
+  const allowed = useCan();
+  const page: PageConfig = PAGES[resource];
+  const [params, setParams] = useSearchParams();
+  const lookups = useLookups().data ?? EMPTY_LOOKUPS;
+  const canEdit = allowed(`${RESOURCES[resource].permission}.edit`);
+  const filters = (page.filters ?? []).filter((f) => !f.permission || allowed(f.permission));
+
+  const query = useMemo(() => {
+    const q = new URLSearchParams(params);
+    q.delete('open');
+    q.set('pageSize', String(PAGE_SIZE));
+    return q.toString();
+  }, [params]);
+  const list = useQuery({
+    queryKey: ['master', resource, 'list', query],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/master/${resource}?${query}`),
+    placeholderData: keepPreviousData,
+  });
+
+  const change = (values: Record<string, string | null>, resetPage = true) =>
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (resetPage) next.delete('page');
+      for (const [name, value] of Object.entries(values)) {
+        if (value) next.set(name, value);
+        else next.delete(name);
+      }
+      return next;
+    });
+
+  // 边输入边搜索,停顿 300 毫秒后才查询
+  const [search, setSearch] = useState(params.get('q') ?? '');
+  useEffect(() => {
+    if (search.trim() === (params.get('q') ?? '')) return;
+    const timer = setTimeout(() => change({ q: search.trim() }), 300);
+    return () => clearTimeout(timer);
+    // 只在输入变化时重新计时
+  }, [search]);
+
+  const open = params.get('open');
+  const filtered = Boolean(params.get('q')) || filters.some((f) => params.get(f.name));
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>{t(resource)}</h1>
+        {canEdit && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
+            {t('act.new')}
+          </Button>
+        )}
+      </div>
+      <div className="panel">
+        <div className="panel-tools">
+          <Input.Search
+            allowClear
+            placeholder={t('ui.searchIn')}
+            aria-label={t('ui.search')}
+            style={{ width: 260 }}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {filters.map((f) => (
+            <SourceSelect
+              key={f.name}
+              source={f.source!}
+              includeInactive
+              allowClear
+              placeholder={t(`f.${f.name}` as Key)}
+              style={{ minWidth: 170 }}
+              value={params.get(f.name)}
+              onChange={(v) => change({ [f.name]: v })}
+            />
+          ))}
+          <Select
+            aria-label={t('ui.status')}
+            style={{ minWidth: 110 }}
+            value={params.get('active') ?? 'true'}
+            onChange={(v) => change({ active: v === 'true' ? null : v })}
+            options={[
+              { value: 'true', label: t(page.voidable ? 'ui.valid' : 'ui.active') },
+              { value: 'false', label: t(page.voidable ? 'ui.voided' : 'ui.inactive') },
+              { value: 'all', label: t('ui.all') },
+            ]}
+          />
+        </div>
+        {list.error ? (
+          <Result
+            status="warning"
+            title={t('ui.loadFailed')}
+            subTitle={errorText(t, list.error.message)}
+            extra={<Button onClick={() => void list.refetch()}>{t('act.retry')}</Button>}
+          />
+        ) : (
+          <Table<Row>
+            className="clickable"
+            size="small"
+            rowKey="id"
+            loading={list.isFetching}
+            dataSource={list.data?.items}
+            scroll={{ x: 'max-content' }}
+            onRow={(row) => ({ onClick: () => change({ open: row.id }, false) })}
+            locale={{
+              emptyText: (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={t(filtered ? 'ui.noMatch' : 'ui.empty')}
+                />
+              ),
+            }}
+            pagination={{
+              current: Number(params.get('page') ?? 1),
+              pageSize: PAGE_SIZE,
+              total: list.data?.total ?? 0,
+              showSizeChanger: false,
+              showTotal: (n) => t('ui.total', { n }),
+              onChange: (p) => change({ page: p === 1 ? null : String(p) }, false),
+            }}
+            columns={[
+              ...page.columns.map((c, index) => ({
+                key: c.name,
+                dataIndex: c.name,
+                title: t(c.label ?? (`f.${c.name}` as Key)),
+                width: c.width,
+                align: c.align,
+                render: (value: unknown, row: Row) => {
+                  const content = c.render ? c.render(row, { t, locale, options: lookups }) : (value as string);
+                  // 第一列是真正的链接,键盘也能打开
+                  return index === 0 ? (
+                    <a
+                      href={`?open=${row.id}`}
+                      onClick={(e) => {
+                        if (e.metaKey || e.ctrlKey) return e.stopPropagation();
+                        e.preventDefault();
+                      }}
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    content
+                  );
+                },
+              })),
+              {
+                key: 'active',
+                title: t('ui.status'),
+                width: 90,
+                render: (_: unknown, row: Row) => <StatusTag active={row.active} voidable={page.voidable} />,
+              },
+            ]}
+          />
+        )}
+      </div>
+      {open && (
+        <RecordDrawer
+          key={open}
+          resource={resource}
+          id={open === 'new' ? null : open}
+          canEdit={canEdit}
+          onClose={() => change({ open: null }, false)}
+        />
+      )}
+    </>
+  );
+}
+
+export function StatusTag({ active, voidable }: { active: boolean; voidable?: boolean }) {
+  const { t } = useI18n();
+  return active ? (
+    <Tag color="success">{t(voidable ? 'ui.valid' : 'ui.active')}</Tag>
+  ) : (
+    <Tag>{t(voidable ? 'ui.voided' : 'ui.inactive')}</Tag>
+  );
+}
+
+function RecordDrawer({
+  resource,
+  id,
+  canEdit,
+  onClose,
+}: {
+  resource: ResourceKey;
+  id: string | null;
+  canEdit: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const { modal } = App.useApp();
+  const me = useMe().data!;
+  const page: PageConfig = PAGES[resource];
+  const [form] = Form.useForm();
+  const [dirty, setDirty] = useState(false);
+  const [newRecordId] = useState(newId);
+  const { submit, busy, failure, clearFailure } = useSubmit(form);
+  const act = useAction();
+
+  const record = useQuery({
+    queryKey: ['master', resource, 'record', id],
+    queryFn: () => api('GET', `/master/${resource}/${id}`),
+    enabled: id !== null,
+    // 正在编辑时不自动更新,否则版本号会悄悄变新,覆盖别人的修改
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+  });
+  const row = record.data;
+  const editable = canEdit && (id === null || (row !== undefined && !page.readOnly?.(row)));
+
+  // 表单里的内容对应哪个版本;保存时用它判断别人有没有先改
+  const [loaded, setLoaded] = useState<Row | null>(null);
+  useEffect(() => {
+    if (row && !dirty && row !== loaded) {
+      form.resetFields();
+      form.setFieldsValue(row);
+      setLoaded(row);
+    }
+  }, [row, dirty, loaded, form]);
+
+  const reload = async () => {
+    setDirty(false);
+    setLoaded(null);
+    clearFailure();
+    await record.refetch();
+  };
+
+  const save = async (values: Row) => {
+    const schema = RESOURCES[resource].schema;
+    const saved = await submit(schema, { ...loaded, ...values }, () =>
+      id === null
+        ? api('POST', `/master/${resource}`, { ...values, id: newRecordId })
+        : api('PATCH', `/master/${resource}/${id}`, { ...values, version: loaded!.version }),
+    );
+    if (saved) onClose();
+  };
+
+  const close = () => {
+    if (!dirty) return onClose();
+    modal.confirm({
+      title: t('ui.unsavedTitle'),
+      content: t('ui.unsavedText'),
+      okText: t('act.discard'),
+      cancelText: t('act.continue'),
+      okButtonProps: { danger: true },
+      onOk: onClose,
+    });
+  };
+
+  const toggle = (current: Row) => {
+    const run = () =>
+      act(() => api('POST', `/master/${resource}/${id}/active`, { version: current.version, active: !current.active }));
+    if (!current.active) return void run();
+    modal.confirm({
+      title: t(page.voidable ? 'ui.voidTitle' : 'ui.deactivateTitle', { name: page.title(current) }),
+      content: t(page.voidable ? 'ui.voidText' : 'ui.deactivateText'),
+      okText: t(page.voidable ? 'act.void' : 'act.deactivate'),
+      okButtonProps: { danger: true },
+      onOk: run,
+    });
+  };
+
+  const initial = {
+    ...page.defaults,
+    ...(resource === 'customers' && !can(me.permissions, 'customer.viewAll') && { ownerId: me.id }),
+    ...(resource === 'exchange-rates' && { date: localToday() }),
+  };
+
+  const details = (
+    <>
+      <FailureAlert code={failure} onReload={() => void reload()} />
+      {row && page.readOnly?.(row) && (
+        <Alert type="info" showIcon title={t('hint.systemWarehouse')} style={{ marginBottom: 16 }} />
+      )}
+      <Form
+        form={form}
+        layout="vertical"
+        disabled={!editable}
+        initialValues={id === null ? initial : undefined}
+        onFinish={save}
+        onValuesChange={() => setDirty(true)}
+      >
+        {page.sections.map((s) => (
+          <section key={s.title}>
+            {page.sections.length > 1 && <div className="form-section">{t(s.title)}</div>}
+            <Fields fields={s.fields} creating={id === null} editable={editable} />
+          </section>
+        ))}
+      </Form>
+    </>
+  );
+
+  return (
+    <Drawer
+      open
+      size={720}
+      onClose={close}
+      mask={{ closable: !dirty }}
+      title={id === null ? `${t('act.new')} · ${t(resource)}` : row ? page.title(row) : t(resource)}
+      extra={row && <StatusTag active={row.active} voidable={page.voidable} />}
+      footer={
+        editable && (
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <div>
+              {row && !dirty && (
+                <Button danger={row.active} onClick={() => toggle(row)}>
+                  {t(
+                    row.active
+                      ? page.voidable
+                        ? 'act.void'
+                        : 'act.deactivate'
+                      : page.voidable
+                        ? 'act.restore'
+                        : 'act.activate',
+                  )}
+                </Button>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Button onClick={close}>{t('act.cancel')}</Button>
+              <Button type="primary" loading={busy} onClick={() => form.submit()}>
+                {t('act.save')}
+              </Button>
+            </div>
+          </div>
+        )
+      }
+    >
+      {record.error ? (
+        <Result status="warning" title={errorText(t, record.error.message)} />
+      ) : id !== null && !row ? (
+        <Skeleton active />
+      ) : id === null ? (
+        details
+      ) : (
+        <Tabs
+          items={[
+            { key: 'details', label: t('ui.details'), children: details, forceRender: true },
+            { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id} /> },
+          ]}
+        />
+      )}
+    </Drawer>
+  );
+}
+
+function History({ resource, id }: { resource: ResourceKey; id: string }) {
+  const history = useQuery({
+    queryKey: ['master', resource, 'history', id],
+    queryFn: () => api<AuditEntry[]>('GET', `/master/${resource}/${id}/history`),
+  });
+  return <AuditTable entries={history.data} loading={history.isPending} single />;
+}
+
+const localToday = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};

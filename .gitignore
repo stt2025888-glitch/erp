@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+*.log
+apps/api/src/generated
+test-results
+playwright-report
+*.tsbuildinfo

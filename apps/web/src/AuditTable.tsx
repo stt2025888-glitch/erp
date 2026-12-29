@@ -1,0 +1,86 @@
+import { Table, type TableProps } from 'antd';
+import dayjs from 'dayjs';
+import type { AuditEntry } from '@erp/shared';
+import { isKey, useI18n, type Key, type T } from './i18n';
+
+const translated = (t: T, key: string, fallback: string) => (isKey(key) ? t(key) : fallback);
+
+function show(t: T, value: unknown): string {
+  if (value === null || value === undefined || value === '') return t('ui.none');
+  if (typeof value === 'boolean') return t(value ? 'ui.yes' : 'ui.no');
+  if (Array.isArray(value)) return value.length === 0 ? t('ui.none') : value.map((v) => show(t, v)).join(';');
+  if (typeof value === 'object') {
+    return Object.entries(value)
+      .filter(([k, v]) => k !== 'id' && v !== '' && v !== null)
+      .map(([, v]) => show(t, v))
+      .join(', ');
+  }
+  const text = String(value);
+  for (const prefix of ['type', 'trigger']) if (isKey(`${prefix}.${text}`)) return t(`${prefix}.${text}` as Key);
+  return text;
+}
+
+function Changes({ entry }: { entry: AuditEntry }) {
+  const { t } = useI18n();
+  return (
+    <div className="changes">
+      {Object.entries(entry.changes).map(([field, [from, to]]) => (
+        <div key={field}>
+          <span className="field">{translated(t, `f.${field}`, field)}</span>
+          {entry.action !== 'CREATE' && (
+            <>
+              <span className="from">{show(t, from)}</span>
+              {' → '}
+            </>
+          )}
+          <span>{show(t, to)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function AuditTable({
+  entries,
+  loading,
+  single,
+  pagination = false,
+}: {
+  entries?: AuditEntry[];
+  loading: boolean;
+  /** 只看一条资料的历史,不用重复显示资料名称 */
+  single?: boolean;
+  pagination?: TableProps['pagination'];
+}) {
+  const { t } = useI18n();
+  return (
+    <Table<AuditEntry>
+      size="small"
+      rowKey="id"
+      loading={loading}
+      dataSource={entries}
+      pagination={pagination}
+      scroll={single ? undefined : { x: 1000 }}
+      columns={[
+        {
+          title: t('f.at'),
+          width: 150,
+          render: (_, e) => <span className="num">{dayjs(e.at).format('YYYY-MM-DD HH:mm')}</span>,
+        },
+        { title: t('f.user'), width: 110, dataIndex: 'userName' },
+        ...(single
+          ? []
+          : [
+              {
+                title: t('f.entity'),
+                width: 130,
+                render: (_: unknown, e: AuditEntry) => translated(t, e.entity, e.entity),
+              },
+              { title: t('f.record'), width: 220, dataIndex: 'label' },
+            ]),
+        { title: t('f.action'), width: 110, render: (_, e) => translated(t, `action.${e.action}`, e.action) },
+        { title: t('f.changes'), render: (_, e) => <Changes entry={e} /> },
+      ]}
+    />
+  );
+}
