@@ -82,7 +82,11 @@ try {
   );
   const before = await withClient(copy, (c) => fingerprint(c, shape, lastAuditId));
   const oldPermissions = await withClient(copy, readPermissions);
-  execFileSync('npm', ['run', 'db:migrate'], { env: { ...process.env, DATABASE_URL: copy }, stdio: 'inherit' });
+  execFileSync('npm', ['run', 'db:migrate'], {
+    env: { ...process.env, DATABASE_URL: copy },
+    stdio: 'inherit',
+    shell: process.platform === 'win32', // Windows 上的 npm 是 .cmd 文件,必须经过命令行
+  });
   const after = await withClient(copy, (c) => fingerprint(c, shape, lastAuditId));
   const newPermissions = await withClient(copy, readPermissions);
 
