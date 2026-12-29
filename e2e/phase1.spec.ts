@@ -51,7 +51,7 @@ test('首次设置公司、本位币和老板账号', async () => {
   await boss.getByLabel('用户名').fill('Boss');
   await boss.getByLabel('密码').fill(PASSWORD);
   await button(boss, '开始使用').click();
-  await expect(boss.getByRole('heading', { name: '王总，你好' })).toBeVisible();
+  await expect(boss.getByRole('heading', { name: /^王总，/ })).toBeVisible();
   await expect(boss.getByText('去填写')).toHaveCount(6);
 });
 
@@ -164,7 +164,7 @@ test('建立业务员账号,首次登录必须改密码', async () => {
   await sales.getByLabel('新密码').fill(PASSWORD);
   await sales.getByLabel('再输入一次').fill(PASSWORD);
   await button(sales, '保存').click();
-  await expect(sales.getByRole('heading', { name: '小陈，你好' })).toBeVisible();
+  await expect(sales.getByRole('heading', { name: /^小陈，/ })).toBeVisible();
 });
 
 test('业务员只看到分工内的菜单,客户自动归自己,不能设信用额度', async () => {
@@ -234,13 +234,35 @@ test('停用、筛选和搜索', async () => {
   await expect(boss.getByPlaceholder('搜索编号、名称')).toHaveValue('');
 });
 
+test('首页:搜索直达资料,只显示有权限看的内容', async () => {
+  await boss.goto('/');
+  await expect(boss.getByText('去填写')).toHaveCount(1); // 只剩收款账户没录
+  await expect(boss.getByRole('heading', { name: '最近动态' })).toBeVisible();
+  await expect(boss.getByRole('link', { name: /USD.*7\.1234/ })).toBeVisible();
+  await boss.getByRole('combobox', { name: '搜索客户' }).fill('没有这个');
+  await expect(boss.getByText('没有找到')).toBeVisible();
+  await boss.getByRole('combobox', { name: '搜索客户' }).fill('pacific');
+  await expect(boss.locator('.quick-search-popup .title-cell')).toHaveCount(1);
+  await boss.keyboard.press('Enter');
+  await expect(drawer(boss).getByText('pacific.example')).toBeVisible();
+
+  await button(sales, '关闭').last().click();
+  await sales.goto('/');
+  await expect(sales.getByRole('link', { name: '新建 客户' })).toBeVisible();
+  await expect(sales.getByRole('link', { name: '新建 产品和原料' })).toHaveCount(0); // 业务员只能看产品
+  await expect(sales.getByText('最近动态')).toHaveCount(0);
+  await expect(sales.getByText('去填写')).toHaveCount(0);
+  await sales.getByRole('combobox', { name: '搜索客户' }).fill('电镀');
+  await expect(sales.getByText('没有找到')).toBeVisible();
+  await boss.goto('/customers');
+});
+
 test('切换英文并记住,退出后回到登录页', async () => {
   await button(boss, 'English').click();
   await expect(boss.getByRole('heading', { name: 'Customers' })).toBeVisible();
   await boss.reload();
   await expect(boss.getByRole('heading', { name: 'Customers' })).toBeVisible();
   await button(boss, '中文').click();
-  await button(sales, '关闭').last().click();
   await button(sales, '小陈').click();
   await sales.getByText('退出登录').click();
   await expect(button(sales, '登录')).toBeVisible();

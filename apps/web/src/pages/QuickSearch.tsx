@@ -1,0 +1,84 @@
+import { useEffect, useState } from 'react';
+import { SearchOutlined } from '@ant-design/icons';
+import { AutoComplete, Input } from 'antd';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router';
+import { api, useCan, type Row } from '../api';
+import { localName, useI18n } from '../i18n';
+import { ProductMark, TitleCell } from '../ui';
+
+const SOURCES = [
+  { key: 'customers', permission: 'customer.view', path: '/master/customers' },
+  { key: 'suppliers', permission: 'supplier.view', path: '/master/suppliers' },
+  { key: 'products', permission: 'product.view', path: '/master/products' },
+  { key: 'boms', permission: 'bom.view', path: '/boms' },
+] as const;
+
+/** 一次搜索所有看得到的资料,选中就打开。能看到什么由后端按权限决定 */
+export function QuickSearch() {
+  const { t, locale } = useI18n();
+  const can = useCan();
+  const navigate = useNavigate();
+  const [typed, setTyped] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(typed.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const sources = SOURCES.filter((s) => can(s.permission));
+  const found = useQuery({
+    queryKey: ['quick-search', q, sources.map((s) => s.key)],
+    queryFn: () =>
+      Promise.all(
+        sources.map((s) => api<{ items: Row[] }>('GET', `${s.path}?${new URLSearchParams({ q, pageSize: '5' })}`)),
+      ),
+    enabled: q !== '',
+    placeholderData: keepPreviousData,
+  });
+  if (sources.length === 0) return null;
+
+  const hint = t('home.search', { names: sources.map((s) => t(s.key)).join(locale === 'zh' ? '、' : ', ') });
+  const title = (key: string, r: Row) => {
+    const product = key === 'boms' ? r.product : key === 'products' ? r : null;
+    if (!product) return <TitleCell mark title={r.name} sub={r.code} />;
+    return (
+      <TitleCell
+        mark={<ProductMark type={product.type} />}
+        title={localName(locale, product)}
+        sub={key === 'boms' ? `${product.code} V${r.revision}` : product.code}
+      />
+    );
+  };
+  const options =
+    typed.trim() === ''
+      ? []
+      : sources.flatMap((s, i) => {
+          const items = found.data?.[i]?.items ?? [];
+          return items.length === 0
+            ? []
+            : [{ label: t(s.key), options: items.map((r) => ({ value: `/${s.key}?open=${r.id}`, label: title(s.key, r) })) }];
+        });
+  const settled = found.data && !found.isPlaceholderData && q === typed.trim();
+  return (
+    <AutoComplete
+      className="quick-search"
+      classNames={{ popup: { root: 'quick-search-popup' } }}
+      value={typed}
+      options={options}
+      listHeight={420}
+      defaultActiveFirstOption
+      notFoundContent={typed.trim() !== '' && settled ? t('home.searchNone') : null}
+      onSelect={(path) => void navigate(String(path))}
+      // 用方向键移动时会传来网址,不能写进搜索框
+      onChange={(v?: string) => !v?.startsWith('/') && setTyped(v ?? '')}
+    >
+      <Input
+        size="large"
+        allowClear
+        aria-label={hint}
+        placeholder={hint}
+        prefix={<SearchOutlined style={{ color: '#66788c' }} />}
+      />
+    </AutoComplete>
+  );
+}

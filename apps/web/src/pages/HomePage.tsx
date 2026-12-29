@@ -1,158 +1,259 @@
-import {
-  BankOutlined,
-  CheckOutlined,
-  EnvironmentOutlined,
-  InboxOutlined,
-  PlusOutlined,
-  ShopOutlined,
-  TeamOutlined,
-} from '@ant-design/icons';
+import { ApartmentOutlined, InboxOutlined, PlusOutlined, RightOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
 import { Progress, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { RESOURCES, type ResourceKey } from '@erp/shared';
+import { compareDecimal, RESOURCES, type AuditEntry, type Locale, type ResourceKey } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
-import { useI18n, type Key } from '../i18n';
-import { RouteLines } from '../ui';
+import { isKey, localName, useI18n, type Key } from '../i18n';
+import { Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
+import { QuickSearch } from './QuickSearch';
 
-const ICONS: Partial<Record<ResourceKey, React.ReactNode>> = {
-  customers: <TeamOutlined />,
-  suppliers: <ShopOutlined />,
-  products: <InboxOutlined />,
-  locations: <EnvironmentOutlined />,
-  'bank-accounts': <BankOutlined />,
-};
-const COUNTED = Object.keys(ICONS) as ResourceKey[];
+/** 常用入口。新的业务模块上线后加在这里 */
+const ENTRIES = [
+  { key: 'customers', permission: 'customer', path: '/master/customers', icon: <TeamOutlined /> },
+  { key: 'suppliers', permission: 'supplier', path: '/master/suppliers', icon: <ShopOutlined /> },
+  { key: 'products', permission: 'product', path: '/master/products', icon: <InboxOutlined /> },
+  { key: 'boms', permission: 'bom', path: '/boms', icon: <ApartmentOutlined /> },
+] as const;
 
 export function HomePage() {
   const { t, locale } = useI18n();
   const me = useMe().data!;
-  const can = useCan();
-  const canView = (r: ResourceKey) => can(`${RESOURCES[r].permission}.view`);
-  const counted = COUNTED.filter(canView);
+  const hour = new Date().getHours();
+  const greeting = hour >= 5 && hour < 12 ? 'home.morning' : hour >= 12 && hour < 18 ? 'home.afternoon' : 'home.evening';
+  return (
+    <>
+      <section className="hero">
+        <RouteLines />
+        <div>
+          <h1>{t(greeting, { name: me.name })}</h1>
+          <p>{new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', { dateStyle: 'full' }).format(new Date())}</p>
+        </div>
+        <QuickSearch />
+      </section>
+      <Entries />
+      {me.isBoss && <Preparation />}
+      <div className="home-grid">
+        <Recent />
+        <div className="home-side">
+          <Drafts />
+          <Rates />
+        </div>
+      </div>
+    </>
+  );
+}
 
+function Entries() {
+  const { t } = useI18n();
+  const can = useCan();
+  const entries = ENTRIES.filter((e) => can(`${e.permission}.view`));
   const counts = useQueries({
-    queries: counted.map((r) => ({
-      queryKey: ['master', r, 'count'],
-      queryFn: () => api<{ total: number }>('GET', `/master/${r}?pageSize=1`),
+    queries: entries.map((e) => ({
+      queryKey: ['home', 'count', e.key],
+      queryFn: () => api<{ total: number }>('GET', `${e.path}?pageSize=1`),
     })),
   });
-  const total = Object.fromEntries(counted.map((r, i) => [r, counts[i]?.data?.total])) as Partial<
-    Record<ResourceKey, number>
-  >;
-  const rates = useQuery({
-    queryKey: ['master', 'exchange-rates', 'recent', me.company.baseCurrencyCode],
-    queryFn: () =>
-      api<{ items: Row[] }>(
-        'GET',
-        `/master/exchange-rates?pageSize=6&baseCurrencyCode=${me.company.baseCurrencyCode}`,
-      ),
-    enabled: canView('exchange-rates'),
+  if (entries.length === 0) return null;
+  return (
+    <div className="entries">
+      {entries.map((e, i) => (
+        <div className="entry" key={e.key}>
+          <Link to={`/${e.key}`}>
+            <span className={`icon tone-${[0, 1, 2, 5][ENTRIES.indexOf(e)]}`}>{e.icon}</span>
+            <span>
+              <b>{counts[i]?.data?.total ?? '–'}</b>
+              {t(e.key)}
+            </span>
+          </Link>
+          {can(`${e.permission}.edit`) && (
+            <Link to={`/${e.key}?open=new`} className="entry-new" aria-label={`${t('home.new')} ${t(e.key)}`}>
+              <PlusOutlined /> {t('home.new')}
+            </Link>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 开始录单前的准备,只给老板看。只列还没做的,全部做完整块消失 */
+function Preparation() {
+  const { t } = useI18n();
+  const me = useMe().data!;
+  const count = (r: ResourceKey, more = '') => ({
+    queryKey: ['home', 'exists', r, more],
+    queryFn: async () => (await api<{ total: number }>('GET', `/master/${r}?pageSize=1${more}`)).total > 0,
   });
-  // 准备清单只给老板看,其他人不负责这些设置
-  const company = useQuery({ queryKey: ['company'], queryFn: () => api('GET', '/company'), enabled: me.isBoss });
-  const users = useQuery({ queryKey: ['users'], queryFn: () => api<Row[]>('GET', '/users'), enabled: me.isBoss });
+  const company = useQuery({ queryKey: ['company'], queryFn: () => api('GET', '/company') });
+  const users = useQuery({ queryKey: ['users'], queryFn: () => api<Row[]>('GET', '/users') });
+  const banks = useQuery(count('bank-accounts'));
+  const products = useQuery(count('products'));
+  const rates = useQuery(count('exchange-rates', `&baseCurrencyCode=${me.company.baseCurrencyCode}`));
   const ownLocations = useQuery({
     queryKey: ['lookups', 'own-locations'],
     queryFn: async () => {
       const { items } = await api<{ items: Row[] }>('GET', '/master/warehouses?pageSize=100');
       return items.some((w) => w.type === 'OWN' && w._count.locations > 0);
     },
-    enabled: me.isBoss,
   });
+  if ([company, users, banks, products, rates, ownLocations].some((q) => q.data === undefined)) return null;
 
-  const ready = Boolean(company.data && users.data && rates.data && ownLocations.data !== undefined);
   const steps: { key: Key; to: string; done: boolean }[] = [
-    { key: 'home.step.company', to: '/company', done: Boolean(company.data?.nameEn && company.data.addressEn) },
-    { key: 'home.step.bank', to: '/bank-accounts', done: (total['bank-accounts'] ?? 0) > 0 },
-    { key: 'home.step.rates', to: '/exchange-rates', done: (rates.data?.items.length ?? 0) > 0 },
-    { key: 'home.step.users', to: '/users', done: (users.data?.length ?? 0) > 1 },
-    { key: 'home.step.locations', to: '/warehouses', done: ownLocations.data ?? false },
-    { key: 'home.step.products', to: '/products', done: (total.products ?? 0) > 0 },
+    { key: 'home.step.company', to: '/company', done: Boolean(company.data!.nameEn && company.data!.addressEn) },
+    { key: 'home.step.bank', to: '/bank-accounts', done: banks.data! },
+    { key: 'home.step.rates', to: '/exchange-rates', done: rates.data! },
+    { key: 'home.step.users', to: '/users', done: users.data!.length > 1 },
+    { key: 'home.step.locations', to: '/warehouses', done: ownLocations.data! },
+    { key: 'home.step.products', to: '/products', done: products.data! },
   ];
-  const showSteps = me.isBoss && (!ready || steps.some((s) => !s.done));
-
-  const shortcuts = [
-    { key: 'customers', permission: 'customer.edit' },
-    { key: 'products', permission: 'product.edit' },
-    { key: 'boms', permission: 'bom.edit' },
-  ] as const;
-  const finished = steps.filter((x) => x.done).length;
-
+  const left = steps.filter((s) => !s.done);
+  if (left.length === 0) return null;
+  const finished = steps.length - left.length;
   return (
-    <>
-      <section className="hero">
-        <RouteLines />
+    <section className="panel panel-pad prepare">
+      <div className="prepare-head">
         <div>
-          <h1>{t('home.hello', { name: me.name })}</h1>
-          <p>{new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', { dateStyle: 'full' }).format(new Date())}</p>
+          <h2>{t('home.start')}</h2>
+          <span className="muted">{t('home.startText')}</span>
         </div>
-        <div className="hero-actions">
-          {shortcuts
-            .filter((s) => can(s.permission))
-            .map((s) => (
-              <Link key={s.key} to={`/${s.key}?open=new`}>
-                <PlusOutlined /> {t('home.new', { name: t(s.key) })}
-              </Link>
-            ))}
-        </div>
-      </section>
-      {counted.length > 0 && (
-        <div className="counts">
-          {counted.map((r, i) => (
-            <Link to={`/${r}`} key={r}>
-              <span className={`icon tone-${i}`}>{ICONS[r]}</span>
-              <span>
-                <b>{total[r] ?? '–'}</b>
-                {t(r)}
-              </span>
-            </Link>
-          ))}
-        </div>
-      )}
-      <div className="home-grid">
-        {showSteps && (
-          <section className="panel panel-pad">
-            <h2>{t('home.start')}</h2>
-            <span className="muted">{t('home.startText')}</span>
-            {!ready ? (
-              <Skeleton active style={{ marginTop: 16 }} />
-            ) : (
-              <>
-                <Progress
-                  percent={(finished / steps.length) * 100}
-                  format={() => t('home.progress', { done: finished, total: steps.length })}
-                  style={{ margin: '14px 0' }}
-                />
-                {steps.map((s, i) => (
-                  <div className={`step${s.done ? ' done' : ''}`} key={s.key}>
-                    <span className="tick">{s.done ? <CheckOutlined /> : i + 1}</span>
-                    <span>{t(s.key)}</span>
-                    {s.done ? <span className="muted">{t('home.done')}</span> : <Link to={s.to}>{t('home.go')}</Link>}
-                  </div>
-                ))}
-              </>
-            )}
-          </section>
-        )}
-        {canView('exchange-rates') && (
-          <section className="panel panel-pad">
-            <h2 style={{ marginBottom: 14 }}>{t('home.rates')}</h2>
-            {rates.data?.items.length === 0 && <span className="muted">{t('ui.empty')}</span>}
-            {rates.data?.items.map((r) => (
-              <div className="quote num" key={r.id}>
-                <span className="code-chip">{r.currencyCode}</span>
-                <span>
-                  <small className="muted">{t('home.perUnit', { code: r.currencyCode, base: r.baseCurrencyCode })}</small>
-                  <br />
-                  <small className="muted">{r.date}</small>
-                </span>
-                <b>{r.rate}</b>
-              </div>
-            ))}
-          </section>
-        )}
+        <Progress
+          percent={(finished / steps.length) * 100}
+          format={() => t('home.progress', { done: finished, total: steps.length })}
+        />
       </div>
-    </>
+      <div className="steps">
+        {left.map((s) => (
+          <Link key={s.key} to={s.to}>
+            <span>{t(s.key)}</span>
+            <span className="go">
+              {t('home.go')} <RightOutlined />
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Head({ title, to }: { title: string; to: string }) {
+  const { t } = useI18n();
+  return (
+    <div className="home-head">
+      <h2>{title}</h2>
+      <Link to={to}>{t('home.all')}</Link>
+    </div>
+  );
+}
+
+/** 点一条动态要去哪里:有资料页的直接打开那条资料 */
+const target = (e: AuditEntry) => {
+  if (e.entity in RESOURCES || e.entity === 'boms') return `/${e.entity}?open=${e.entityId}`;
+  if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
+  return `/${e.entity}`;
+};
+
+const ago = (locale: Locale, at: string) => {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60_000));
+  const format = new Intl.RelativeTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', { numeric: 'auto' });
+  if (minutes < 60) return format.format(-minutes, 'minute');
+  if (minutes < 24 * 60) return format.format(-Math.floor(minutes / 60), 'hour');
+  return format.format(-Math.floor(minutes / (24 * 60)), 'day');
+};
+
+function Recent() {
+  const { t, locale } = useI18n();
+  const allowed = useCan()('audit.view');
+  const list = useQuery({
+    queryKey: ['audit', 'recent'],
+    queryFn: () => api<{ items: AuditEntry[] }>('GET', '/audit?pageSize=7'),
+    enabled: allowed,
+  });
+  if (!allowed) return null;
+  const text = (key: string) => (isKey(key) ? t(key) : key);
+  return (
+    <section className="panel panel-pad">
+      <Head title={t('home.recent')} to="/audit" />
+      {!list.data && <Skeleton active />}
+      {list.data?.items.map((e) => (
+        <Link className="news" key={e.id} to={target(e)}>
+          <Monogram text={e.userName} round />
+          <span className="news-text">
+            <b>{e.label}</b>
+            <small>{`${e.userName} · ${text(e.entity)}`}</small>
+          </span>
+          <span className={`act act-${e.action}`}>{text(`action.${e.action}`)}</span>
+          <small className="news-time">{ago(locale, e.at)}</small>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 草稿不生效就算不出用料,所以提醒能改 BOM 的人 */
+function Drafts() {
+  const { t, locale } = useI18n();
+  const allowed = useCan()('bom.edit');
+  const list = useQuery({
+    queryKey: ['boms', 'list', 'home-drafts'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/boms?status=DRAFT&pageSize=3'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('home.drafts')} (${list.data.total})`} to="/boms?status=DRAFT" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/boms?open=${r.id}`}>
+          <TitleCell
+            mark={<ProductMark type={r.product.type} />}
+            title={localName(locale, r.product)}
+            sub={`${r.product.code} V${r.revision}`}
+          />
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 每种外币只显示最新的一条,并和上一条比较 */
+function Rates() {
+  const { t } = useI18n();
+  const me = useMe().data!;
+  const allowed = useCan()(`${RESOURCES['exchange-rates'].permission}.view`);
+  const base = me.company.baseCurrencyCode;
+  const list = useQuery({
+    queryKey: ['master', 'exchange-rates', 'home', base],
+    queryFn: () => api<{ items: Row[] }>('GET', `/master/exchange-rates?pageSize=100&baseCurrencyCode=${base}`),
+    enabled: allowed,
+  });
+  if (!allowed) return null;
+  const byCurrency = new Map<string, Row[]>();
+  for (const r of list.data?.items ?? []) byCurrency.set(r.currencyCode, [...(byCurrency.get(r.currencyCode) ?? []), r]);
+  return (
+    <section className="panel panel-pad">
+      <Head title={t('home.rates')} to="/exchange-rates" />
+      {!list.data && <Skeleton active />}
+      {list.data?.items.length === 0 && <p className="muted">{t('home.ratesEmpty')}</p>}
+      {[...byCurrency].map(([code, [latest, previous]]) => {
+        const change = previous ? compareDecimal(latest!.rate, previous.rate) : 0;
+        return (
+          <Link className="news num" key={code} to={`/exchange-rates?currencyCode=${code}`}>
+            <span className="code-chip">{code}</span>
+            <span className="news-text">
+              <small>{t('home.perUnit', { code, base })}</small>
+              <small>{latest!.date}</small>
+            </span>
+            <span className="rate-now">
+              <b>
+                {change !== 0 && <i aria-hidden>{change > 0 ? '▲' : '▼'}</i>}
+                {latest!.rate}
+              </b>
+              {previous && <small>{t('home.previous', { rate: previous.rate })}</small>}
+            </span>
+          </Link>
+        );
+      })}
+    </section>
   );
 }
