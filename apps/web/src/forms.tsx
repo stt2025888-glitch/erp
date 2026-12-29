@@ -94,7 +94,7 @@ export function useAction() {
       return true;
     } catch (e) {
       if (!(e instanceof ApiFailure)) throw e;
-      void message.error(errorText(t, e.error.code));
+      void message.error(errorText(t, e.error.fields?.[0]?.code ?? e.error.code));
       return false;
     } finally {
       await queryClient.invalidateQueries();

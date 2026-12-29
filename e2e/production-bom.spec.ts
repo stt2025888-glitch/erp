@@ -1,0 +1,152 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+
+// 物料清单从头走到尾:录半成品和成品的 BOM → 生效 → 展开 → 加工费 → 新版本。排在 phase1 之后跑,单独跑也可以
+test.describe.configure({ mode: 'serial' });
+
+const PASSWORD = 'correct-horse-1';
+const problems: string[] = [];
+const button = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`${name}$`) });
+const saved = (page: Page) => expect(page.getByText('已保存').first()).toBeVisible();
+const drawer = () => boss.locator('.ant-drawer');
+const pick = async (label: string, nth: number, search: string) => {
+  const box = drawer().getByRole('combobox', { name: label }).nth(nth);
+  await box.click();
+  if (await box.isEditable()) await box.fill(search);
+  await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
+  await expect(boss.locator('.ant-select-dropdown:visible')).toHaveCount(0); // 等它收起来,免得下一次点到这里
+};
+const confirm = (name: string) => boss.locator('.ant-modal').getByRole('button', { name }).click();
+
+let boss: Page;
+
+test.beforeAll(async ({ browser }) => {
+  const context = await browser.newContext();
+  boss = await context.newPage();
+  boss.on('pageerror', (e) => problems.push(e.message));
+  boss.on('console', (m) => {
+    if (['error', 'warning'].includes(m.type()) && !m.text().startsWith('Failed to load resource')) problems.push(m.text());
+  });
+  const post = async (path: string, data: object) => {
+    const res = await context.request.post(`/api${path}`, { data });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
+  const setup = await (await context.request.get('/api/setup')).json();
+  if (setup.needed) {
+    await post('/setup', { companyNameZh: '远航进出口有限公司', baseCurrencyCode: 'CNY', username: 'boss', name: '王总', password: PASSWORD });
+  } else await post('/auth/login', { username: 'boss', password: PASSWORD });
+  const goods: [string, string, string, string, string][] = [
+    ['BC-500', 'FINISHED', '保温杯 500ml 礼盒装', 'PCS', '磨砂黑'],
+    ['BT-500', 'SEMI', '杯身', 'PCS', '500ml'],
+    ['ST-304', 'MATERIAL', '304 不锈钢板', 'KG', '0.5mm'],
+    ['GX-01', 'MATERIAL', '硅胶密封圈', 'PCS', ''],
+    ['ZX-24', 'PACKAGING', '外箱', 'CTN', '24 个装'],
+  ];
+  for (const [code, type, nameZh, unitCode, spec] of goods) {
+    await post('/master/products', { id: randomUUID(), code, type, nameZh, unitCode, spec });
+  }
+  await post('/master/suppliers', { id: randomUUID(), code: 'WX-01', name: '永兴喷涂厂', isSubcontract: true, country: 'CN', currencyCode: 'CNY' });
+});
+test.afterAll(() => expect(problems).toEqual([]));
+
+test('半成品 BOM:没填的地方标红,保存后生效', async () => {
+  await boss.goto('/boms');
+  await button(boss, '新建 BOM').click();
+  await button(boss, '保存').click();
+  await expect(drawer().getByText('必填').first()).toBeVisible();
+  await pick('产品', 0, 'BT-500');
+  await pick('物料', 0, 'ST-304');
+  await drawer().getByLabel('用量').fill('0.35');
+  await drawer().getByLabel('损耗率').fill('3');
+  await button(boss, '保存').click();
+  await saved(boss);
+  await expect(drawer().getByText('BT-500 杯身 V1')).toBeVisible();
+  await button(boss, '生效').click();
+  await confirm('生效');
+  await expect(drawer().getByText('用料和工序已锁定')).toBeVisible();
+  await expect(drawer().getByLabel('用量')).toBeDisabled();
+  await drawer().getByRole('button', { name: '取消' }).click();
+});
+
+test('成品 BOM:多行用料、工序和外加工厂', async () => {
+  await button(boss, '新建 BOM').click();
+  await pick('产品', 0, 'BC-500');
+  await drawer().getByLabel('每批产量').fill('24');
+  await button(boss, '添加用料').click();
+  await button(boss, '添加用料').click();
+  for (const [i, [code, quantity]] of [['BT-500', '24'], ['GX-01', '24'], ['ZX-24', '1']].entries()) {
+    await pick('物料', i, code!);
+    await drawer().getByLabel('用量').nth(i).fill(quantity!);
+  }
+  for (const [i, name] of ['喷涂', '装配', '包装'].entries()) {
+    await button(boss, '添加工序').click();
+    await drawer().getByLabel('工序名称').nth(i).fill(name);
+  }
+  await pick('做法', 0, '外加工');
+  await pick('默认加工厂', 0, '永兴喷涂厂');
+  await pick('用在工序', 0, '喷涂');
+  await pick('用在工序', 1, '装配');
+  await pick('用在工序', 2, '包装');
+  await button(boss, '保存').click();
+  await expect(drawer().getByText('BC-500 保温杯 500ml 礼盒装 V1')).toBeVisible();
+  await boss.reload();
+  await expect(drawer().getByLabel('用量').first()).toHaveValue('24');
+  await expect(drawer().getByText('WX-01 永兴喷涂厂')).toBeVisible();
+});
+
+test('移除工序时,用在这道工序的料不会留下错误', async () => {
+  await drawer().getByRole('button', { name: '移除' }).last().click();
+  await button(boss, '保存').click();
+  await saved(boss);
+  await expect(button(boss, '生效')).toBeVisible();
+  await expect(drawer().getByLabel('工序名称')).toHaveCount(2);
+});
+
+test('用料展开', async () => {
+  await boss.getByRole('tab', { name: '用料展开' }).click();
+  await boss.getByLabel('要做的数量').fill('1000');
+  // 钢板 1000 × 0.35 × 1.03 = 360.5,外箱 1000/24 → 42
+  await expect(drawer().getByText('360.5')).toHaveCount(2);
+  await expect(drawer().getByText('42', { exact: true })).toHaveCount(2);
+  await boss.getByLabel('要做的数量').fill('0');
+  await expect(drawer().getByText('必须大于 0')).toBeVisible();
+});
+
+test('加工费单独保存', async () => {
+  await boss.getByRole('tab', { name: '加工费' }).click();
+  await drawer().getByLabel('每单位加工费').first().fill('1.25');
+  await drawer().getByRole('button', { name: '取消' }).click();
+  await expect(boss.locator('.ant-modal-confirm-title')).toHaveText('有修改还没保存');
+  await confirm('继续编辑');
+  await drawer().locator('form button[type=submit]').click();
+  await saved(boss);
+  await boss.getByRole('tab', { name: '操作记录' }).click();
+  await expect(drawer().getByText('1. 喷涂: 1.25 CNY')).toBeVisible();
+});
+
+test('生效后建立新版本,旧版本变成历史', async () => {
+  await button(boss, '生效').click();
+  await confirm('生效');
+  await button(boss, '建立新版本').click();
+  await expect(drawer().getByText('BC-500 保温杯 500ml 礼盒装 V2')).toBeVisible();
+  await boss.getByRole('tab', { name: '用料和工序' }).click();
+  await drawer().getByLabel('用量').nth(1).fill('48');
+  await button(boss, '保存').click();
+  await expect(button(boss, '生效')).toBeVisible();
+  await button(boss, '生效').click();
+  await confirm('生效');
+  await expect(drawer().getByText('用料和工序已锁定')).toBeVisible();
+
+  await boss.goto('/boms?status=RETIRED');
+  await expect(boss.getByRole('row', { name: /BC-500.*V1.*历史版本/ })).toBeVisible();
+});
+
+test('按用到的料反查', async () => {
+  await boss.goto('/boms');
+  const box = boss.getByRole('combobox', { name: '用到的料' });
+  await box.click();
+  await box.fill('ST-304');
+  await boss.locator('.ant-select-item-option').filter({ hasText: 'ST-304' }).first().click();
+  await expect(boss.getByRole('row', { name: /BT-500/ })).toBeVisible();
+  await expect(boss.getByRole('row', { name: /BC-500/ })).toHaveCount(0);
+});

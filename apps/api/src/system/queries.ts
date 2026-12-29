@@ -3,6 +3,7 @@ import { can, day, id as idField } from '@erp/shared';
 import { z } from 'zod';
 import { toAuditEntry, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { BOM_FEES } from '../bom/bom.js';
 import { Db } from '../db.js';
 import { parse } from '../errors.js';
 
@@ -43,11 +44,13 @@ export class QueriesController {
 
   @Need('audit.view')
   @Get('audit')
-  async audit(@Query() query: unknown) {
+  async audit(@CurrentActor() actor: Actor, @Query() query: unknown) {
     const { page, pageSize, entity, userId, q, from, to, tz } = parse(auditQuery, query);
     const localMidnight = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + tz * 60_000);
     const where = {
       entity,
+      // 加工费的记录只给能看成本的人
+      ...(!can(actor.permissions, 'bom.cost') && { NOT: { entity: BOM_FEES } }),
       userId,
       ...(q && { label: { contains: q, mode: 'insensitive' as const } }),
       ...((from || to) && {

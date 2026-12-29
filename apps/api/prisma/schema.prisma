@@ -141,6 +141,7 @@ model Currency {
   baseRates    ExchangeRate[]       @relation("rateBase")
   customers    Customer[]
   suppliers    Supplier[]
+  bomFees      BomOperation[]
 }
 
 // 1 单位交易货币 = rate 单位本位币。同时记下当时的本位币,换本位币后旧汇率不会被误用
@@ -174,6 +175,8 @@ model Unit {
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
   products    Product[]
+  boms        Bom[]
+  bomLines    BomLine[]
 }
 
 model Port {
@@ -262,6 +265,7 @@ model Supplier {
   currency      Currency     @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
   paymentTerm   PaymentTerm? @relation(fields: [paymentTermId], references: [id], onDelete: Restrict)
   location      Location?
+  bomOperations BomOperation[]
 }
 
 model Product {
@@ -288,6 +292,8 @@ model Product {
   createdAt         DateTime @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime @updatedAt @db.Timestamptz(3)
   unit              Unit     @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  boms              Bom[]
+  usedIn            BomLine[]
 }
 
 model Warehouse {
@@ -323,4 +329,69 @@ model Location {
   supplier    Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
 
   @@unique([warehouseId, code])
+}
+
+// ───────────── 物料清单(规则见 docs/bom.md) ─────────────
+
+// 一个产品的一个版本。每个产品最多一个 ACTIVE、一个 DRAFT(部分唯一索引);不是草稿后内容由触发器锁住
+model Bom {
+  id          String         @id @db.Uuid
+  productId   String         @db.Uuid
+  revision    Int
+  // DRAFT 草稿;ACTIVE 生效;RETIRED 历史版本;VOID 作废
+  status      String         @default("DRAFT")
+  // 用量对应的产量,单位是当时的产品单位
+  outputQty   Decimal        @db.Decimal(18, 4)
+  unitCode    String
+  remark      String         @default("")
+  version     Int            @default(1)
+  createdById String?        @db.Uuid
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+  product     Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  unit        Unit           @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  lines       BomLine[]
+  operations  BomOperation[]
+
+  @@unique([productId, revision])
+}
+
+// 主键带 bomId:复制成新版本时行的 id 不变,并保证用料只能指向同一张 BOM 的工序
+model BomOperation {
+  bomId        String    @db.Uuid
+  id           String    @db.Uuid
+  position     Int
+  name         String
+  // INHOUSE 自己做;OUTSOURCED 外加工
+  type         String
+  supplierId   String?   @db.Uuid
+  remark       String    @default("")
+  // 每单位产品的加工费。只有 bom.cost 权限能看和改,不随 BOM 内容一起保存
+  unitFee      Decimal?  @db.Decimal(18, 6)
+  currencyCode String?
+  bom          Bom       @relation(fields: [bomId], references: [id], onDelete: Restrict)
+  supplier     Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  currency     Currency? @relation(fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  lines        BomLine[]
+
+  @@id([bomId, id])
+}
+
+model BomLine {
+  bomId        String        @db.Uuid
+  id           String        @db.Uuid
+  position     Int
+  productId    String        @db.Uuid
+  quantity     Decimal       @db.Decimal(18, 6)
+  unitCode     String
+  scrapPercent Decimal       @default(0) @db.Decimal(5, 2)
+  operationId  String?       @db.Uuid
+  remark       String        @default("")
+  bom          Bom           @relation(fields: [bomId], references: [id], onDelete: Restrict)
+  product      Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  unit         Unit          @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  operation    BomOperation? @relation(fields: [bomId, operationId], references: [bomId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([bomId, id])
+  @@index([productId])
 }

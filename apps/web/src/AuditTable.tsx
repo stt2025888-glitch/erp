@@ -16,7 +16,7 @@ function show(t: T, value: unknown): string {
       .join(', ');
   }
   const text = String(value);
-  for (const prefix of ['type', 'trigger']) if (isKey(`${prefix}.${text}`)) return t(`${prefix}.${text}` as Key);
+  for (const prefix of ['type', 'trigger', 'operation']) if (isKey(`${prefix}.${text}`)) return t(`${prefix}.${text}` as Key);
   return text;
 }
 

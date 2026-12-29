@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { AuthService } from './auth/auth.service.js';
+import { BomController, BomService } from './bom/bom.js';
 import { config } from './config.js';
 import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
@@ -24,6 +25,7 @@ import { QueriesController } from './system/queries.js';
     RolesController,
     QueriesController,
     MasterController,
+    BomController,
   ],
   providers: [
     Db,
@@ -31,6 +33,7 @@ import { QueriesController } from './system/queries.js';
     CompanyService,
     AccessService,
     MasterService,
+    BomService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
   ],
@@ -43,6 +46,7 @@ export async function createApp() {
     abortOnError: false,
   });
   app.setGlobalPrefix('api');
+  app.useBodyParser('json', { limit: '1mb' }); // 明细多的单据会超过默认的 100 KB
   app.use(
     helmet({
       contentSecurityPolicy: {

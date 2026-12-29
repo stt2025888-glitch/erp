@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ApartmentOutlined,
   AppstoreOutlined,
   GlobalOutlined,
   HomeOutlined,
@@ -13,6 +14,7 @@ import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { can, RESOURCE_KEYS, RESOURCES, type Permission } from '@erp/shared';
 import { api, ApiFailure, useMe, type Row } from './api';
 import { errorText, localName, useI18n, type Key } from './i18n';
+import { BomPage } from './bom/BomPage';
 import { MasterPage } from './master/MasterPage';
 import { ChangePassword, Login, Setup } from './pages/gate';
 import { AuditPage } from './pages/AuditPage';
@@ -41,6 +43,11 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     group: 'nav.goods',
     icon: <AppstoreOutlined />,
     pages: [master('products'), master('warehouses'), master('locations')],
+  },
+  {
+    group: 'nav.production',
+    icon: <ApartmentOutlined />,
+    pages: [{ key: 'boms', permission: 'bom.view', element: <BomPage /> }],
   },
   {
     group: 'nav.settings',

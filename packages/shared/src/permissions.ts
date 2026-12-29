@@ -8,6 +8,9 @@ export const PERMISSIONS = [
   'supplier.edit',
   'product.view',
   'product.edit',
+  'bom.view',
+  'bom.edit',
+  'bom.cost', // 查看和设置加工费
   'warehouse.view',
   'warehouse.edit',
   'rate.view',

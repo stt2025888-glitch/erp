@@ -1,6 +1,7 @@
 /**
  * 升级演练:把数据库复制一份,在副本上执行全部待上线的迁移,
  * 然后逐表核对升级前就有的字段,内容必须一字不差、行数只能不变。正式库只读不写。
+ * 只有两处允许不同:迁移可以给角色增加权限(不能减少),并为此新增操作记录(旧记录不能变)。
  *
  *   DATABASE_URL=postgresql://…/erp npm run rehearse
  *
@@ -41,14 +42,23 @@ const readShape = (c: pg.Client) =>
     )
     .then((r): Shape => new Map(r.rows.map((x) => [x.table, x.columns])));
 
+/** 增加权限时会跟着变的字段,另外用 readPermissions 核对 */
+const ROLE_GRANT_COLUMNS = ['permissions', 'version', 'updatedAt'];
+const readPermissions = (c: pg.Client) =>
+  c
+    .query<{ code: string; permissions: string[] }>('SELECT code, permissions FROM "Role"')
+    .then((r) => new Map(r.rows.map((x) => [x.code, x.permissions])));
+
 /** 每张表的行数和内容指纹,只看 shape 里列出的字段 */
-async function fingerprint(c: pg.Client, shape: Shape) {
+async function fingerprint(c: pg.Client, shape: Shape, lastAuditId: string) {
   const result = new Map<string, string>();
   for (const [table, columns] of shape) {
-    const fields = columns.map((x) => `"${x}"::text`).join(', ');
+    const compared = table === 'Role' ? columns.filter((x) => !ROLE_GRANT_COLUMNS.includes(x)) : columns;
+    const where = table === 'AuditLog' ? `WHERE id <= ${lastAuditId}` : '';
+    const fields = compared.map((x) => `"${x}"::text`).join(', ');
     try {
       const { rows } = await c.query(
-        `SELECT count(*) || ' rows ' || coalesce(sum(hashtextextended(ROW(${fields})::text, 0)::numeric), 0) AS f FROM "${table}"`,
+        `SELECT count(*) || ' rows ' || coalesce(sum(hashtextextended(ROW(${fields})::text, 0)::numeric), 0) AS f FROM "${table}" ${where}`,
       );
       result.set(table, rows[0].f);
     } catch (e) {
@@ -67,14 +77,28 @@ try {
   execFileSync('psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-f', dump, copy], { stdio: ['ignore', 'ignore', 'inherit'] });
 
   const shape = await withClient(copy, readShape);
-  const before = await withClient(copy, (c) => fingerprint(c, shape));
+  const lastAuditId = await withClient(copy, (c) =>
+    c.query<{ id: string }>('SELECT coalesce(max(id), 0)::text AS id FROM "AuditLog"').then((r) => r.rows[0]!.id),
+  );
+  const before = await withClient(copy, (c) => fingerprint(c, shape, lastAuditId));
+  const oldPermissions = await withClient(copy, readPermissions);
   execFileSync('npm', ['run', 'db:migrate'], { env: { ...process.env, DATABASE_URL: copy }, stdio: 'inherit' });
-  const after = await withClient(copy, (c) => fingerprint(c, shape));
+  const after = await withClient(copy, (c) => fingerprint(c, shape, lastAuditId));
+  const newPermissions = await withClient(copy, readPermissions);
 
   for (const [table, value] of before) {
     const same = after.get(table) === value;
     if (!same) failed = true;
     console.log(`${same ? 'OK  ' : 'DIFF'} ${table}: ${value}${same ? '' : ` -> ${after.get(table)}`}`);
+  }
+  for (const [code, old] of oldPermissions) {
+    const now = newPermissions.get(code) ?? [];
+    const lost = old.filter((p) => !now.includes(p));
+    if (lost.length) failed = true;
+    const added = now.filter((p) => !old.includes(p));
+    if (lost.length || added.length) {
+      console.log(`${lost.length ? 'DIFF' : 'OK  '} 角色 ${code}: 新增权限 [${added}] 减少权限 [${lost}]`);
+    }
   }
 } finally {
   await withClient(source, (c) => c.query(`DROP DATABASE IF EXISTS ${copyName} WITH (FORCE)`));
