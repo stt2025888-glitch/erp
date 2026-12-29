@@ -1,35 +1,57 @@
 import type { ThemeConfig } from 'antd';
 
-export const NAVY = '#0c2c4e';
+/** 全站配色。styles.css 里的 CSS 变量和这里一一对应,改颜色时两边一起改 */
+export const COLORS = {
+  ink: '#16263a', // 正文
+  soft: '#66788c', // 次要文字
+  line: '#e6ebf1',
+  canvas: '#f3f6fa',
+  navy: '#0b2440',
+  blue: '#1a5fb4',
+  brass: '#d29a3a', // 只用来强调:当前模块、待办
+  green: '#1f8a5b',
+  red: '#c8372d',
+};
 
 export const theme: ThemeConfig = {
   token: {
-    colorPrimary: '#1c5d99',
-    colorInfo: '#1c5d99',
-    colorSuccess: '#2e7d5b',
-    colorSuccessBg: '#e7f4ed',
-    colorSuccessBorder: '#b5dac7',
-    colorWarning: '#c77d14',
-    colorError: '#c0392f',
-    colorTextBase: '#1b2838',
-    colorBgLayout: '#f2f5f8',
-    colorBorderSecondary: '#e3e9ef',
-    borderRadius: 4,
+    colorPrimary: COLORS.blue,
+    colorInfo: COLORS.blue,
+    colorLink: COLORS.blue,
+    colorSuccess: COLORS.green,
+    colorWarning: COLORS.brass,
+    colorError: COLORS.red,
+    colorTextBase: COLORS.ink,
+    colorTextSecondary: COLORS.soft,
+    colorTextPlaceholder: '#a3b0be',
+    colorBgLayout: COLORS.canvas,
+    colorBorder: '#d5dde6',
+    colorBorderSecondary: COLORS.line,
+    borderRadius: 8,
+    borderRadiusLG: 12,
+    borderRadiusSM: 6,
+    controlHeight: 36,
     fontSize: 14,
     fontFamily:
-      '"Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif',
+      '"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif',
+    boxShadowSecondary: '0 12px 32px rgba(11, 36, 64, 0.14), 0 2px 6px rgba(11, 36, 64, 0.06)',
   },
   components: {
-    Layout: { siderBg: NAVY, triggerBg: NAVY, headerBg: '#ffffff', headerHeight: 52, headerPadding: '0 20px' },
-    Menu: {
-      darkItemBg: NAVY,
-      darkSubMenuItemBg: NAVY,
-      darkItemColor: '#c3d1df',
-      darkItemSelectedBg: '#1c5d99',
-      darkGroupTitleColor: '#7f98b0',
-      itemHeight: 36,
+    Button: { primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none', fontWeight: 500, paddingInline: 16 },
+    Table: {
+      headerBg: '#ffffff',
+      headerColor: COLORS.soft,
+      headerSplitColor: 'transparent',
+      borderColor: '#edf1f6',
+      rowHoverBg: '#f6f9fd',
+      cellPaddingBlock: 13,
+      cellPaddingInline: 16,
+      cellPaddingBlockSM: 9,
+      cellPaddingInlineSM: 12,
     },
-    Table: { headerBg: '#eaf0f6', headerColor: '#33475b', headerSplitColor: 'transparent', rowHoverBg: '#f5f9fc' },
-    Form: { itemMarginBottom: 22, verticalLabelPadding: '0 0 4px' },
+    Form: { itemMarginBottom: 20, verticalLabelPadding: '0 0 6px', labelColor: '#46586c' },
+    Segmented: { trackBg: '#eef2f7', trackPadding: 3 },
+    Tabs: { titleFontSize: 14, horizontalMargin: '0 0 16px' },
+    Drawer: { paddingLG: 24 },
   },
 };

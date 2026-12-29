@@ -10,6 +10,7 @@ import {
 import type { LookupName, Option, Row } from '../api';
 import { countryName } from '../countries';
 import { localName, type Key, type T } from '../i18n';
+import { Person, TitleCell } from '../ui';
 
 // 每种基础资料的页面长什么样:列表有哪些列、表单有哪些格子。校验规则在 @erp/shared,这里不重复写。
 
@@ -59,7 +60,19 @@ export interface PageConfig {
 const byCode = (lookup: LookupName): Source => ({ lookup, by: 'code' });
 const byId = (lookup: LookupName, filter?: (o: Option) => boolean): Source => ({ lookup, by: 'id', filter });
 
-const code: Column = { name: 'code', width: 130, render: (r) => <strong className="num">{r.code}</strong> };
+/** 第一栏:名称加编号。mark 会在前面加一个彩色字头,用于客户、供应商这类有很多家的资料 */
+const title = (name: 'name' | 'local', mark?: boolean): Column => ({
+  name: 'name',
+  render: (r, { locale }) => (
+    <TitleCell title={name === 'local' ? localName(locale, r) : r[name]} sub={r.code} mark={mark} />
+  ),
+});
+const code: Column = { name: 'code', width: 150, render: (r) => <TitleCell title={r.code} /> };
+const currency: Column = {
+  name: 'currencyCode',
+  width: 100,
+  render: (r) => <span className="code-chip">{r.currencyCode}</span>,
+};
 const codeField = (auto: boolean): Field => ({
   name: 'code',
   createOnly: true,
@@ -92,12 +105,11 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
   customers: {
     title: (r) => `${r.code} ${r.name}`,
     columns: [
-      code,
-      { name: 'name' },
+      title('name', true),
       country,
-      { name: 'currencyCode', width: 90 },
-      { name: 'paymentTermId', width: 130, render: (r) => r.paymentTerm?.code },
-      { name: 'ownerId', width: 130, render: (r) => r.owner?.name },
+      currency,
+      { name: 'paymentTermId', render: (r, { locale }) => r.paymentTerm && localName(locale, r.paymentTerm) },
+      { name: 'ownerId', width: 150, render: (r) => <Person name={r.owner?.name} /> },
     ],
     filters: [
       { name: 'country', kind: 'select', source: 'countries' },
@@ -148,8 +160,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
   suppliers: {
     title: (r) => `${r.code} ${r.name}`,
     columns: [
-      code,
-      { name: 'name' },
+      title('name', true),
       {
         name: 'supplierKind',
         width: 210,
@@ -161,7 +172,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
         ),
       },
       country,
-      { name: 'currencyCode', width: 90 },
+      currency,
       { name: 'leadTimeDays', width: 100, align: 'right' },
     ],
     filters: [{ name: 'country', kind: 'select', source: 'countries' }],
@@ -213,8 +224,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
   products: {
     title: (r) => `${r.code} ${r.nameZh}`,
     columns: [
-      code,
-      { name: 'nameZh' },
+      title('local'),
       { name: 'nameEn' },
       { name: 'spec' },
       { name: 'type', width: 120, render: (r, { t }) => t(`type.${r.type}` as Key) },
@@ -227,7 +237,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
         render: (r, { t }) => (
           <>
             {r.trackBatch && <Tag>{t('f.trackBatch')}</Tag>}
-            {r.trackSerial && <Tag color="blue">{t('f.trackSerial')}</Tag>}
+            {r.trackSerial && <Tag color="processing">{t('f.trackSerial')}</Tag>}
           </>
         ),
       },
@@ -273,8 +283,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
     title: (r) => `${r.code} ${r.nameZh}`,
     readOnly: (r) => r.type === 'SUBCONTRACT',
     columns: [
-      code,
-      { name: 'nameZh', label: 'f.name', render: (r, { locale }) => localName(locale, r) },
+      title('local'),
       { name: 'type', width: 160, render: (r, { t }) => t(`type.${r.type}` as Key) },
       { name: 'locationCount', width: 110, align: 'right', render: (r) => r._count?.locations },
       { name: 'address' },
@@ -327,11 +336,17 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
     voidable: true,
     columns: [
       { name: 'date', width: 130 },
-      { name: 'currencyCode', width: 110, render: (r) => <strong>{r.currencyCode}</strong> },
+      { name: 'currencyCode', width: 110, render: (r) => <span className="code-chip">{r.currencyCode}</span> },
       {
         name: 'rate',
         width: 260,
-        render: (r) => <span className="num">{`1 ${r.currencyCode} = ${r.rate} ${r.baseCurrencyCode}`}</span>,
+        render: (r) => (
+          <span className="num rate-line">
+            {`1 ${r.currencyCode} = `}
+            <b>{r.rate}</b>
+            {` ${r.baseCurrencyCode}`}
+          </span>
+        ),
       },
       { name: 'remark' },
     ],
@@ -396,8 +411,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
   'payment-terms': {
     title: (r) => `${r.code} ${r.nameZh}`,
     columns: [
-      code,
-      { name: 'nameZh', label: 'f.name', render: (r, { locale }) => localName(locale, r) },
+      title('local'),
       { name: 'depositPercent', width: 130, align: 'right' },
       { name: 'balanceTrigger', width: 180, render: (r, { t }) => t(`trigger.${r.balanceTrigger}` as Key) },
       { name: 'balanceDays', width: 110, align: 'right' },
@@ -427,7 +441,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
     title: (r) => `${r.code} ${r.bankName}`,
     columns: [
       code,
-      { name: 'currencyCode', width: 90 },
+      currency,
       { name: 'bankName' },
       { name: 'accountName' },
       { name: 'accountNo', render: (r) => <span className="num">{r.accountNo}</span> },

@@ -6,8 +6,10 @@ const zh = {
   'app.name': '外贸 ERP',
 
   'nav.home': '首页',
-  'nav.partners': '客户与供应商',
-  'nav.goods': '产品与仓库',
+  // 左侧模块栏很窄,中文最多 4 个字
+  'nav.modules': '模块',
+  'nav.partners': '客商',
+  'nav.goods': '货品仓库',
   'nav.settings': '基础设置',
   'nav.system': '系统管理',
 
@@ -204,8 +206,9 @@ const zh = {
   'home.step.products': '录入产品和原料',
   'home.go': '去填写',
   'home.done': '已完成',
-  'home.records': '资料数量',
+  'home.progress': '已完成 {done} / {total}',
   'home.rates': '最近录入的汇率',
+  'home.perUnit': '1 {code} 兑 {base}',
 
   'users.locked': '已锁定,可重设密码解锁',
   'users.temporary': '未改临时密码',
@@ -295,10 +298,11 @@ const en: Record<Key, string> = {
   'app.name': 'Trade ERP',
 
   'nav.home': 'Home',
+  'nav.modules': 'Modules',
   'nav.partners': 'Partners',
-  'nav.goods': 'Products & warehouse',
-  'nav.settings': 'Basic settings',
-  'nav.system': 'Administration',
+  'nav.goods': 'Goods',
+  'nav.settings': 'Settings',
+  'nav.system': 'Admin',
 
   customers: 'Customers',
   suppliers: 'Suppliers',
@@ -497,8 +501,9 @@ const en: Record<Key, string> = {
   'home.step.products': 'Enter products and materials',
   'home.go': 'Fill in',
   'home.done': 'Done',
-  'home.records': 'Records',
+  'home.progress': '{done} of {total} done',
   'home.rates': 'Latest exchange rates',
+  'home.perUnit': '1 {code} in {base}',
 
   'users.locked': 'Locked. Reset the password to unlock.',
   'users.temporary': 'Temporary password not changed',

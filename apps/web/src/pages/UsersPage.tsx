@@ -6,7 +6,7 @@ import { BOSS_ROLE, temporaryPasswordSchema, userSchema } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, localName, useI18n } from '../i18n';
-import { StatusTag } from '../master/MasterPage';
+import { PageHead, StatusTag, TitleCell } from '../ui';
 
 const newUserSchema = userSchema.extend(temporaryPasswordSchema.shape);
 
@@ -36,25 +36,22 @@ export function UsersPage() {
   if (users.error) return <Result status="warning" title={errorText(t, users.error.message)} />;
   return (
     <>
-      <div className="page-head">
-        <h1>{t('users')}</h1>
+      <PageHead title={t('users')}>
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
             {t('act.new')}
           </Button>
         )}
-      </div>
+      </PageHead>
       <div className="panel">
         <Table<Row>
-          size="small"
           rowKey="id"
           loading={users.isFetching}
           dataSource={users.data}
           pagination={{ pageSize: 20, hideOnSinglePage: true }}
           scroll={{ x: 'max-content' }}
           columns={[
-            { title: t('f.username'), dataIndex: 'username', render: (v) => <strong>{v}</strong> },
-            { title: t('f.personName'), dataIndex: 'name' },
+            { title: t('f.personName'), render: (_, u) => <TitleCell title={u.name} sub={u.username} mark /> },
             {
               title: t('f.roles'),
               render: (_, u) => u.roles.map((r: Row) => <Tag key={r.id}>{localName(locale, r)}</Tag>),
@@ -63,7 +60,7 @@ export function UsersPage() {
               title: t('ui.status'),
               render: (_, u) => (
                 <>
-                  <StatusTag active={u.active} />
+                  <StatusTag active={u.active} />{' '}
                   {u.active && u.mustChangePassword && <Tag color="gold">{t('users.temporary')}</Tag>}
                   {u.lockedUntil && Date.parse(u.lockedUntil) > Date.now() && (
                     <Tag color="error">{t('users.locked')}</Tag>

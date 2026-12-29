@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Drawer, Empty, Form, Input, Result, Select, Skeleton, Table, Tabs, Tag } from 'antd';
+import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Drawer, Empty, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { can, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
@@ -8,6 +8,7 @@ import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
+import { PageHead, StatusTag } from '../ui';
 import { Fields, SourceSelect } from './fields';
 import { PAGES, type PageConfig } from './pages';
 
@@ -69,21 +70,21 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
 
   return (
     <>
-      <div className="page-head">
-        <h1>{t(resource)}</h1>
+      <PageHead title={t(resource)} note={list.data && t('ui.total', { n: list.data.total })}>
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
             {t('act.new')}
           </Button>
         )}
-      </div>
+      </PageHead>
       <div className="panel">
         <div className="panel-tools">
-          <Input.Search
+          <Input
             allowClear
+            prefix={<SearchOutlined style={{ color: '#a3b0be' }} />}
             placeholder={t('ui.searchIn')}
             aria-label={t('ui.search')}
-            style={{ width: 260 }}
+            style={{ width: 280 }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -99,9 +100,9 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
               onChange={(v) => change({ [f.name]: v })}
             />
           ))}
-          <Select
+          <Segmented
+            className="push"
             aria-label={t('ui.status')}
-            style={{ minWidth: 110 }}
             value={params.get('active') ?? 'true'}
             onChange={(v) => change({ active: v === 'true' ? null : v })}
             options={[
@@ -121,7 +122,6 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
         ) : (
           <Table<Row>
             className="clickable"
-            size="small"
             rowKey="id"
             loading={list.isFetching}
             dataSource={list.data?.items}
@@ -140,7 +140,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
               pageSize: PAGE_SIZE,
               total: list.data?.total ?? 0,
               showSizeChanger: false,
-              showTotal: (n) => t('ui.total', { n }),
+              hideOnSinglePage: true,
               onChange: (p) => change({ page: p === 1 ? null : String(p) }, false),
             }}
             columns={[
@@ -171,7 +171,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
               {
                 key: 'active',
                 title: t('ui.status'),
-                width: 90,
+                width: 110,
                 render: (_: unknown, row: Row) => <StatusTag active={row.active} voidable={page.voidable} />,
               },
             ]}
@@ -188,15 +188,6 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
         />
       )}
     </>
-  );
-}
-
-export function StatusTag({ active, voidable }: { active: boolean; voidable?: boolean }) {
-  const { t } = useI18n();
-  return active ? (
-    <Tag color="success">{t(voidable ? 'ui.valid' : 'ui.active')}</Tag>
-  ) : (
-    <Tag>{t(voidable ? 'ui.voided' : 'ui.inactive')}</Tag>
   );
 }
 
@@ -305,8 +296,8 @@ function RecordDrawer({
         onValuesChange={() => setDirty(true)}
       >
         {page.sections.map((s) => (
-          <section key={s.title}>
-            {page.sections.length > 1 && <div className="form-section">{t(s.title)}</div>}
+          <section key={s.title} className="form-card">
+            {page.sections.length > 1 && <h2>{t(s.title)}</h2>}
             <Fields fields={s.fields} creating={id === null} editable={editable} />
           </section>
         ))}
@@ -317,7 +308,8 @@ function RecordDrawer({
   return (
     <Drawer
       open
-      size={720}
+      size={820}
+      className="record-drawer"
       onClose={close}
       mask={{ closable: !dirty }}
       title={id === null ? `${t('act.new')} · ${t(resource)}` : row ? page.title(row) : t(resource)}
@@ -373,7 +365,11 @@ function History({ resource, id }: { resource: ResourceKey; id: string }) {
     queryKey: ['master', resource, 'history', id],
     queryFn: () => api<AuditEntry[]>('GET', `/master/${resource}/${id}/history`),
   });
-  return <AuditTable entries={history.data} loading={history.isPending} single />;
+  return (
+    <div className="panel">
+      <AuditTable entries={history.data} loading={history.isPending} single />
+    </div>
+  );
 }
 
 const localToday = () => {

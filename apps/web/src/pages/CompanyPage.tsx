@@ -6,6 +6,7 @@ import { api, useCan, type Row } from '../api';
 import { FailureAlert, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { SourceSelect } from '../master/fields';
+import { PageHead } from '../ui';
 
 const TEXT_FIELDS: [string, number][] = [
   ['nameZh', 12],
@@ -43,9 +44,7 @@ export function CompanyPage() {
 
   return (
     <>
-      <div className="page-head">
-        <h1>{t('company')}</h1>
-      </div>
+      <PageHead title={t('company')} />
       <div className="panel panel-pad" style={{ maxWidth: 860 }}>
         <FailureAlert
           code={failure}

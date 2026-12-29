@@ -27,6 +27,7 @@ scripts           升级演练、压力测试
 - 业务单据(报价、订单等)流程各不相同,每个模块自己写一个目录,不要塞进基础资料的通用流程。
 - 建立第一张业务单据时,在同一事务里调用 `lockBaseCurrency(tx)`(`api/system/company.ts`)。
 - 产品有库存流水后,单位、批次和序列号设置不能再改;第三阶段要在 `registry.ts` 的 products 规则里加这个检查。
+- 界面统一用 `web/src/ui.tsx` 的组件(PageHead、TitleCell、StatusTag、Person)和 `styles.css` 的 `.panel`、`.form-card`。颜色只在 `theme.ts` 和 `styles.css` 开头定义。左侧模块栏的名称中文最多 4 个字,同一模块的页面排在顶部。
 - 错误只返回代码,文字在 `i18n.ts` 的 `err.*`,中英文都要有。
 
 ## 数据库迁移

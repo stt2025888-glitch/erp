@@ -1,15 +1,30 @@
-import { CheckCircleFilled, ClockCircleOutlined } from '@ant-design/icons';
-import { Skeleton } from 'antd';
+import {
+  BankOutlined,
+  CheckOutlined,
+  EnvironmentOutlined,
+  InboxOutlined,
+  ShopOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
+import { Progress, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { RESOURCES, type ResourceKey } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
 import { useI18n, type Key } from '../i18n';
+import { RouteLines } from '../ui';
 
-const COUNTED: ResourceKey[] = ['customers', 'suppliers', 'products', 'locations', 'bank-accounts'];
+const ICONS: Partial<Record<ResourceKey, React.ReactNode>> = {
+  customers: <TeamOutlined />,
+  suppliers: <ShopOutlined />,
+  products: <InboxOutlined />,
+  locations: <EnvironmentOutlined />,
+  'bank-accounts': <BankOutlined />,
+};
+const COUNTED = Object.keys(ICONS) as ResourceKey[];
 
 export function HomePage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const me = useMe().data!;
   const can = useCan();
   const canView = (r: ResourceKey) => can(`${RESOURCES[r].permission}.view`);
@@ -56,57 +71,66 @@ export function HomePage() {
   ];
   const showSteps = me.isBoss && (!ready || steps.some((s) => !s.done));
 
+  const finished = steps.filter((x) => x.done).length;
+
   return (
     <>
-      <div className="page-head">
+      <section className="hero">
+        <RouteLines />
         <h1>{t('home.hello', { name: me.name })}</h1>
-      </div>
+        <p>{new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', { dateStyle: 'full' }).format(new Date())}</p>
+      </section>
+      {counted.length > 0 && (
+        <div className="counts">
+          {counted.map((r, i) => (
+            <Link to={`/${r}`} key={r}>
+              <span className={`icon tone-${i}`}>{ICONS[r]}</span>
+              <span>
+                <b>{total[r] ?? '–'}</b>
+                {t(r)}
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
       <div className="home-grid">
-        <div style={{ display: 'grid', gap: 16 }}>
-          {showSteps && (
-            <section className="panel panel-pad">
-              <h2>{t('home.start')}</h2>
-              <span className="muted">{t('home.startText')}</span>
-              {!ready ? (
-                <Skeleton active style={{ marginTop: 16 }} />
-              ) : (
-                steps.map((s) => (
-                  <div className="step" key={s.key}>
-                    {s.done ? (
-                      <CheckCircleFilled style={{ color: '#2e7d5b' }} />
-                    ) : (
-                      <ClockCircleOutlined style={{ color: '#c77d14' }} />
-                    )}
+        {showSteps && (
+          <section className="panel panel-pad">
+            <h2>{t('home.start')}</h2>
+            <span className="muted">{t('home.startText')}</span>
+            {!ready ? (
+              <Skeleton active style={{ marginTop: 16 }} />
+            ) : (
+              <>
+                <Progress
+                  percent={(finished / steps.length) * 100}
+                  format={() => t('home.progress', { done: finished, total: steps.length })}
+                  style={{ margin: '14px 0' }}
+                />
+                {steps.map((s, i) => (
+                  <div className={`step${s.done ? ' done' : ''}`} key={s.key}>
+                    <span className="tick">{s.done ? <CheckOutlined /> : i + 1}</span>
                     <span>{t(s.key)}</span>
                     {s.done ? <span className="muted">{t('home.done')}</span> : <Link to={s.to}>{t('home.go')}</Link>}
                   </div>
-                ))
-              )}
-            </section>
-          )}
-          {counted.length > 0 && (
-            <section className="panel panel-pad">
-              <h2>{t('home.records')}</h2>
-              <div className="counts">
-                {counted.map((r) => (
-                  <Link to={`/${r}`} key={r}>
-                    <b>{total[r] ?? '–'}</b>
-                    {t(r)}
-                  </Link>
                 ))}
-              </div>
-            </section>
-          )}
-        </div>
+              </>
+            )}
+          </section>
+        )}
         {canView('exchange-rates') && (
           <section className="panel panel-pad">
-            <h2>{t('home.rates')}</h2>
+            <h2 style={{ marginBottom: 14 }}>{t('home.rates')}</h2>
             {rates.data?.items.length === 0 && <span className="muted">{t('ui.empty')}</span>}
             {rates.data?.items.map((r) => (
-              <div className="step num" key={r.id}>
-                <strong>{r.currencyCode}</strong>
-                <span>{`${r.rate} ${r.baseCurrencyCode}`}</span>
-                <span className="muted">{r.date}</span>
+              <div className="quote num" key={r.id}>
+                <span className="code-chip">{r.currencyCode}</span>
+                <span>
+                  <small className="muted">{t('home.perUnit', { code: r.currencyCode, base: r.baseCurrencyCode })}</small>
+                  <br />
+                  <small className="muted">{r.date}</small>
+                </span>
+                <b>{r.rate}</b>
               </div>
             ))}
           </section>

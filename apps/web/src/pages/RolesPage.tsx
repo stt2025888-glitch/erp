@@ -6,7 +6,7 @@ import { BOSS_ROLE, PERMISSIONS, roleSchema } from '@erp/shared';
 import { api, newId, useCan, type Row } from '../api';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, localName, useI18n, type Key } from '../i18n';
-import { StatusTag } from '../master/MasterPage';
+import { PageHead, StatusTag } from '../ui';
 
 // 'customer.view' → 分组 'customer'、动作 'view'
 const GROUPS = Object.entries(Object.groupBy(PERMISSIONS, (p) => p.split('.')[0]!)) as [string, string[]][];
@@ -25,8 +25,8 @@ function PermissionPicker({ value = [], onChange }: { value?: string[]; onChange
   return (
     <div>
       {GROUPS.map(([group, permissions]) => (
-        <div className="step" key={group} style={{ alignItems: 'flex-start' }}>
-          <span style={{ width: 190, flex: 'none' }}>{t(`perm.${group}` as Key)}</span>
+        <div className="permission-row" key={group}>
+          <span>{t(`perm.${group}` as Key)}</span>
           <span>
             {permissions.map((p) => (
               <Checkbox key={p} checked={value.includes(p)} onChange={(e) => toggle(p, e.target.checked)}>
@@ -71,17 +71,15 @@ export function RolesPage() {
   if (roles.error) return <Result status="warning" title={errorText(t, roles.error.message)} />;
   return (
     <>
-      <div className="page-head">
-        <h1>{t('roles')}</h1>
+      <PageHead title={t('roles')}>
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
             {t('act.new')}
           </Button>
         )}
-      </div>
+      </PageHead>
       <div className="panel">
         <Table<Row>
-          size="small"
           rowKey="id"
           loading={roles.isFetching}
           dataSource={roles.data}

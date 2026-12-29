@@ -5,19 +5,19 @@ import { changePasswordSchema, loginSchema, setupSchema } from '@erp/shared';
 import { api, type Row } from '../api';
 import { FailureAlert, useSubmit } from '../forms';
 import { localName, useI18n } from '../i18n';
+import { RouteLines } from '../ui';
 
 function Gate({ title, text, children }: { title: string; text?: string; children: React.ReactNode }) {
   const { t, locale, setLocale } = useI18n();
   return (
     <div className="gate">
       <div className="gate-side">
-        <strong>{t('app.name')}</strong>
-        <p>{t('login.tagline')}</p>
-        <div className="gate-boxes" aria-hidden>
-          {Array.from({ length: 24 }, (_, i) => (
-            <i key={i} />
-          ))}
+        <RouteLines />
+        <div className="gate-brand">
+          <img src="/icon.svg" alt="" />
+          {t('app.name')}
         </div>
+        <p>{t('login.tagline')}</p>
       </div>
       <div className="gate-main">
         <Button
@@ -67,7 +67,7 @@ export function Setup({ currencies }: { currencies: Row[] }) {
         <Form.Item name="password" label={t('f.password')} required extra={t('hint.password')}>
           <Input.Password autoComplete="new-password" />
         </Form.Item>
-        <Button type="primary" htmlType="submit" block loading={busy}>
+        <Button type="primary" htmlType="submit" size="large" block loading={busy}>
           {t('setup.submit')}
         </Button>
       </Form>
@@ -90,7 +90,7 @@ export function Login() {
         <Form.Item name="password" label={t('f.password')} required>
           <Input.Password autoComplete="current-password" />
         </Form.Item>
-        <Button type="primary" htmlType="submit" block loading={busy}>
+        <Button type="primary" htmlType="submit" size="large" block loading={busy}>
           {t('act.login')}
         </Button>
       </Form>
@@ -135,7 +135,7 @@ export function ChangePassword({ forced, onClose }: { forced?: boolean; onClose?
         </Form.Item>
         {forced && (
           <>
-            <Button type="primary" htmlType="submit" block loading={busy}>
+            <Button type="primary" htmlType="submit" size="large" block loading={busy}>
               {t('act.save')}
             </Button>
             <Button type="link" block onClick={() => void logout()}>

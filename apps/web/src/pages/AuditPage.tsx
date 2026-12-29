@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SearchOutlined } from '@ant-design/icons';
 import { DatePicker, Input, Result, Select } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { RESOURCE_KEYS, type AuditEntry } from '@erp/shared';
@@ -6,6 +7,7 @@ import { api } from '../api';
 import { AuditTable } from '../AuditTable';
 import { errorText, useI18n } from '../i18n';
 import { SourceSelect } from '../master/fields';
+import { PageHead } from '../ui';
 
 const ENTITIES = [...RESOURCE_KEYS, 'company', 'users', 'roles'] as const;
 
@@ -28,16 +30,15 @@ export function AuditPage() {
 
   return (
     <>
-      <div className="page-head">
-        <h1>{t('audit')}</h1>
-      </div>
+      <PageHead title={t('audit')} />
       <div className="panel">
         <div className="panel-tools">
-          <Input.Search
+          <Input
             allowClear
+            prefix={<SearchOutlined style={{ color: '#a3b0be' }} />}
             placeholder={t('f.record')}
-            style={{ width: 220 }}
-            onSearch={(q) => change({ q })}
+            style={{ width: 240 }}
+            onChange={(e) => change({ q: e.target.value.trim() })}
           />
           <Select
             allowClear

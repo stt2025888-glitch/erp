@@ -3,13 +3,11 @@ import {
   AppstoreOutlined,
   GlobalOutlined,
   HomeOutlined,
-  MenuOutlined,
   SettingOutlined,
   TeamOutlined,
   ToolOutlined,
-  UserOutlined,
 } from '@ant-design/icons';
-import { Button, Dropdown, Grid, Layout, Menu, Result, Spin } from 'antd';
+import { Button, Dropdown, Result, Spin } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { can, RESOURCE_KEYS, RESOURCES, type Permission } from '@erp/shared';
@@ -22,6 +20,7 @@ import { CompanyPage } from './pages/CompanyPage';
 import { HomePage } from './pages/HomePage';
 import { RolesPage } from './pages/RolesPage';
 import { UsersPage } from './pages/UsersPage';
+import { Monogram } from './ui';
 
 interface Page {
   key: Key;
@@ -113,10 +112,7 @@ function Shell() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const wide = Grid.useBreakpoint().lg ?? true;
-  const [collapsed, setCollapsed] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
-  useEffect(() => setCollapsed(!wide), [wide]);
 
   const groups = useMemo(
     () =>
@@ -125,8 +121,9 @@ function Shell() {
       ),
     [me.permissions],
   );
-  const pages = groups.flatMap((g) => g.pages);
-  const current = pages.find((p) => pathname === `/${p.key}`);
+  const isCurrent = (p: Page) => pathname === `/${p.key}`;
+  const group = groups.find((g) => g.pages.some(isCurrent));
+  const current = group?.pages.find(isCurrent);
   useEffect(() => {
     document.title = `${t(current?.key ?? 'nav.home')} · ${t('app.name')}`;
   }, [current, t]);
@@ -144,42 +141,36 @@ function Shell() {
   };
 
   return (
-    <Layout className="shell">
-      <Layout.Sider
-        className="shell-sider"
-        width={216}
-        collapsedWidth={wide ? 64 : 0}
-        collapsed={collapsed}
-        trigger={null}
-      >
-        <div className="shell-brand">
-          <img src="/icon.svg" alt="" />
-          {!collapsed && <span>{t('app.name')}</span>}
+    <div className="shell">
+      <nav className="rail" aria-label={t('nav.modules')}>
+        <div className="rail-brand">
+          <img src="/icon.svg" alt={t('app.name')} />
         </div>
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectedKeys={[pathname]}
-          defaultOpenKeys={collapsed ? [] : groups.map((g) => g.group)}
-          onClick={() => !wide && setCollapsed(true)}
-          items={[
-            { key: '/', icon: <HomeOutlined />, label: <Link to="/">{t('nav.home')}</Link> },
-            ...groups.map((g) => ({
-              key: g.group,
-              icon: g.icon,
-              label: t(g.group),
-              children: g.pages.map((p) => ({ key: `/${p.key}`, label: <Link to={`/${p.key}`}>{t(p.key)}</Link> })),
-            })),
-          ]}
-        />
-      </Layout.Sider>
-      <Layout>
-        <Layout.Header className="shell-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-            <Button type="text" icon={<MenuOutlined />} aria-label="Menu" onClick={() => setCollapsed(!collapsed)} />
-            <span className="shell-company">{localName(locale, me.company)}</span>
-          </div>
-          <div style={{ display: 'flex', gap: 4 }}>
+        <Link to="/" aria-current={pathname === '/' ? 'page' : undefined}>
+          <HomeOutlined />
+          {t('nav.home')}
+        </Link>
+        {groups.map((g) => (
+          <Link key={g.group} to={`/${g.pages[0]!.key}`} aria-current={g === group ? 'true' : undefined}>
+            {g.icon}
+            {t(g.group)}
+          </Link>
+        ))}
+      </nav>
+      <div>
+        <header className="topbar">
+          <nav className="topbar-pages" aria-label={t(group?.group ?? 'nav.home')}>
+            {group ? (
+              group.pages.map((p) => (
+                <Link key={p.key} to={`/${p.key}`} aria-current={p === current ? 'page' : undefined}>
+                  {t(p.key)}
+                </Link>
+              ))
+            ) : (
+              <span className="topbar-company">{localName(locale, me.company)}</span>
+            )}
+          </nav>
+          <div className="topbar-tools">
             <Button type="text" icon={<GlobalOutlined />} onClick={() => void changeLocale()}>
               {t('act.language')}
             </Button>
@@ -192,32 +183,31 @@ function Shell() {
                 ],
               }}
             >
-              <Button type="text" icon={<UserOutlined />}>
-                {me.name}
-              </Button>
+              <button type="button" className="account" aria-label={me.name}>
+                <Monogram text={me.name} round />
+                <span className="hide-small">{me.name}</span>
+              </button>
             </Dropdown>
           </div>
-        </Layout.Header>
-        <Layout.Content className="shell-content">
+        </header>
+        <main className="content">
           <Routes>
             <Route path="/" element={<HomePage />} />
-            {pages.map((p) => (
-              <Route key={p.key} path={`/${p.key}`} element={p.element} />
-            ))}
+            {groups
+              .flatMap((g) => g.pages)
+              .map((p) => (
+                <Route key={p.key} path={`/${p.key}`} element={p.element} />
+              ))}
             <Route
               path="*"
               element={
-                <Result
-                  status="404"
-                  title={t('ui.notFound')}
-                  extra={<Link to="/">{t('ui.backHome')}</Link>}
-                />
+                <Result status="404" title={t('ui.notFound')} extra={<Link to="/">{t('ui.backHome')}</Link>} />
               }
             />
           </Routes>
-        </Layout.Content>
-      </Layout>
+        </main>
+      </div>
       {passwordOpen && <ChangePassword onClose={() => setPasswordOpen(false)} />}
-    </Layout>
+    </div>
   );
 }

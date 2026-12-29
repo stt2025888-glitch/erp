@@ -56,7 +56,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     search: ['code', 'name', 'shortName'],
     filters: ['country', 'ownerId', 'currencyCode'],
     orderBy: byCode,
-    include: { owner: { select: { name: true } }, paymentTerm: { select: { code: true } } },
+    include: { owner: { select: { name: true } }, paymentTerm: { select: { code: true, nameZh: true, nameEn: true } } },
     references: {
       currencyCode: currency,
       paymentTermId: paymentTerm,
@@ -81,7 +81,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     search: ['code', 'name', 'nameEn', 'shortName'],
     filters: ['country', 'currencyCode', 'isMaterial', 'isSubcontract'],
     orderBy: byCode,
-    include: { paymentTerm: { select: { code: true } } },
+    include: { paymentTerm: { select: { code: true, nameZh: true, nameEn: true } } },
     references: { currencyCode: currency, paymentTermId: paymentTerm },
     async beforeSave({ tx, input }) {
       const codes: string[] = input.bankAccounts.map((a: Row) => a.currencyCode);
