@@ -81,6 +81,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .person { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .status { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 13px; }
 .status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #1f8a5b; box-shadow: 0 0 0 3px #def1e8; }
+.status.draft::before { background: var(--brass); box-shadow: 0 0 0 3px #fbf0dc; }
 .status.off { color: var(--soft); }
 .status.off::before { background: #a3b0be; box-shadow: 0 0 0 3px #edf1f5; }
 .code-chip { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #eef2f7; color: #41546a; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
@@ -96,6 +97,18 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .form-list-row .ant-form-item { margin-bottom: 14px; }
 .permission-row { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid #edf1f6; }
 .permission-row > :first-child { width: 190px; flex: none; font-weight: 500; }
+
+/* 明细表:每格直接是输入框 */
+.edit-table { margin: 0 -10px 16px; }
+.edit-table .ant-form-item { margin: 0; }
+.edit-table .ant-table-tbody > tr > td { vertical-align: top; }
+.edit-table .cell-text { line-height: 36px; white-space: nowrap; }
+.edit-table .ant-input-number, .edit-table .ant-select { width: 100%; }
+
+/* 只读的表单当资料来看,字不能太淡 */
+.read-form :is(input, textarea):disabled, .read-form .ant-select-disabled, .read-form .ant-select-disabled * { color: var(--ink) !important; -webkit-text-fill-color: currentColor; }
+.read-form .ant-select-suffix { display: none; }
+.read-form .ant-select-disabled { background: none !important; }
 
 .changes { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .changes .from { color: #8494a4; text-decoration: line-through; }

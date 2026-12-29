@@ -16,8 +16,8 @@
 
 ```
 packages/shared   字段校验、权限清单、接口类型,前后端共用。先改这里
-apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/auth 登录
-apps/web          前端。src/master 基础资料通用页面,src/pages 其他页面,src/i18n.ts 全部界面文字
+apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/bom 物料清单,src/auth 登录
+apps/web          前端。src/master 基础资料通用页面,src/bom 物料清单,src/pages 其他页面,src/i18n.ts 全部界面文字
 e2e               在真实浏览器里走完整流程
 scripts           升级演练、压力测试
 ```
@@ -28,6 +28,7 @@ scripts           升级演练、压力测试
 - 建立第一张业务单据时,在同一事务里调用 `lockBaseCurrency(tx)`(`api/system/company.ts`)。
 - 产品有库存流水后,单位、批次和序列号设置不能再改;第三阶段要在 `registry.ts` 的 products 规则里加这个检查。
 - 界面统一用 `web/src/ui.tsx` 的组件(PageHead、TitleCell、StatusTag、Person)和 `styles.css` 的 `.panel`、`.form-card`。颜色只在 `theme.ts` 和 `styles.css` 开头定义。左侧模块栏的名称中文最多 4 个字,同一模块的页面排在顶部。
+- 物料清单的规则在 `docs/bom.md`。加工费只有 `bom.cost` 权限能看,新接口和操作记录都不能漏出去。生产单要抄下当时的用料、工序和加工费,不能只引用 BOM。
 - 错误只返回代码,文字在 `i18n.ts` 的 `err.*`,中英文都要有。
 
 ## 数据库迁移

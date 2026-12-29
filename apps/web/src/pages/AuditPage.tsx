@@ -3,16 +3,17 @@ import { SearchOutlined } from '@ant-design/icons';
 import { DatePicker, Input, Result, Select } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { RESOURCE_KEYS, type AuditEntry } from '@erp/shared';
-import { api } from '../api';
+import { api, useCan } from '../api';
 import { AuditTable } from '../AuditTable';
 import { errorText, useI18n } from '../i18n';
 import { SourceSelect } from '../master/fields';
 import { PageHead } from '../ui';
 
-const ENTITIES = [...RESOURCE_KEYS, 'company', 'users', 'roles'] as const;
+const ENTITIES = [...RESOURCE_KEYS, 'boms', 'bom-fees', 'company', 'users', 'roles'] as const;
 
 export function AuditPage() {
   const { t } = useI18n();
+  const can = useCan();
   const [filter, setFilter] = useState<Record<string, string | null>>({});
   const [page, setPage] = useState(1);
   const change = (values: Record<string, string | null>) => {
@@ -44,7 +45,7 @@ export function AuditPage() {
             allowClear
             placeholder={t('f.entity')}
             style={{ minWidth: 160 }}
-            options={ENTITIES.map((e) => ({ value: e, label: t(e) }))}
+            options={ENTITIES.filter((e) => e !== 'bom-fees' || can('bom.cost')).map((e) => ({ value: e, label: t(e) }))}
             onChange={(entity?: string) => change({ entity: entity ?? null })}
           />
           <SourceSelect

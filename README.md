@@ -1,7 +1,7 @@
 # 外贸 ERP
 
 React + Vite + Ant Design(前端)、NestJS + Prisma + PostgreSQL(后端),全部用 TypeScript。
-开发规则见 [CLAUDE.md](CLAUDE.md),第一阶段的业务规则见 [docs/phase-1.md](docs/phase-1.md)。
+开发规则见 [CLAUDE.md](CLAUDE.md),业务规则见 [第一阶段](docs/phase-1.md) 和 [物料清单](docs/bom.md)。
 
 ## 试用
 
