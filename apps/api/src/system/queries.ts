@@ -28,13 +28,14 @@ export class QueriesController {
   async lookups(@CurrentActor() actor: Actor) {
     const orderBy = { code: 'asc' } as const;
     const named = { id: true, code: true, nameZh: true, nameEn: true, active: true } as const;
-    const [currencies, units, ports, paymentTerms, warehouses, departments, users, roles] = await Promise.all([
+    const [currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, users, roles] = await Promise.all([
       this.db.currency.findMany({ orderBy, select: { ...named, decimals: true, symbol: true } }),
       this.db.unit.findMany({ orderBy, select: { ...named, decimals: true } }),
       this.db.port.findMany({ orderBy, select: { ...named, country: true } }),
       this.db.paymentTerm.findMany({ orderBy, select: named }),
       this.db.warehouse.findMany({ orderBy, select: { ...named, type: true } }),
       this.db.department.findMany({ orderBy, select: named }),
+      this.db.defectType.findMany({ orderBy, select: named }),
       this.db.user.findMany({
         orderBy: { name: 'asc' },
         select: { id: true, name: true, active: true, departmentId: true },
@@ -45,7 +46,7 @@ export class QueriesController {
             .then((rows) => rows.map(({ permissions, ...r }) => ({ ...r, restricted: permissions.some(isSensitive) })))
         : Promise.resolve([]),
     ]);
-    return { currencies, units, ports, paymentTerms, warehouses, departments, users, roles };
+    return { currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, users, roles };
   }
 
   /** 只列出这个人有权限看的那些资料的记录,登记在 shared/audit.ts */

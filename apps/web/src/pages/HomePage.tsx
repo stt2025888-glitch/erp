@@ -1,4 +1,4 @@
-import { ApartmentOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
 import { Progress, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -6,12 +6,14 @@ import { compareDecimal, RESOURCES, SALES_KINDS, SALES_PERMISSION, type AuditEnt
 import { api, useCan, useMe, type Row } from '../api';
 import { isKey, localName, useI18n, type Key } from '../i18n';
 import { grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
+import { DueDate, localToday } from '../quality/common';
 import { QuickSearch } from './QuickSearch';
 
 /** 常用入口。新的业务模块上线后加在这里 */
 const ENTRIES = [
   { key: 'quotations', permission: 'quotation', path: '/sales/quotations', icon: <FileTextOutlined />, tone: 3 },
-  { key: 'orders', permission: 'order', path: '/sales/orders', icon: <FileDoneOutlined />, tone: 4 },
+  { key: 'orders', permission: 'order', path: '/sales/orders', icon: <FileDoneOutlined />, tone: 5 },
+  { key: 'quality-cases', permission: 'quality', path: '/quality/cases', icon: <SafetyCertificateOutlined />, tone: 4 },
   { key: 'customers', permission: 'customer', path: '/master/customers', icon: <TeamOutlined />, tone: 0 },
   { key: 'suppliers', permission: 'supplier', path: '/master/suppliers', icon: <ShopOutlined />, tone: 1 },
   { key: 'products', permission: 'product', path: '/master/products', icon: <InboxOutlined />, tone: 2 },
@@ -39,6 +41,7 @@ export function HomePage() {
         <Recent />
         <div className="home-side">
           <Approvals />
+          <QualityTodo />
           <Drafts />
           <Rates />
         </div>
@@ -59,7 +62,7 @@ function Entries() {
   });
   if (entries.length === 0) return null;
   return (
-    <div className={`entries${entries.length > 4 ? ' many' : ''}`}>
+    <div className={`entries${entries.length > 6 ? ' most' : entries.length > 4 ? ' many' : ''}`}>
       {entries.map((e, i) => (
         <div className="entry" key={e.key}>
           <Link to={`/${e.key}`}>
@@ -152,6 +155,7 @@ function Head({ title, to }: { title: string; to: string }) {
 /** 点一条动态要去哪里:有资料页的直接打开那条资料 */
 const target = (e: AuditEntry) => {
   if (e.entity in RESOURCES || e.entity === 'boms') return `/${e.entity}?open=${e.entityId}`;
+  if (e.entity === 'quality-cases') return `/quality-cases?open=${e.entityId}`;
   if (e.entity === 'quotations' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
@@ -220,6 +224,32 @@ function Approvals() {
       </section>
     );
   });
+}
+
+/** 轮到自己处理的质量反馈:指派给我的、等人接手的、等我确认的 */
+function QualityTodo() {
+  const { t } = useI18n();
+  const allowed = useCan()('quality.view');
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['quality', 'list', 'home-todo'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/quality/cases?status=TODO&pageSize=4&today=${today}`),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('home.quality')} (${list.data.total})`} to="/quality-cases?status=TODO" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/quality-cases?open=${r.id}`}>
+          <TitleCell mark title={r.title} sub={`${r.code} · ${t(`quality.status.${r.status}` as Key)}`} />
+          <span className="push">
+            <DueDate row={r} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
 }
 
 /** 草稿不生效就算不出用料,所以提醒能改 BOM 的人 */

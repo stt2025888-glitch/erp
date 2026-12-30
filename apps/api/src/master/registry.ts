@@ -249,6 +249,13 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     label: codeAndName('bankName'),
   },
 
+  'defect-types': {
+    model: 'defectType',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    label: codeAndName('nameZh'),
+  },
+
   departments: {
     model: 'department',
     search: ['code', 'nameZh', 'nameEn'],
