@@ -128,8 +128,8 @@ describe('权限', () => {
     PRODUCTION: ['products', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms'],
     WAREHOUSE: ['products', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms'],
     SHIPPING: ['customers', 'products', 'currencies', 'units', 'ports', 'payment-terms', 'bank-accounts'],
-    FINANCE: [...RESOURCE_KEYS],
-    ADMIN: ['warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'bank-accounts'],
+    FINANCE: RESOURCE_KEYS.filter((k) => k !== 'departments'),
+    ADMIN: ['departments', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'bank-accounts'],
   };
 
   it.each(Object.entries(allowed))('%s 只能看到分工内的资料', async (role, visible) => {

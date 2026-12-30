@@ -3,20 +3,21 @@ import { changePasswordSchema, localeSchema, loginSchema } from '@erp/shared';
 import type { Request, Response } from 'express';
 import type { Actor } from '../audit.js';
 import { parse } from '../errors.js';
-import { AllowTemporaryPassword, CurrentActor, Public } from './auth.guard.js';
+import { AllowTemporaryPassword, CurrentActor, Public, SignedIn } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
 
 @Controller('auth')
 @AllowTemporaryPassword()
+@SignedIn() // 都是对自己账号的操作
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Public()
   @Post('login')
   @HttpCode(204)
-  async login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+  async login(@Req() req: Request, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const { username, password } = parse(loginSchema, body);
-    await this.auth.login(username, password, res);
+    await this.auth.login(username, password, req, res);
   }
 
   @Public()

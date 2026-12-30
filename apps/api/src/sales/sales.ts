@@ -25,7 +25,8 @@ import {
 } from '@erp/shared';
 import { z } from 'zod';
 import { diff, toAuditEntry, writeAudit, type Actor, type Changes } from '../audit.js';
-import { CurrentActor } from '../auth/auth.guard.js';
+import { CurrentActor, SignedIn } from '../auth/auth.guard.js';
+import { ownerScope } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -284,8 +285,7 @@ function serialize(d: FullDocument, actor: Actor) {
 }
 
 const label = (d: { code: string; customerName: string }) => `${d.code} ${d.customerName}`;
-const scope = (actor: Actor): Prisma.CustomerWhereInput =>
-  can(actor.permissions, 'customer.viewAll') ? {} : { ownerId: actor.id };
+const scope = (actor: Actor): Prisma.CustomerWhereInput => ownerScope(actor, 'customer');
 
 type Mode = 'draft' | 'submit' | 'change';
 
@@ -978,6 +978,7 @@ export class SalesService {
 
 /** kind 是 quotations 或 orders,权限在 SalesService 里逐个检查 */
 @Controller('sales/:kind')
+@SignedIn()
 export class SalesController {
   constructor(private readonly sales: SalesService) {}
 

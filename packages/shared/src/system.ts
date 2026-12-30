@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { code, currencyCode, email, id, optionalText, text } from './fields.js';
-import { PERMISSIONS } from './permissions.js';
+import { code, currencyCode, email, id, optionalRef, optionalText, text } from './fields.js';
+import { completePermissions, PERMISSIONS } from './permissions.js';
 
 export const LOCALES = ['zh', 'en'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -49,6 +49,9 @@ export const userSchema = z.object({
   username: username(),
   name: text(100),
   roleIds: z.array(id()).min(1, 'required').max(20, 'range'),
+  departmentId: optionalRef(),
+  phone: optionalText(50),
+  email: email(),
 });
 /** 新建用户和重设密码时由管理员给一个临时密码,用户首次登录必须修改 */
 export const temporaryPasswordSchema = z.object({ password: password() });
@@ -57,8 +60,12 @@ export const roleSchema = z.object({
   code: code(),
   nameZh: text(50),
   nameEn: text(50),
-  permissions: z.array(z.enum(PERMISSIONS)).max(200, 'range'),
+  description: optionalText(200),
+  permissions: z.array(z.enum(PERMISSIONS)).max(500, 'range').transform(completePermissions),
 });
+
+/** 同事离职或换岗时,把他负责的客户全部交给另一个人 */
+export const handoverSchema = z.object({ toUserId: id() });
 
 export interface Me {
   id: string;
@@ -68,6 +75,7 @@ export interface Me {
   mustChangePassword: boolean;
   permissions: string[];
   isBoss: boolean;
+  departmentId: string | null;
   company: { nameZh: string; nameEn: string; baseCurrencyCode: string };
 }
 

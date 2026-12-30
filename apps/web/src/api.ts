@@ -58,8 +58,11 @@ export interface Option {
   nameEn?: string;
   active: boolean;
   type?: string;
+  departmentId?: string | null;
+  /** 角色带有敏感权限,只有老板能分配 */
+  restricted?: boolean;
 }
-export type LookupName = 'currencies' | 'units' | 'ports' | 'paymentTerms' | 'warehouses' | 'users' | 'roles';
+export type LookupName = 'currencies' | 'units' | 'ports' | 'paymentTerms' | 'warehouses' | 'departments' | 'users' | 'roles';
 export const useLookups = () =>
   useQuery({
     queryKey: ['lookups'],

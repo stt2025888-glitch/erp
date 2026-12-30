@@ -59,20 +59,22 @@ export class AuthService {
       name: user.name,
       permissions: [...new Set(user.roles.flatMap((r) => r.role.permissions))],
       isBoss: user.roles.some((r) => r.role.code === BOSS_ROLE),
+      departmentId: user.departmentId,
     };
     return { actor, mustChangePassword: user.mustChangePassword };
   }
 
-  async login(username: string, password: string, response: Response) {
+  async login(username: string, password: string, request: Request, response: Response) {
     const user = await this.db.user.findUnique({ where: { username } });
     const valid = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !user.active) throw new AppError(401, 'badCredentials');
     if (user.lockedUntil && user.lockedUntil > new Date()) throw new AppError(429, 'locked');
 
+    const attempt = { ip: request.ip ?? '', userAgent: (request.headers['user-agent'] ?? '').slice(0, 300) };
     if (!valid) {
       const { failedLogins } = await this.db.user.update({
         where: { id: user.id },
-        data: { failedLogins: { increment: 1 } },
+        data: { failedLogins: { increment: 1 }, logins: { create: { ...attempt, success: false } } },
       });
       if (failedLogins >= MAX_FAILURES) {
         await this.db.$transaction(async (tx) => {
@@ -91,7 +93,15 @@ export class AuthService {
       throw new AppError(401, 'badCredentials');
     }
 
-    await this.db.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null } });
+    await this.db.user.update({
+      where: { id: user.id },
+      data: {
+        failedLogins: 0,
+        lockedUntil: null,
+        lastLoginAt: new Date(),
+        logins: { create: { ...attempt, success: true } },
+      },
+    });
     await this.startSession(user.id, response);
   }
 
@@ -144,6 +154,7 @@ export class AuthService {
       mustChangePassword: user.mustChangePassword,
       permissions: actor.permissions,
       isBoss: actor.isBoss,
+      departmentId: actor.departmentId,
       company: {
         nameZh: company.nameZh,
         nameEn: company.nameEn,

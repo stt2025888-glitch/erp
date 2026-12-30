@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { RESOURCES, type ResourceKey } from '@erp/shared';
 import type { Actor } from '../audit.js';
-import { CurrentActor } from '../auth/auth.guard.js';
+import { CurrentActor, SignedIn } from '../auth/auth.guard.js';
 import { notFound } from '../errors.js';
 import { MasterService } from './master.service.js';
 import type { Row } from './registry.js';
@@ -13,6 +13,7 @@ const resourceKey = (name: string): ResourceKey => {
 
 /** 基础资料接口:/api/master/customers、/api/master/products …… 权限在 MasterService 里按资料检查 */
 @Controller('master/:resource')
+@SignedIn()
 export class MasterController {
   constructor(private readonly master: MasterService) {}
 

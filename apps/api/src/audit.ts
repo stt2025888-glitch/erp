@@ -1,4 +1,4 @@
-import type { AuditEntry } from '@erp/shared';
+import type { AuditEntity, AuditEntry } from '@erp/shared';
 import type { Tx } from './db.js';
 import type { AuditLog } from './generated/prisma/client.js';
 
@@ -7,6 +7,7 @@ export interface Actor {
   name: string;
   permissions: string[];
   isBoss: boolean;
+  departmentId: string | null;
 }
 
 export type Changes = Record<string, [unknown, unknown]>;
@@ -35,14 +36,17 @@ export function diff(before: Record<string, unknown> | null, after: Record<strin
   return changes;
 }
 
-/** 必须和业务数据在同一个事务里写入,保证“改了就一定有记录” */
+/**
+ * 必须和业务数据在同一个事务里写入,保证“改了就一定有记录”。
+ * entity 要先在 shared/audit.ts 登记谁能看它的记录。
+ */
 export async function writeAudit(
   tx: Tx,
   actor: Pick<Actor, 'id' | 'name'>,
-  entry: { entity: string; entityId: string; label: string; action: string; changes?: Changes },
+  ...entries: { entity: AuditEntity; entityId: string; label: string; action: string; changes?: Changes }[]
 ) {
-  await tx.auditLog.create({
-    data: {
+  await tx.auditLog.createMany({
+    data: entries.map((entry) => ({
       userId: actor.id,
       userName: actor.name,
       entity: entry.entity,
@@ -50,7 +54,7 @@ export async function writeAudit(
       label: entry.label,
       action: entry.action,
       changes: (entry.changes ?? {}) as object,
-    },
+    })),
   });
 }
 
