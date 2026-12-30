@@ -128,8 +128,9 @@ test('业务员从订单登记:客户和产品自动带出,截图直接粘贴', 
   await button(sales, '保存').click();
   await expect(drawer(sales).getByText('必填').first()).toBeVisible();
   await drawer(sales).getByLabel('问题数量').fill('36');
-  await pick(sales, '问题类型', '功能和性能');
+  await drawer(sales).getByText('功能和性能', { exact: true }).click();
   await drawer(sales).getByLabel('问题描述').fill('客户抽查 200 个，36 个倒置 5 分钟后从杯盖漏水。');
+  await drawer(sales).getByRole('button', { name: /更多内容/ }).click();
   await drawer(sales).getByLabel('客户原话').fill('36 of 200 bottles leak from the lid when turned upside down.');
   await paste(sales, 'LEAK');
   await expect(drawer(sales).getByRole('img', { name: /截图/ })).toHaveCount(1);
@@ -137,7 +138,8 @@ test('业务员从订单登记:客户和产品自动带出,截图直接粘贴', 
   await shot(sales, '1-登记反馈');
   await button(sales, '保存').click();
   // 标题没填,自动用产品和问题类型
-  await expect(drawer(sales).getByText(/^QF\d{6}-\d{3} 保温杯 500ml 功能和性能$/)).toBeVisible();
+  await expect(drawer(sales).locator('.case-title')).toHaveText(/^保温杯 500ml 功能和性能QF\d{6}-\d{3} · Harbor Living Ltd\./);
+  await expect(drawer(sales).locator('.next-step')).toContainText('轮到你指派给技术人员');
   await expect(drawer(sales).getByRole('img', { name: /截图/ })).toHaveCount(1);
 });
 
@@ -188,8 +190,7 @@ test('客户不接受就退回,改好再确认结案', async () => {
   await drawer(tech).getByLabel('解决方案').fill('换成 60 度硅胶圈，并补发 46 个');
   await button(tech, '提交方案').click();
   await expect(drawer(tech).locator('.ant-drawer-extra')).toHaveText('等客户确认');
-  await drawer(tech).getByRole('tab', { name: /跟进记录/ }).click();
-  await drawer(tech).getByLabel('跟进记录').getByRole('textbox').or(drawer(tech).getByRole('textbox', { name: '跟进记录' })).fill('补发的 46 个已经装箱');
+  await drawer(tech).getByRole('textbox', { name: '跟进记录' }).fill('补发的 46 个已经装箱');
   await drawer(tech).locator('.follow').getByRole('button').click();
   await expect(drawer(tech).getByText('补发的 46 个已经装箱')).toBeVisible();
   await shot(tech, '4-跟进记录');
@@ -211,6 +212,10 @@ test('列表、汇总和权限', async () => {
   await tech.getByLabel('搜索').fill('');
   await expect(tech.locator('.ant-table-row')).toHaveCount(5);
   await shot(tech, '6-列表');
+  await tech.getByRole('button', { name: /^已结案/ }).click();
+  await expect(tech.locator('.ant-table-row')).toHaveCount(5);
+  await tech.getByRole('button', { name: /^处理中/ }).click();
+  await expect(tech.getByText('没有符合条件的资料')).toBeVisible();
   await tech.goto('/quality-stats?range=all');
   await expect(tech.locator('.tile').first()).toContainText('5');
   await shot(tech, '7-汇总分析');
