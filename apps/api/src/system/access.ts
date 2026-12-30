@@ -1,10 +1,19 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Patch, Post } from '@nestjs/common';
-import { BOSS_ROLE, id as idField, roleSchema, temporaryPasswordSchema, userSchema } from '@erp/shared';
+import {
+  BOSS_ROLE,
+  handoverSchema,
+  id as idField,
+  isSensitive,
+  PERMISSIONS,
+  roleSchema,
+  temporaryPasswordSchema,
+  userSchema,
+} from '@erp/shared';
 import { z } from 'zod';
-import { diff, writeAudit, type Actor } from '../audit.js';
+import { diff, toAuditEntry, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { hashPassword } from '../auth/password.js';
-import { Db, type Tx } from '../db.js';
+import { Db, lockAccess, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, notFound, parse } from '../errors.js';
 
 const versionInput = z.object({ version: z.number().int().min(1) });
@@ -15,18 +24,32 @@ const userView = {
   id: true,
   username: true,
   name: true,
+  phone: true,
+  email: true,
+  departmentId: true,
   active: true,
   lockedUntil: true,
+  lastLoginAt: true,
   mustChangePassword: true,
   version: true,
   createdAt: true,
-  roles: { select: { role: { select: { id: true, code: true, nameZh: true, nameEn: true } } } },
+  department: { select: { nameZh: true, nameEn: true } },
+  roles: { select: { role: { select: { id: true, code: true, nameZh: true, nameEn: true, permissions: true } } } },
+  _count: { select: { customers: true } },
 } as const;
+
+/** 有敏感权限的角色,以及用着这种角色的账号,只有老板能动 */
+const isRestricted = (...roles: { permissions: string[] }[]) => roles.some((r) => r.permissions.some(isSensitive));
+
+/** 操作记录里只比较多了什么、少了什么,不受排列顺序影响 */
+const sortPermissions = (permissions: string[]) =>
+  [...permissions].sort((a, b) => PERMISSIONS.indexOf(a as never) - PERMISSIONS.indexOf(b as never));
 
 /**
  * 用户和角色。防止越权的规则:
- * 1. 只有老板能新增、修改老板账号,或给人老板角色;老板角色本身不能改。
- * 2. 不能改自己的角色、不能停用自己、不能改自己所属的角色。
+ * 1. 带敏感权限的角色(包括老板)只有老板能建立、修改和分配;用着这些角色的账号,也只有老板能改、停用或重设密码。
+ *    否则管理员可以重设财务的密码,登录进去看成本。
+ * 2. 不能改自己的角色、不能停用自己、不能改自己所属的角色。老板角色本身谁都不能改。
  * 3. 任何时候至少保留一个启用的老板账号。
  */
 @Injectable()
@@ -35,7 +58,30 @@ export class AccessService {
 
   async users() {
     const rows = await this.db.user.findMany({ select: userView, orderBy: { username: 'asc' } });
-    return rows.map((u) => ({ ...u, roles: u.roles.map((r) => r.role) }));
+    return rows.map(({ _count, roles, ...u }) => ({
+      ...u,
+      roles: roles.map((r) => r.role),
+      restricted: isRestricted(...roles.map((r) => r.role)),
+      customerCount: _count.customers,
+    }));
+  }
+
+  async logins(id: string) {
+    await this.requireUser(id);
+    const [rows, online] = await Promise.all([
+      this.db.loginLog.findMany({ where: { userId: id }, orderBy: { id: 'desc' }, take: 50 }),
+      this.db.session.count({ where: { userId: id, expiresAt: { gt: new Date() } } }),
+    ]);
+    return { online, items: rows.map((r) => ({ ...r, id: String(r.id) })) };
+  }
+
+  async history(entity: 'users' | 'roles', id: string) {
+    const rows = await this.db.auditLog.findMany({
+      where: { entity, entityId: id },
+      orderBy: { id: 'desc' },
+      take: 200,
+    });
+    return rows.map(toAuditEntry);
   }
 
   async createUser(actor: Actor, body: unknown) {
@@ -44,13 +90,19 @@ export class AccessService {
     const { password } = parse(temporaryPasswordSchema, body);
     const passwordHash = await hashPassword(password);
     await this.db.$transaction(async (tx) => {
+      await lockAccess(tx);
+      if (await this.alreadyCreated(actor, await tx.user.findUnique({ where: { id } }))) return;
       const roles = await this.loadRoles(tx, input.roleIds, []);
-      if (roles.some((r) => r.code === BOSS_ROLE) && !actor.isBoss) throw forbidden();
+      if (isRestricted(...roles) && !actor.isBoss) throw forbidden();
+      const department = await this.loadDepartment(tx, input.departmentId, null);
       await tx.user.create({
         data: {
           id,
           username: input.username,
           name: input.name,
+          departmentId: input.departmentId,
+          phone: input.phone,
+          email: input.email,
           passwordHash,
           createdById: actor.id,
           roles: { create: roles.map((r) => ({ roleId: r.id })) },
@@ -61,7 +113,14 @@ export class AccessService {
         entityId: id,
         label: input.username,
         action: 'CREATE',
-        changes: diff(null, { username: input.username, name: input.name, roles: roles.map((r) => r.code) }),
+        changes: diff(null, {
+          username: input.username,
+          name: input.name,
+          roles: roles.map((r) => r.code),
+          departmentId: department,
+          phone: input.phone,
+          email: input.email,
+        }),
       });
     });
     return { id };
@@ -69,16 +128,23 @@ export class AccessService {
 
   async updateUser(actor: Actor, id: string, body: unknown) {
     const { version } = parse(versionInput, body);
-    const input = parse(userSchema, body);
     await this.changeUser(actor, id, async (tx, user) => {
+      if (version !== user.version) throw conflict();
+      // 没传的保留原值,所以旧版页面不会清掉它不认识的新字段
+      const input = parse(userSchema, { ...user, roleIds: user.roles.map((r) => r.roleId), ...(body as object) });
       const before = user.roles.map((r) => r.role.code).sort();
       const roles = await this.loadRoles(tx, input.roleIds, user.roles.map((r) => r.roleId));
       const after = roles.map((r) => r.code).sort();
       const rolesChanged = before.join() !== after.join();
+      const departmentChanged = input.departmentId !== user.departmentId;
       if (rolesChanged && id === actor.id) throw new AppError(422, 'ownRoles');
-      if (rolesChanged && !actor.isBoss && after.includes(BOSS_ROLE)) throw forbidden();
+      // 换部门会改变能看到的客户,所以也不能自己改
+      if (departmentChanged && id === actor.id && !actor.isBoss) throw new AppError(422, 'ownRoles');
+      if (rolesChanged && !actor.isBoss && isRestricted(...roles)) throw forbidden();
+      const department = await this.loadDepartment(tx, input.departmentId, user.departmentId);
 
-      await this.saveUser(tx, id, version, { username: input.username, name: input.name });
+      const { username, name, departmentId, phone, email } = input;
+      await this.saveUser(tx, id, version, { username, name, departmentId, phone, email });
       if (rolesChanged) {
         await tx.userRole.deleteMany({ where: { userId: id } });
         await tx.userRole.createMany({ data: roles.map((r) => ({ userId: id, roleId: r.id })) });
@@ -86,8 +152,15 @@ export class AccessService {
       return {
         action: 'UPDATE',
         changes: diff(
-          { username: user.username, name: user.name, roles: before },
-          { username: input.username, name: input.name, roles: after },
+          {
+            username: user.username,
+            name: user.name,
+            roles: before,
+            departmentId: user.department?.nameZh,
+            phone: user.phone,
+            email: user.email,
+          },
+          { username, name, roles: after, departmentId: department, phone, email },
         ),
       };
     });
@@ -119,18 +192,89 @@ export class AccessService {
     });
   }
 
+  async unlock(actor: Actor, id: string) {
+    await this.changeUser(actor, id, async (tx) => {
+      await tx.user.update({ where: { id }, data: { failedLogins: 0, lockedUntil: null } });
+      return { action: 'UNLOCK' };
+    });
+  }
+
+  /** 让这个账号在所有设备上退出,例如电脑丢了。不改密码 */
+  async forceLogout(actor: Actor, id: string) {
+    if (id === actor.id) throw new AppError(422, 'ownAccount');
+    await this.changeUser(actor, id, async (tx) => {
+      await tx.session.deleteMany({ where: { userId: id } });
+      return { action: 'FORCE_LOGOUT' };
+    });
+  }
+
+  /** 把一个人负责的客户全部交给另一个人。客户的报价和订单跟着换人看 */
+  async handover(actor: Actor, id: string, body: unknown) {
+    const { toUserId } = parse(handoverSchema, body);
+    if (toUserId === id) throw fieldError('toUserId', 'handoverSelf');
+    const from = await this.requireUser(id);
+    return this.db.$transaction(
+      async (tx) => {
+        await lockAccess(tx);
+        const to = await tx.user.findUnique({ where: { id: toUserId } });
+        if (!to) throw fieldError('toUserId', 'reference');
+        if (!to.active) throw fieldError('toUserId', 'referenceInactive');
+        // 先锁住这些客户,避免同时有人在改其中一个
+        await tx.$queryRaw`SELECT id FROM "Customer" WHERE "ownerId" = ${id}::uuid ORDER BY id FOR UPDATE`;
+        const customers = await tx.customer.findMany({
+          where: { ownerId: id },
+          select: { id: true, code: true, name: true },
+          orderBy: { code: 'asc' },
+        });
+        if (customers.length === 0) return { moved: 0 };
+        await tx.customer.updateMany({
+          where: { id: { in: customers.map((c) => c.id) } },
+          data: { ownerId: toUserId, version: { increment: 1 } },
+        });
+        await writeAudit(
+          tx,
+          actor,
+          ...customers.map((c) => ({
+            entity: 'customers' as const,
+            entityId: c.id,
+            label: `${c.code} ${c.name}`,
+            action: 'UPDATE',
+            changes: { ownerId: [from.name, to.name] as [string, string] },
+          })),
+          {
+            entity: 'users',
+            entityId: id,
+            label: from.username,
+            action: 'HANDOVER',
+            changes: { customerCount: [customers.length, 0], toUserId: [null, to.name] },
+          },
+        );
+        return { moved: customers.length };
+      },
+      { timeout: 30_000 },
+    );
+  }
+
   async roles() {
     const rows = await this.db.role.findMany({
       orderBy: { createdAt: 'asc' },
-      include: { _count: { select: { users: true } } },
+      include: { users: { select: { user: { select: { id: true, name: true, username: true, active: true } } } } },
     });
-    return rows.map(({ _count, ...role }) => ({ ...role, userCount: _count.users }));
+    return rows.map(({ users, ...role }) => ({
+      ...role,
+      userCount: users.length,
+      users: users.map((u) => u.user).sort((a, b) => (a.username < b.username ? -1 : 1)),
+      restricted: isRestricted(role),
+    }));
   }
 
   async createRole(actor: Actor, body: unknown) {
     const { id } = parse(createInput, body);
     const input = parse(roleSchema, body);
+    if (isRestricted(input) && !actor.isBoss) throw forbidden();
     await this.db.$transaction(async (tx) => {
+      await lockAccess(tx);
+      if (await this.alreadyCreated(actor, await tx.role.findUnique({ where: { id } }))) return;
       await tx.role.create({ data: { ...input, id, createdById: actor.id } });
       await writeAudit(tx, actor, {
         entity: 'roles',
@@ -146,10 +290,12 @@ export class AccessService {
   async updateRole(actor: Actor, id: string, body: unknown) {
     const { version } = parse(versionInput, body);
     await this.changeRole(actor, id, async (tx, role) => {
+      if (version !== role.version) throw conflict();
       const input = parse(roleSchema, { ...role, ...(body as object) });
+      if (isRestricted(input) && !actor.isBoss) throw forbidden();
       if (input.code !== role.code) throw fieldError('code', 'immutable');
       await this.saveRole(tx, id, version, input);
-      return { action: 'UPDATE', changes: diff(role, input) };
+      return { action: 'UPDATE', changes: diff({ ...role, permissions: sortPermissions(role.permissions) }, input) };
     });
   }
 
@@ -162,6 +308,18 @@ export class AccessService {
     });
   }
 
+  private async requireUser(id: string) {
+    const user = idField().safeParse(id).success ? await this.db.user.findUnique({ where: { id } }) : null;
+    if (!user) throw notFound();
+    return user;
+  }
+
+  /** 重复点击或网络重试时,同一个 id 只建立一次 */
+  private async alreadyCreated(actor: Actor, row: { createdById: string | null } | null) {
+    if (row && row.createdById !== actor.id) throw conflict();
+    return row !== null;
+  }
+
   private async changeUser(
     actor: Actor,
     id: string,
@@ -172,7 +330,7 @@ export class AccessService {
       await lockAccess(tx);
       const user = await findUser(tx, id);
       if (!user) throw notFound();
-      if (user.roles.some((r) => r.role.code === BOSS_ROLE) && !actor.isBoss) throw forbidden();
+      if (isRestricted(...user.roles.map((r) => r.role)) && !actor.isBoss && id !== actor.id) throw forbidden();
       const audit = await change(tx, user);
       const bosses = await tx.user.count({
         where: { active: true, roles: { some: { role: { code: BOSS_ROLE } } } },
@@ -194,6 +352,7 @@ export class AccessService {
       if (!role) throw notFound();
       if (role.code === BOSS_ROLE) throw new AppError(422, 'bossRole');
       if (!actor.isBoss && role.users.some((u) => u.userId === actor.id)) throw new AppError(422, 'ownRoles');
+      if (isRestricted(role) && !actor.isBoss) throw forbidden();
       const audit = await change(tx, role);
       await writeAudit(tx, actor, { entity: 'roles', entityId: id, label: role.code, ...audit });
     });
@@ -205,6 +364,15 @@ export class AccessService {
     if (roles.length !== unique.length) throw fieldError('roleIds', 'reference');
     if (roles.some((r) => !r.active && !current.includes(r.id))) throw fieldError('roleIds', 'referenceInactive');
     return roles;
+  }
+
+  /** 返回部门名称,写进操作记录 */
+  private async loadDepartment(tx: Tx, id: string | null, current: string | null) {
+    if (!id) return null;
+    const department = await tx.department.findUnique({ where: { id } });
+    if (!department) throw fieldError('departmentId', 'reference');
+    if (!department.active && id !== current) throw fieldError('departmentId', 'referenceInactive');
+    return department.nameZh;
   }
 
   private async saveUser(tx: Tx, id: string, version: number, data: object) {
@@ -227,10 +395,8 @@ export class AccessService {
 type AuditPart = { action: string; changes?: ReturnType<typeof diff> };
 
 const findUser = (tx: Tx, id: string) =>
-  tx.user.findUnique({ where: { id }, include: { roles: { include: { role: true } } } });
+  tx.user.findUnique({ where: { id }, include: { roles: { include: { role: true } }, department: true } });
 const findRole = (tx: Tx, id: string) => tx.role.findUnique({ where: { id }, include: { users: true } });
-/** 账号和角色的改动逐个执行,否则两个老板同时互相停用会一个都不剩 */
-const lockAccess = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(2)`;
 
 @Controller('users')
 export class UsersController {
@@ -268,6 +434,39 @@ export class UsersController {
   resetPassword(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
     return this.access.resetPassword(actor, id, body);
   }
+
+  @Need('user.edit')
+  @Post(':id/unlock')
+  @HttpCode(204)
+  unlock(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.access.unlock(actor, id);
+  }
+
+  @Need('user.edit')
+  @Post(':id/logout')
+  @HttpCode(204)
+  forceLogout(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.access.forceLogout(actor, id);
+  }
+
+  @Need('customer.edit', 'customer.viewAll')
+  @Post(':id/handover')
+  @HttpCode(200)
+  handover(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
+    return this.access.handover(actor, id, body);
+  }
+
+  @Need('user.view')
+  @Get(':id/logins')
+  logins(@Param('id') id: string) {
+    return this.access.logins(id);
+  }
+
+  @Need('user.view')
+  @Get(':id/history')
+  history(@Param('id') id: string) {
+    return this.access.history('users', id);
+  }
 }
 
 @Controller('roles')
@@ -278,6 +477,12 @@ export class RolesController {
   @Get()
   list() {
     return this.access.roles();
+  }
+
+  @Need('role.view')
+  @Get(':id/history')
+  history(@Param('id') id: string) {
+    return this.access.history('roles', id);
   }
 
   @Need('role.edit')

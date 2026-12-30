@@ -28,6 +28,7 @@ export function SourceSelect({
 }) {
   const { t, locale } = useI18n();
   const lookups = useLookups();
+  const me = useMe().data;
 
   let options: { value: string; label: string; search?: string }[];
   if (source === 'countries') options = countryOptions(locale);
@@ -35,7 +36,7 @@ export function SourceSelect({
     options = source.enum.map((v) => ({ value: v, label: source.prefix ? t(`${source.prefix}.${v}` as Key) : v }));
   } else {
     options = (lookups.data?.[source.lookup] ?? NO_OPTIONS)
-      .filter((o) => o[source.by] === value || ((includeInactive || o.active) && (source.filter?.(o) ?? true)))
+      .filter((o) => o[source.by] === value || ((includeInactive || o.active) && (!source.filter || (me && source.filter(o, me)))))
       .map((o) => {
         const name = o.name ?? localName(locale, o);
         return {
@@ -80,7 +81,7 @@ function FieldItem({ field, creating, prefix }: { field: Field; creating: boolea
   const { t } = useI18n();
   const can = useCan();
   const base = useMe().data?.company.baseCurrencyCode ?? '';
-  const readOnly = Boolean((field.createOnly && !creating) || (field.permission && !can(field.permission)));
+  const readOnly = Boolean((field.createOnly && !creating) || (field.permission && !field.permission.some(can)));
   const label = t(field.label ?? (`f.${field.name}` as Key));
   const name = prefix === undefined ? field.name : [prefix, field.name];
   // “留空自动编号”写在格子里;其他说明写在格子下面

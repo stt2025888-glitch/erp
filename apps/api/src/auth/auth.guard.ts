@@ -14,12 +14,15 @@ import { AuthService } from './auth.service.js';
 
 const PUBLIC = 'public';
 const NEED = 'need';
+const SIGNED_IN = 'signedIn';
 const ALLOW_TEMPORARY = 'allowTemporaryPassword';
 
 /** 不登录也能访问 */
 export const Public = () => SetMetadata(PUBLIC, true);
-/** 需要某个权限。没有标注的接口默认只要求登录 */
-export const Need = (permission: Permission) => SetMetadata(NEED, permission);
+/** 需要的权限。写了几个就要全部都有 */
+export const Need = (...permissions: [Permission, ...Permission[]]) => SetMetadata(NEED, permissions);
+/** 登录就能用,或者在服务里再检查权限。用的时候在旁边写明原因 */
+export const SignedIn = () => SetMetadata(SIGNED_IN, true);
 /** 还在使用临时密码的用户也能访问 */
 export const AllowTemporaryPassword = () => SetMetadata(ALLOW_TEMPORARY, true);
 
@@ -31,6 +34,7 @@ export const CurrentActor = createParamDecorator(
   (_: unknown, ctx: ExecutionContext) => ctx.switchToHttp().getRequest<AuthedRequest>().actor,
 );
 
+/** 每个接口都必须标明 @Public、@Need 或 @SignedIn。忘了标就谁都用不了,不会不小心对所有人开放 */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
@@ -51,8 +55,12 @@ export class AuthGuard implements CanActivate {
     }
     request.actor = session.actor;
 
-    const need = meta<Permission>(NEED);
-    if (need && !can(session.actor.permissions, need)) throw forbidden();
+    const need = meta<Permission[]>(NEED);
+    if (need) {
+      if (!need.every((p) => can(session.actor.permissions, p))) throw forbidden();
+    } else if (!meta<boolean>(SIGNED_IN)) {
+      throw new Error(`${ctx.getClass().name}.${ctx.getHandler().name} 没有标明需要什么权限`);
+    }
     return true;
   }
 }

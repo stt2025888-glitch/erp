@@ -52,7 +52,7 @@ export function useSubmit(form: FormInstance) {
       if (!(e instanceof ApiFailure)) throw e;
       if (e.error.fields?.length) showFields(e.error.fields);
       else setFailure(e.error.code);
-      if (e.status === 401 && e.error.code === 'unauthenticated') await queryClient.invalidateQueries({ queryKey: ['me'] });
+      if (['unauthenticated', 'forbidden'].includes(e.error.code)) await queryClient.invalidateQueries({ queryKey: ['me'] });
       return undefined;
     } finally {
       setBusy(false);

@@ -1,6 +1,7 @@
 import { BOM_PRODUCT_TYPES, can, type ResourceKey } from '@erp/shared';
 import type { Actor } from '../audit.js';
-import type { Tx } from '../db.js';
+import { ownerScope } from '../auth/scope.js';
+import { lockAccess, type Tx } from '../db.js';
 import { AppError, fieldError } from '../errors.js';
 
 // 每种基础资料的后端特殊规则。通用流程(校验、权限、编号、并发、操作记录)在 master.service.ts。
@@ -84,10 +85,13 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
       destinationPortId: { model: 'port', key: 'id', label: 'code' },
       ownerId: { model: 'user', key: 'id', label: 'name' },
     },
-    scope: (actor) => (can(actor.permissions, 'customer.viewAll') ? {} : { ownerId: actor.id }),
-    async beforeSave({ actor, input, existing }) {
-      if (!can(actor.permissions, 'customer.viewAll') && input.ownerId !== actor.id) {
-        throw fieldError('ownerId', 'ownCustomersOnly');
+    scope: (actor) => ownerScope(actor, 'customer'),
+    async beforeSave({ tx, actor, input, existing }) {
+      // 负责人只能选自己范围内的:业务员选自己,主管选本部门的人
+      const scope = ownerScope(actor, 'customer');
+      if (scope.ownerId && input.ownerId !== scope.ownerId) throw fieldError('ownerId', 'ownCustomersOnly');
+      if (scope.owner && !(await tx.user.count({ where: { id: input.ownerId, ...scope.owner } }))) {
+        throw fieldError('ownerId', 'departmentCustomersOnly');
       }
       const before = existing?.creditLimit ?? null;
       if (!can(actor.permissions, 'customer.credit') && input.creditLimit !== before) {
@@ -243,5 +247,19 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     orderBy: byCode,
     references: { currencyCode: currency },
     label: codeAndName('bankName'),
+  },
+
+  departments: {
+    model: 'department',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    include: { _count: { select: { users: { where: { active: true } } } } },
+    async beforeSetActive({ tx, existing, active }) {
+      await lockAccess(tx);
+      if (!active && (await tx.user.count({ where: { departmentId: existing.id, active: true } }))) {
+        throw new AppError(422, 'departmentInUse');
+      }
+    },
+    label: codeAndName('nameZh'),
   },
 };

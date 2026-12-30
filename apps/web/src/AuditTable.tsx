@@ -2,7 +2,7 @@ import { Table, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import type { AuditEntry } from '@erp/shared';
 import { Person } from './ui';
-import { isKey, useI18n, type Key, type T } from './i18n';
+import { isKey, permissionText, useI18n, type Key, type T } from './i18n';
 
 const translated = (t: T, key: string, fallback: string) => (isKey(key) ? t(key) : fallback);
 
@@ -21,6 +21,20 @@ function show(t: T, value: unknown): string {
   return text;
 }
 
+/** 权限很多,只写多了哪些、少了哪些 */
+function PermissionChanges({ from, to }: { from: string[]; to: string[] }) {
+  const { t } = useI18n();
+  const added = to.filter((p) => !from.includes(p));
+  const removed = from.filter((p) => !to.includes(p));
+  const names = (list: string[]) => list.map((p) => permissionText(t, p)).join(t('ui.comma'));
+  return (
+    <span>
+      {added.length > 0 && <div>{t('roles.added', { names: names(added) })}</div>}
+      {removed.length > 0 && <div>{t('roles.removed', { names: names(removed) })}</div>}
+    </span>
+  );
+}
+
 export function Changes({ entry }: { entry: AuditEntry }) {
   const { t } = useI18n();
   return (
@@ -28,15 +42,19 @@ export function Changes({ entry }: { entry: AuditEntry }) {
       {Object.entries(entry.changes).map(([field, [from, to]]) => (
         <div key={field}>
           <span className="field">{translated(t, `f.${field}`, field)}</span>
-          <span>
-            {entry.action !== 'CREATE' && (
-              <>
-                <span className="from">{show(t, from)}</span>
-                {' → '}
-              </>
-            )}
-            {show(t, to)}
-          </span>
+          {field === 'permissions' ? (
+            <PermissionChanges from={(from ?? []) as string[]} to={(to ?? []) as string[]} />
+          ) : (
+            <span>
+              {entry.action !== 'CREATE' && (
+                <>
+                  <span className="from">{show(t, from)}</span>
+                  {' → '}
+                </>
+              )}
+              {show(t, to)}
+            </span>
+          )}
         </div>
       ))}
     </div>

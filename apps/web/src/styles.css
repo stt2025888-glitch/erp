@@ -108,6 +108,13 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .form-list-row .ant-form-item { margin-bottom: 14px; }
 .permission-row { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid #edf1f6; }
 .permission-row > :first-child { width: 190px; flex: none; font-weight: 500; }
+.permission-row > :last-child { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.permission-module { margin-bottom: 18px; }
+.permission-module h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--blue); }
+.permission-note { margin: 0 0 14px; color: var(--soft); }
+.ant-tag.sensitive { margin: 0 0 0 6px; line-height: 18px; font-size: 11.5px; }
+.members { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.members > span { display: flex; align-items: center; gap: 8px; }
 
 /* 明细表:每格直接是输入框 */
 .edit-table { margin: 0 -10px 16px; }

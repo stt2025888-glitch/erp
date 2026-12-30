@@ -19,6 +19,7 @@ const EMPTY_LOOKUPS = {
   ports: [],
   paymentTerms: [],
   warehouses: [],
+  departments: [],
   users: [],
   roles: [],
 };
@@ -31,7 +32,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   const [params, setParams] = useSearchParams();
   const lookups = useLookups().data ?? EMPTY_LOOKUPS;
   const canEdit = allowed(`${RESOURCES[resource].permission}.edit`);
-  const filters = (page.filters ?? []).filter((f) => !f.permission || allowed(f.permission));
+  const filters = (page.filters ?? []).filter((f) => !f.permission || f.permission.some(allowed));
 
   const query = useMemo(() => {
     const q = new URLSearchParams(params);
@@ -300,7 +301,7 @@ function RecordDrawer({
 
   const initial = {
     ...page.defaults,
-    ...(resource === 'customers' && !can(me.permissions, 'customer.viewAll') && { ownerId: me.id }),
+    ...(resource === 'customers' && { ownerId: can(me.permissions, 'customer.viewAll') ? undefined : me.id }),
     ...(resource === 'exchange-rates' && { date: localToday() }),
   };
 

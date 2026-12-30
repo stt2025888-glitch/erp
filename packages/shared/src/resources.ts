@@ -228,6 +228,11 @@ export const RESOURCES = {
       remark: optionalText(1000),
     }),
   },
+  departments: {
+    permission: 'user',
+    codePrefix: null,
+    schema: z.object({ code: code(), nameZh: text(50), nameEn: text(50), remark: optionalText(200) }),
+  },
 } as const;
 
 export type ResourceKey = keyof typeof RESOURCES;

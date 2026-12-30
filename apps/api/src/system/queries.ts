@@ -1,21 +1,10 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { can, day, id as idField, type Permission } from '@erp/shared';
+import { can, day, id as idField, isSensitive, visibleAuditEntities } from '@erp/shared';
 import { z } from 'zod';
 import { toAuditEntry, type Actor } from '../audit.js';
-import { CurrentActor, Need } from '../auth/auth.guard.js';
-import { BOM_FEES } from '../bom/bom.js';
+import { CurrentActor, Need, SignedIn } from '../auth/auth.guard.js';
 import { Db } from '../db.js';
 import { parse } from '../errors.js';
-import { PRODUCT_COSTS, SALES_SETTINGS } from '../sales/costs.js';
-
-/** 带价格或成本的记录,只给有相应权限的人看 */
-const RESTRICTED: [string, Permission][] = [
-  [BOM_FEES, 'bom.cost'],
-  [PRODUCT_COSTS, 'sales.margin'],
-  [SALES_SETTINGS, 'sales.margin'],
-  ['quotations', 'quotation.view'],
-  ['orders', 'order.view'],
-];
 
 const auditQuery = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
@@ -34,32 +23,39 @@ export class QueriesController {
   constructor(private readonly db: Db) {}
 
   /** 下拉选项。包含已停用的,这样旧资料仍能显示名称;新选时前端只列启用的 */
+  @SignedIn() // 每个页面都要用;只有名称,没有敏感内容
   @Get('lookups')
   async lookups(@CurrentActor() actor: Actor) {
     const orderBy = { code: 'asc' } as const;
     const named = { id: true, code: true, nameZh: true, nameEn: true, active: true } as const;
-    const [currencies, units, ports, paymentTerms, warehouses, users, roles] = await Promise.all([
+    const [currencies, units, ports, paymentTerms, warehouses, departments, users, roles] = await Promise.all([
       this.db.currency.findMany({ orderBy, select: { ...named, decimals: true, symbol: true } }),
       this.db.unit.findMany({ orderBy, select: { ...named, decimals: true } }),
       this.db.port.findMany({ orderBy, select: { ...named, country: true } }),
       this.db.paymentTerm.findMany({ orderBy, select: named }),
       this.db.warehouse.findMany({ orderBy, select: { ...named, type: true } }),
-      this.db.user.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, active: true } }),
+      this.db.department.findMany({ orderBy, select: named }),
+      this.db.user.findMany({
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, active: true, departmentId: true },
+      }),
       can(actor.permissions, 'user.view')
-        ? this.db.role.findMany({ orderBy: { createdAt: 'asc' }, select: named })
+        ? this.db.role
+            .findMany({ orderBy: { createdAt: 'asc' }, select: { ...named, permissions: true } })
+            .then((rows) => rows.map(({ permissions, ...r }) => ({ ...r, restricted: permissions.some(isSensitive) })))
         : Promise.resolve([]),
     ]);
-    return { currencies, units, ports, paymentTerms, warehouses, users, roles };
+    return { currencies, units, ports, paymentTerms, warehouses, departments, users, roles };
   }
 
+  /** 只列出这个人有权限看的那些资料的记录,登记在 shared/audit.ts */
   @Need('audit.view')
   @Get('audit')
   async audit(@CurrentActor() actor: Actor, @Query() query: unknown) {
     const { page, pageSize, entity, userId, q, from, to, tz } = parse(auditQuery, query);
     const localMidnight = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + tz * 60_000);
     const where = {
-      entity,
-      NOT: { entity: { in: RESTRICTED.filter(([, p]) => !can(actor.permissions, p)).map(([e]) => e) } },
+      AND: [{ entity }, actor.isBoss ? {} : { entity: { in: visibleAuditEntities((p) => can(actor.permissions, p)) } }],
       userId,
       ...(q && { label: { contains: q, mode: 'insensitive' as const } }),
       ...((from || to) && {

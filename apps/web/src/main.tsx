@@ -16,7 +16,10 @@ import './styles.css';
 
 // 登录过期时重新读取身份,界面随即回到登录页
 const onError = (e: unknown) => {
-  if (e instanceof ApiFailure && e.status === 401 && queryClient.getQueryData(['me'])) void queryClient.resetQueries();
+  if (!(e instanceof ApiFailure) || !queryClient.getQueryData(['me'])) return;
+  if (e.status === 401) void queryClient.resetQueries();
+  // 权限刚被调整:重新读取,菜单和按钮随即更新
+  if (e.error.code === 'forbidden') void queryClient.invalidateQueries({ queryKey: ['me'] });
 };
 const queryClient: QueryClient = new QueryClient({
   queryCache: new QueryCache({ onError }),

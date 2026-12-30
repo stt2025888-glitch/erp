@@ -3,7 +3,9 @@ import {
   BALANCE_TRIGGERS,
   INCOTERMS,
   PRODUCT_TYPES,
+  can,
   type Locale,
+  type Me,
   type Permission,
   type ResourceKey,
 } from '@erp/shared';
@@ -15,7 +17,7 @@ import { Person, ProductMark, TitleCell } from '../ui';
 // 每种基础资料的页面长什么样:列表有哪些列、表单有哪些格子。校验规则在 @erp/shared,这里不重复写。
 
 export type Source =
-  | { lookup: LookupName; by: 'id' | 'code'; filter?: (o: Option) => boolean }
+  | { lookup: LookupName; by: 'id' | 'code'; filter?: (o: Option, me: Me) => boolean }
   | { enum: readonly string[]; prefix?: 'type' | 'trigger' }
   | 'countries';
 
@@ -30,8 +32,8 @@ export interface Field {
   hint?: Key;
   /** 新建时可填,之后只读 */
   createOnly?: boolean;
-  /** 没有这个权限时只读 */
-  permission?: Permission;
+  /** 这些权限一个都没有时只读(筛选条件则不显示) */
+  permission?: Permission[];
   /** kind 为 list 时每一行的格子 */
   rows?: Field[];
 }
@@ -60,7 +62,12 @@ export interface PageConfig {
 }
 
 const byCode = (lookup: LookupName): Source => ({ lookup, by: 'code' });
-const byId = (lookup: LookupName, filter?: (o: Option) => boolean): Source => ({ lookup, by: 'id', filter });
+const byId = (lookup: LookupName, filter?: (o: Option, me: Me) => boolean): Source => ({ lookup, by: 'id', filter });
+/** 可以当负责人的同事:能看全部客户的选所有人,部门主管选本部门的人 */
+const colleagues = byId(
+  'users',
+  (o, me) => can(me.permissions, 'customer.viewAll') || o.id === me.id || (!!me.departmentId && o.departmentId === me.departmentId),
+);
 
 /** 第一栏:名称加编号。mark 会在前面加一个彩色字头,用于客户、供应商这类有很多家的资料 */
 const title = (name: 'name' | 'local', mark?: boolean): Column => ({
@@ -115,7 +122,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
     ],
     filters: [
       { name: 'country', kind: 'select', source: 'countries' },
-      { name: 'ownerId', kind: 'select', source: byId('users'), permission: 'customer.viewAll' },
+      { name: 'ownerId', kind: 'select', source: colleagues, permission: ['customer.viewDept', 'customer.viewAll'] },
     ],
     sections: [
       {
@@ -125,7 +132,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           codeField(true),
           { name: 'shortName' },
           { name: 'country', kind: 'select', source: 'countries', required: true },
-          { name: 'ownerId', kind: 'select', source: byId('users'), required: true, permission: 'customer.viewAll' },
+          { name: 'ownerId', kind: 'select', source: colleagues, required: true, permission: ['customer.viewDept', 'customer.viewAll'] },
           { name: 'taxNo' },
           { name: 'website' },
         ],
@@ -137,7 +144,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'paymentTermId', kind: 'select', source: byId('paymentTerms') },
           { name: 'tradeTerm', kind: 'select', source: { enum: INCOTERMS } },
           { name: 'destinationPortId', kind: 'select', source: byId('ports') },
-          { name: 'creditLimit', kind: 'decimal', permission: 'customer.credit', hint: 'hint.credit' },
+          { name: 'creditLimit', kind: 'decimal', permission: ['customer.credit'], hint: 'hint.credit' },
         ],
       },
       { title: 'sec.contacts', fields: [contacts] },
@@ -472,5 +479,15 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
         ],
       },
     ],
+  },
+
+  departments: {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [
+      title('local'),
+      { name: 'userCount', width: 110, align: 'right', render: (r) => r._count.users },
+      { name: 'remark' },
+    ],
+    sections: [{ title: 'sec.basic', fields: [codeField(false), ...names, remark] }],
   },
 };

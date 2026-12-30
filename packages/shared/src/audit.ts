@@ -1,0 +1,36 @@
+import type { Permission } from './permissions.js';
+import type { ResourceKey } from './resources.js';
+
+/**
+ * 操作记录里的每种资料,要有哪些权限(全部都要)才看得到它的记录。
+ * 写操作记录时只能用这里登记过的名称,所以新模块忘了登记,类型检查就通不过。
+ * 按负责人分范围的资料要加 viewAll:只看得到自己那部分的人,在各条资料里看记录。
+ */
+export const AUDIT_ACCESS = {
+  customers: ['customer.view', 'customer.viewAll'],
+  quotations: ['quotation.view', 'customer.viewAll'],
+  orders: ['order.view', 'customer.viewAll'],
+  'product-costs': ['sales.margin'],
+  'sales-settings': ['sales.margin'],
+  suppliers: ['supplier.view'],
+  products: ['product.view'],
+  warehouses: ['warehouse.view'],
+  locations: ['warehouse.view'],
+  boms: ['bom.view'],
+  'bom-fees': ['bom.cost'],
+  'exchange-rates': ['rate.view'],
+  currencies: ['basic.view'],
+  units: ['basic.view'],
+  ports: ['basic.view'],
+  'payment-terms': ['basic.view'],
+  'bank-accounts': ['company.view'],
+  company: ['company.view'],
+  users: ['user.view'],
+  departments: ['user.view'],
+  roles: ['role.view'],
+} as const satisfies Record<ResourceKey, readonly Permission[]> & Record<string, readonly Permission[]>;
+
+export type AuditEntity = keyof typeof AUDIT_ACCESS;
+
+export const visibleAuditEntities = (can: (permission: Permission) => boolean) =>
+  (Object.keys(AUDIT_ACCESS) as AuditEntity[]).filter((entity) => AUDIT_ACCESS[entity].every(can));

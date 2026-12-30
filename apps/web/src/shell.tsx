@@ -80,6 +80,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <SettingOutlined />,
     pages: [
       { key: 'users', permission: 'user.view', element: <UsersPage /> },
+      master('departments'),
       { key: 'roles', permission: 'role.view', element: <RolesPage /> },
       { key: 'audit', permission: 'audit.view', element: <AuditPage /> },
     ],
