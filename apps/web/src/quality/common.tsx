@@ -19,17 +19,22 @@ export function QualityStatusTag({ status }: { status: QualityStatus }) {
 
 export function SeverityTag({ severity }: { severity: Severity }) {
   const { t } = useI18n();
-  return <span className={`code-chip${severity === 'CRITICAL' ? ' warn' : ''}`}>{t(`quality.severity.${severity}`)}</span>;
+  return <span className={`code-chip severity-${severity}`}>{t(`quality.severity.${severity}`)}</span>;
 }
 
-/** 期限。还没交方案又过了期限的标红 */
+/** 期限。还没交方案时写还剩几天,快到期用金色,超期用红色;结案后写结案日期 */
 export function DueDate({ row }: { row: Row }) {
   const { t } = useI18n();
+  if (row.status === 'CLOSED') {
+    return <span className="due num nowrap muted">{t('quality.closedOn', { date: dayjs(row.closedAt).format('MM-DD') })}</span>;
+  }
   if (!row.dueDate) return null;
-  const late = ['OPEN', 'PROCESSING'].includes(row.status) ? dayjs(localToday()).diff(row.dueDate, 'day') : -1;
+  if (!['OPEN', 'PROCESSING'].includes(row.status)) return <span className="due num nowrap muted">{row.dueDate}</span>;
+  const left = dayjs(row.dueDate).diff(localToday(), 'day');
+  const text = left < 0 ? t('quality.overdue', { n: -left }) : left === 0 ? t('quality.dueToday') : t('quality.daysLeft', { n: left });
   return (
-    <span className={`due num nowrap${late > 0 ? ' late' : ''}`}>
-      {late > 0 ? t('quality.overdue', { n: late }) : late === 0 ? t('quality.dueToday') : row.dueDate}
+    <span className={`due num nowrap${left < 0 ? ' late' : left <= 2 ? ' soon' : ''}`} title={row.dueDate}>
+      {text}
     </span>
   );
 }
@@ -232,7 +237,7 @@ export function Photos({
         {items.map((f) => (
           <div className="photo" key={f.id}>
             {f.image ? (
-              <Image src={f.url} alt={f.name} width={104} height={104} />
+              <Image src={f.url} alt={f.name} width={124} height={124} />
             ) : (
               <a className="photo-file" href={f.url} title={f.name}>
                 <FilePdfOutlined />

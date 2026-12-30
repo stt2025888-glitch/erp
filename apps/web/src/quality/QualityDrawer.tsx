@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CopyOutlined, EditOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Steps, Tabs, Timeline, type FormInstance } from 'antd';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { BulbOutlined, CopyOutlined, DownOutlined, EditOutlined, RightOutlined } from '@ant-design/icons';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Tabs, Timeline, type FormInstance } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link } from 'react-router';
@@ -32,6 +32,7 @@ import {
   Photos,
   ProductSelect,
   QualityStatusTag,
+  DueDate,
   SeverityTag,
   SolverSelect,
   uploadFile,
@@ -103,18 +104,26 @@ type Section = ReturnType<typeof useSection>;
 
 // ───────────── 反馈内容的表单 ─────────────
 
-function FeedbackForm({ form, onOrder }: { form: FormInstance; onOrder: (order: OrderOption) => void }) {
+function FeedbackForm({ form, failed, onOrder, children }: { form: FormInstance; failed: boolean; onOrder: (order: OrderOption) => void; children?: ReactNode }) {
   const { t, locale } = useI18n();
   const defectTypes = useLookups().data?.defectTypes ?? [];
   const customerId = Form.useWatch('customerId', form) as string | undefined;
   const orderId = Form.useWatch('orderId', form) as string | undefined;
   const defectTypeId = Form.useWatch('defectTypeId', form) as string | undefined;
+  const [more, setMore] = useState(false);
+  // “其他”放最后
+  const types = defectTypes
+    .filter((d) => d.active || d.id === defectTypeId)
+    .sort((a, b) => Number(a.code === 'OTHER') - Number(b.code === 'OTHER'))
+    .map((d) => ({ value: d.id, label: localName(locale, d) }));
+  // 出错的格子可能收起来了,要让人看得到
+  const showMore = more || failed;
   return (
     <>
       <section className="form-card">
         <h2>{t('quality.where')}</h2>
         <div className="form-grid">
-          <Form.Item name="orderId" label={t('f.orderId')}>
+          <Form.Item name="orderId" label={t('f.orderId')} extra={t('quality.orderHint')}>
             <OrderSelect allowClear customerId={customerId} onPick={onOrder} />
           </Form.Item>
           <Form.Item name="customerId" label={t('f.customerId')} required>
@@ -128,9 +137,6 @@ function FeedbackForm({ form, onOrder }: { form: FormInstance; onOrder: (order: 
           <Form.Item name="productId" label={t('f.productId')}>
             <ProductSelect allowClear orderId={orderId} />
           </Form.Item>
-          <Form.Item name="contactName" label={t('f.contactName')}>
-            <Input />
-          </Form.Item>
           <Form.Item name="quantity" label={t('f.defectQuantity')}>
             <InputNumber stringMode min="0" style={{ width: '100%' }} />
           </Form.Item>
@@ -142,34 +148,56 @@ function FeedbackForm({ form, onOrder }: { form: FormInstance; onOrder: (order: 
       </section>
       <section className="form-card">
         <h2>{t('quality.problem')}</h2>
-        <div className="form-grid">
-          <Form.Item name="defectTypeId" label={t('f.defectTypeId')} required>
-            <Select
-              placeholder={t('ui.select')}
-              showSearch={{ optionFilterProp: 'label' }}
-              options={defectTypes.filter((d) => d.active || d.id === defectTypeId).map((d) => ({ value: d.id, label: localName(locale, d) }))}
-            />
-          </Form.Item>
-          <Form.Item name="severity" label={t('f.severity')} required>
-            <Radio.Group optionType="button" options={SEVERITIES.map((s) => ({ value: s, label: t(`quality.severity.${s}`) }))} />
-          </Form.Item>
-        </div>
-        <Form.Item name="title" label={t('f.caseTitle')}>
-          <Input placeholder={t('quality.titleHint')} maxLength={100} />
+        <Form.Item name="defectTypeId" label={t('f.defectTypeId')} required>
+          {types.length <= 12 ? (
+            // 类型不多时全部摆出来,点一下就好
+            <Radio.Group className="chips" optionType="button" options={types} />
+          ) : (
+            <Select placeholder={t('ui.select')} showSearch={{ optionFilterProp: 'label' }} options={types} />
+          )}
+        </Form.Item>
+        <Form.Item name="severity" label={t('f.severity')} required>
+          <Radio.Group
+            className="chips severities"
+            optionType="button"
+            options={SEVERITIES.map((s) => ({ value: s, label: t(`quality.severity.${s}`), className: `pick-${s}` }))}
+          />
         </Form.Item>
         <Form.Item name="description" label={t('f.caseDescription')} required>
-          <Input.TextArea autoSize={{ minRows: 3, maxRows: 12 }} />
+          <Input.TextArea autoSize={{ minRows: 3, maxRows: 12 }} placeholder={t('quality.descriptionHint')} />
         </Form.Item>
-        <Form.Item name="customerRequest" label={t('f.customerRequest')}>
-          <Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} />
-        </Form.Item>
-        <Form.Item name="sourceText" label={t('f.sourceText')} extra={t('quality.sourceHint')}>
-          <Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} />
-        </Form.Item>
+        {children}
+      </section>
+      <section className="form-card">
+        <button type="button" className="more-toggle" aria-expanded={showMore} onClick={() => setMore(!showMore)}>
+          {showMore ? <DownOutlined /> : <RightOutlined />}
+          <b>{t('quality.more')}</b>
+          <span className="muted">{t('quality.moreText')}</span>
+        </button>
+        <div hidden={!showMore}>
+          <div className="form-grid">
+            <Form.Item name="title" label={t('f.caseTitle')}>
+              <Input placeholder={t('quality.titleHint')} maxLength={100} />
+            </Form.Item>
+            <Form.Item name="contactName" label={t('f.contactName')}>
+              <Input />
+            </Form.Item>
+          </div>
+          <Form.Item name="customerRequest" label={t('f.customerRequest')}>
+            <Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} />
+          </Form.Item>
+          <Form.Item name="sourceText" label={t('f.sourceText')} extra={t('quality.sourceHint')}>
+            <Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} />
+          </Form.Item>
+        </div>
       </section>
     </>
   );
 }
+
+/** 收起来的几格里有没有标红的 */
+const hiddenError = (form: FormInstance) =>
+  form.getFieldsError(['title', 'contactName', 'customerRequest', 'sourceText']).some((f) => f.errors.length > 0);
 
 /** 选了订单就带出客户;订单里只有一个产品时连产品也带出 */
 const fillFromOrder = async (form: FormInstance, order: OrderOption) => {
@@ -262,9 +290,8 @@ export function NewCase({ orderId, onOpen, onClose }: { orderId: string | null; 
           clearErrors(v);
         }}
       >
-        <FeedbackForm form={form} onOrder={(order) => void fillFromOrder(form, order)} />
-        <section className="form-card">
-          <h2>{t('quality.photos')}</h2>
+        <FeedbackForm form={form} failed={failure === 'validation' && !busy && hiddenError(form)} onOrder={(order) => void fillFromOrder(form, order)}>
+          <div className="field-label">{t('quality.photos')}</div>
           <Photos
             paste
             pending={files}
@@ -272,7 +299,7 @@ export function NewCase({ orderId, onOpen, onClose }: { orderId: string | null; 
             onAdd={(list) => setFiles((all) => [...all, ...list])}
             onRemove={(fileId) => setFiles((all) => all.filter((f) => f.id !== fileId))}
           />
-        </section>
+        </FeedbackForm>
         <section className="form-card">
           <h2>{t('quality.assignCard')}</h2>
           <div className="form-grid">
@@ -376,7 +403,7 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
   ) : (
     row && (
       <>
-        <Button onClick={() => discard(dirty, onClose)}>{t('act.close')}</Button>
+        <Button className="hide-small" onClick={() => discard(dirty, onClose)}>{t('act.close')}</Button>
         {!dirty && status === 'OPEN' && canSolve && (
           <Button
             type={canEdit ? 'default' : 'primary'}
@@ -417,9 +444,16 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
   return (
     <Drawer
       open
-      size={1040}
+      size={1180}
       className="record-drawer"
-      title={row ? `${row.code} ${row.title}` : ''}
+      title={
+        row && (
+          <div className="case-title">
+            <span>{row.title}</span>
+            <small className="num">{[row.code, row.customerName, row.orderCode].filter(Boolean).join(' · ')}</small>
+          </div>
+        )
+      }
       extra={status && <QualityStatusTag status={status} />}
       onClose={() => discard(dirty, onClose)}
       mask={{ closable: !dirty }}
@@ -446,7 +480,7 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
         <>
           <FailureAlert code={feedback.failure} onReload={() => void reload(feedback)()} />
           <Form form={feedback.form} layout="vertical" onFinish={saveFeedback} onValuesChange={feedback.onValuesChange}>
-            <FeedbackForm form={feedback.form} onOrder={(order) => void fillFromOrder(feedback.form, order)} />
+            <FeedbackForm form={feedback.form} failed={hiddenError(feedback.form)} onOrder={(order) => void fillFromOrder(feedback.form, order)} />
           </Form>
         </>
       ) : (
@@ -457,31 +491,29 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
               label: t('sales.content'),
               children: (
                 <>
-                  {status !== 'VOID' && (
-                    <Steps size="small" current={STEPS.indexOf(status as never) + (status === 'CLOSED' ? 1 : 0)} items={STEPS.map((s) => ({ title: t(`quality.status.${s}`) }))} />
-                  )}
-                  {status === 'VOID' && <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('quality.voidNote', { note: row.statusNote })} />}
-                  {status === 'PROCESSING' && row.statusNote && (
-                    <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('quality.returned', { note: row.statusNote })} />
-                  )}
-                  <FeedbackCard row={row} onEdit={canEdit && live && !dirty ? () => setEditing(true) : undefined}>
-                    <CasePhotos row={row} stage="FEEDBACK" editable={canEdit && live} paste={canEdit && live && !solving} />
-                  </FeedbackCard>
-                  {status !== 'OPEN' && (
-                    <SolutionCard row={row} section={solution} editable={solving} onReload={reload(solution)}>
-                      <CasePhotos row={row} stage="SOLUTION" editable={solving} paste={solving} />
-                    </SolutionCard>
-                  )}
-                  {(replying || row.customerReply) && (
-                    <ReplyCard row={row} section={reply} editable={replying} save={saveReply} onReload={reload(reply)} />
-                  )}
+                  {status !== 'VOID' && <Progress row={row} />}
+                  <NextStep row={row} mine={row.assigneeId === me.id} canEdit={canEdit} canSolve={canSolve} />
+                  <div className="case-layout">
+                    <div>
+                      <FeedbackCard row={row} onEdit={canEdit && live && !dirty ? () => setEditing(true) : undefined}>
+                        <CasePhotos row={row} stage="FEEDBACK" editable={canEdit && live} paste={canEdit && live && !solving} />
+                      </FeedbackCard>
+                      {status !== 'OPEN' && (
+                        <SolutionCard row={row} section={solution} editable={solving} onReload={reload(solution)}>
+                          <CasePhotos row={row} stage="SOLUTION" editable={solving} paste={solving} />
+                        </SolutionCard>
+                      )}
+                      {(replying || row.customerReply) && (
+                        <ReplyCard row={row} section={reply} editable={replying} save={saveReply} onReload={reload(reply)} />
+                      )}
+                    </div>
+                    <aside>
+                      <Facts row={row} />
+                      <Notes row={row} canWrite={(canEdit || canSolve) && status !== 'VOID'} />
+                    </aside>
+                  </div>
                 </>
               ),
-            },
-            {
-              key: 'notes',
-              label: `${t('quality.notes')}${row.notes.length ? ` (${row.notes.length})` : ''}`,
-              children: <Notes row={row} canWrite={(canEdit || canSolve) && status !== 'VOID'} />,
             },
             { key: 'history', label: t('ui.history'), children: <History id={id} /> },
           ]}
@@ -493,9 +525,64 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
   );
 }
 
-function FeedbackCard({ row, onEdit, children }: { row: Row; onEdit?: () => void; children: React.ReactNode }) {
-  const { t, locale } = useI18n();
-  const canOrder = useCan()('order.view');
+/** 走到哪一步,每一步是谁在哪天做的 */
+function Progress({ row }: { row: Row }) {
+  const { t } = useI18n();
+  const last = (action: string): Row | undefined => row.notes.find((n: Row) => n.action === action); // 后端按时间倒序返回
+  const current = STEPS.indexOf(row.status);
+  const done = [
+    { by: row.createdByName, at: row.createdAt },
+    { by: row.assigneeName, at: last('ASSIGN')?.createdAt ?? row.createdAt },
+    { by: last('SUBMIT')?.createdByName, at: row.submittedAt },
+    { by: last('CLOSE')?.createdByName, at: row.closedAt },
+  ];
+  const names = ['quality.step.created', 'quality.step.assigned', 'quality.step.submitted', 'quality.step.closed'] as const;
+  return (
+    <ol className="progress">
+      {names.map((name, i) => {
+        // 做完的写谁做的;被退回时,后面的步骤要重新来
+        const finished = i <= current;
+        return (
+          <li key={name} className={finished ? 'done' : i === current + 1 ? 'next' : ''} aria-current={i === current ? 'step' : undefined}>
+            <b>{t(name)}</b>
+            <small>{finished && done[i]!.at ? `${done[i]!.by ?? ''} ${dayjs(done[i]!.at).format('MM-DD')}` : i === current + 1 ? t('quality.step.next') : ''}</small>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** 一句话说明轮到谁、该做什么 */
+function NextStep({ row, mine, canEdit, canSolve }: { row: Row; mine: boolean; canEdit: boolean; canSolve: boolean }) {
+  const { t } = useI18n();
+  const status = row.status as QualityStatus;
+  if (status === 'VOID') return <div className="next-step off">{t('quality.voidNote', { note: row.statusNote })}</div>;
+  if (status === 'CLOSED') {
+    const days = Math.max(0, dayjs(row.closedAt).startOf('day').diff(row.date, 'day'));
+    return <div className="next-step ok">{t('quality.next.closed', { n: days })}</div>;
+  }
+  const yours = status === 'OPEN' ? canEdit || canSolve : status === 'PROCESSING' ? mine : canEdit;
+  const key: Key =
+    status === 'OPEN'
+      ? canEdit ? 'quality.next.assign' : canSolve ? 'quality.next.take' : 'quality.next.waitAssign'
+      : status === 'PROCESSING'
+        ? mine ? 'quality.next.solve' : 'quality.next.waitSolve'
+        : canEdit ? 'quality.next.confirm' : 'quality.next.waitConfirm';
+  return (
+    <div className={`next-step${yours ? ' yours' : ''}`}>
+      <div>
+        {yours && <b>{t('quality.next.you')}</b>}
+        {t(key, { name: row.assigneeName ?? '' })}
+        {status === 'PROCESSING' && row.statusNote && <p>{t('quality.returned', { note: row.statusNote })}</p>}
+      </div>
+      {status !== 'REVIEW' && <DueDate row={row} />}
+    </div>
+  );
+}
+
+function FeedbackCard({ row, onEdit, children }: { row: Row; onEdit?: () => void; children: ReactNode }) {
+  const { t } = useI18n();
   return (
     <section className="form-card">
       <div className="card-head">
@@ -506,38 +593,65 @@ function FeedbackCard({ row, onEdit, children }: { row: Row; onEdit?: () => void
           </Button>
         )}
       </div>
-      <dl className="infos">
-        <Info label={t('f.customer')}>{`${row.customerCode} ${row.customerName}`}</Info>
-        <Info label={t('f.orderId')}>
-          {row.orderCode && (canOrder ? <Link to={`/orders?open=${row.orderId}`}>{row.orderCode}</Link> : row.orderCode)}
-        </Info>
-        <Info label={t('f.product')}>
-          {row.productCode && [row.productCode, localName(locale, { nameZh: row.productNameZh, nameEn: row.productNameEn }), row.productSpec].filter(Boolean).join(' ')}
-        </Info>
-        <Info label={t('f.defectTypeId')}>
-          <span className="tags">
-            {localName(locale, { nameZh: row.defectTypeZh, nameEn: row.defectTypeEn })}
-            <SeverityTag severity={row.severity} />
-          </span>
-        </Info>
-        <Info label={t('f.defectQuantity')}>{row.quantity && `${grouped(row.quantity)} ${row.unitCode}`}</Info>
-        <Info label={t('f.batchNo')}>{row.batchNo}</Info>
-        <Info label={t('f.feedbackDate')}>{row.date}</Info>
-        <Info label={t('f.contactName')}>{row.contactName}</Info>
-        <Info label={t('f.owner')}>{row.ownerName}</Info>
-        <Info label={t('f.assigneeId')}>{row.assigneeName}</Info>
-        <Info label={t('f.dueDate')}>{row.dueDate}</Info>
-        <Info label={t('f.closedAt')}>{row.closedAt && dayjs(row.closedAt).format('YYYY-MM-DD')}</Info>
-        <Info label={t('f.caseDescription')} wide>{row.description}</Info>
-        <Info label={t('f.customerRequest')} wide>{row.customerRequest}</Info>
-        <Info label={t('f.sourceText')} wide>{row.sourceText}</Info>
-      </dl>
+      <p className="lead">{row.description}</p>
+      {row.customerRequest && (
+        <Block tone="ask" label={t('f.customerRequest')}>
+          {row.customerRequest}
+        </Block>
+      )}
+      {row.sourceText && <blockquote className="quote" aria-label={t('f.sourceText')}>{row.sourceText}</blockquote>}
       {children}
     </section>
   );
 }
 
-function SolutionCard({ row, section, editable, onReload, children }: { row: Row; section: Section; editable: boolean; onReload: () => Promise<void>; children: React.ReactNode }) {
+/** 一段有名称的文字,左边一条颜色 */
+const Block = ({ label, tone = '', children }: { label: string; tone?: string; children?: ReactNode }) =>
+  children ? (
+    <div className={`text-block ${tone}`}>
+      <b>{label}</b>
+      <p>{children}</p>
+    </div>
+  ) : null;
+
+/** 右边栏:这张反馈的基本情况 */
+function Facts({ row }: { row: Row }) {
+  const { t, locale } = useI18n();
+  const canOrder = useCan()('order.view');
+  return (
+    <section className="form-card facts">
+      <dl>
+        <Info label={t('f.assigneeId')}>{row.assigneeName ? <Person name={row.assigneeName} /> : <span className="muted">{t('quality.nobody')}</span>}</Info>
+        <Info label={t('f.dueDate')}>{row.dueDate}</Info>
+        <Info label={t('f.severity')}>
+          <SeverityTag severity={row.severity} />
+        </Info>
+        <Info label={t('f.defectTypeId')}>{localName(locale, { nameZh: row.defectTypeZh, nameEn: row.defectTypeEn })}</Info>
+        <Info label={t('f.product')}>
+          {row.productCode && (
+            <>
+              {localName(locale, { nameZh: row.productNameZh, nameEn: row.productNameEn })}
+              <small>{[row.productCode, row.productSpec].filter(Boolean).join(' · ')}</small>
+            </>
+          )}
+        </Info>
+        <Info label={t('f.defectQuantity')}>{row.quantity && `${grouped(row.quantity)} ${row.unitCode}`}</Info>
+        <Info label={t('f.batchNo')}>{row.batchNo}</Info>
+        <Info label={t('f.orderId')}>
+          {row.orderCode && (canOrder ? <Link to={`/orders?open=${row.orderId}`}>{row.orderCode}</Link> : row.orderCode)}
+        </Info>
+        <Info label={t('f.customer')}>
+          {row.customerName}
+          <small>{[row.customerCode, row.contactName].filter(Boolean).join(' · ')}</small>
+        </Info>
+        <Info label={t('f.owner')}>{row.ownerName}</Info>
+        <Info label={t('f.feedbackDate')}>{row.date}</Info>
+      </dl>
+    </section>
+  );
+}
+
+function SolutionCard({ row, section, editable, onReload, children }: { row: Row; section: Section; editable: boolean; onReload: () => Promise<void>; children: ReactNode }) {
   const { t } = useI18n();
   const { modal } = App.useApp();
   const { form } = section;
@@ -546,6 +660,8 @@ function SolutionCard({ row, section, editable, onReload, children }: { row: Row
     queryFn: () => api<Row[]>('GET', `/quality/cases/${row.id}/similar`),
     enabled: editable,
   });
+  const found = similar.data ?? [];
+  const [allSimilar, setAllSimilar] = useState(false);
   const apply = (from: Row) => {
     const values = pick(from, SOLUTION_FIELDS);
     const run = () => {
@@ -568,42 +684,58 @@ function SolutionCard({ row, section, editable, onReload, children }: { row: Row
       {editable ? (
         <>
           <FailureAlert code={section.failure} onReload={() => void onReload()} />
-          {Boolean(similar.data?.length) && (
+          {found.length > 0 && (
             <div className="similar">
-              <b>{t('quality.similar')}</b>
-              {similar.data!.map((s) => (
+              <div className="similar-head">
+                <BulbOutlined />
+                <b>{t('quality.similar')}</b>
+                <span className="muted">{t('quality.similarText')}</span>
+              </div>
+              {(allSimilar ? found : found.slice(0, 2)).map((s) => (
                 <div className="similar-row" key={s.id}>
                   <div>
-                    <Link to={`/quality-cases?open=${s.id}`} target="_blank">{`${s.code} ${s.title}`}</Link>{' '}
-                    <span className="muted">{[s.customerName, s.date].join(' · ')}</span>
-                    <p>{`${t('f.rootCause')}：${s.rootCause}`}</p>
-                    <p>{`${t('f.corrective')}：${s.corrective}`}</p>
+                    <Link to={`/quality-cases?open=${s.id}`} target="_blank">
+                      {s.title}
+                    </Link>
+                    <small className="muted">{[s.code, s.customerName].join(' · ')}</small>
+                    <p>
+                      <span className="muted">{t('f.rootCause')}</span> {s.rootCause}
+                    </p>
+                    <p>
+                      <span className="muted">{t('f.corrective')}</span> {s.corrective}
+                    </p>
                   </div>
                   <Button size="small" onClick={() => apply(s)}>
                     {t('quality.use')}
                   </Button>
                 </div>
               ))}
+              {found.length > 2 && !allSimilar && (
+                <Button type="link" size="small" onClick={() => setAllSimilar(true)}>
+                  {t('quality.similarMore', { n: found.length - 2 })}
+                </Button>
+              )}
             </div>
           )}
           <Form form={form} layout="vertical" onValuesChange={section.onValuesChange}>
-            {area('containment', 1)}
             {area('rootCause')}
             <Form.Item name="causeType" label={t('f.causeType')} required>
-              <Radio.Group optionType="button" options={CAUSE_TYPES.map((c) => ({ value: c, label: t(`quality.cause.${c}`) }))} />
+              <Radio.Group className="chips" optionType="button" options={CAUSE_TYPES.map((c) => ({ value: c, label: t(`quality.cause.${c}`) }))} />
             </Form.Item>
             {area('corrective')}
+            {area('containment', 1)}
             {area('preventive', 1)}
           </Form>
         </>
       ) : row.rootCause || row.corrective || row.containment || row.preventive ? (
-        <dl className="infos">
-          <Info label={t('f.containment')} wide>{row.containment}</Info>
-          <Info label={t('f.rootCause')} wide>{row.rootCause}</Info>
-          <Info label={t('f.causeType')} wide>{row.causeType && t(`quality.cause.${row.causeType}` as Key)}</Info>
-          <Info label={t('f.corrective')} wide>{row.corrective}</Info>
-          <Info label={t('f.preventive')} wide>{row.preventive}</Info>
-        </dl>
+        <>
+          <Block tone="cause" label={[t('f.rootCause'), row.causeType && t(`quality.cause.${row.causeType}` as Key)].filter(Boolean).join(' · ')}>
+            {row.rootCause}
+          </Block>
+          <Block tone="fix" label={t('f.corrective')}>{row.corrective}</Block>
+          <Block label={t('f.containment')}>{row.containment}</Block>
+          <Block label={t('f.preventive')}>{row.preventive}</Block>
+        </>
       ) : (
         <p className="muted">{t('quality.noSolution')}</p>
       )}
@@ -698,18 +830,19 @@ function Notes({ row, canWrite }: { row: Row; canWrite: boolean }) {
   );
   return (
     <section className="form-card">
+      <h2>{t('quality.notes')}</h2>
       {canWrite && (
         <div className="follow">
           <Input.TextArea
             aria-label={t('quality.notes')}
             placeholder={t('quality.notePlaceholder')}
-            autoSize={{ minRows: 2, maxRows: 8 }}
+            autoSize={{ minRows: 1, maxRows: 8 }}
             maxLength={5000}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-          <Button type="primary" loading={busy} disabled={!text.trim()} onClick={() => void send()}>
-            {t('act.save')}
+          <Button loading={busy} disabled={!text.trim()} onClick={() => void send()}>
+            {t('quality.addNote')}
           </Button>
         </div>
       )}
@@ -723,7 +856,7 @@ function Notes({ row, canWrite }: { row: Row; canWrite: boolean }) {
                 <span className="tags">
                   <Person name={n.createdByName} />
                   <span className={`act act-${action.slice(7)}`}>{isKey(action) ? t(action) : n.action}</span>
-                  <span className="muted num">{dayjs(n.createdAt).format('YYYY-MM-DD HH:mm')}</span>
+                  <span className="muted num">{dayjs(n.createdAt).format('MM-DD HH:mm')}</span>
                 </span>
                 {n.text && <div className="follow-text">{n.text}</div>}
               </>
