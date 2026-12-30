@@ -1,0 +1,375 @@
+import { randomUUID } from 'node:crypto';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { customer, product, useApp, type Client, type Json } from './helpers.js';
+
+const app = useApp();
+const fieldCode = (res: { body: Json }, path: string) => res.body.fields?.find((f: Json) => f.path === path)?.code;
+const today = new Date().toISOString().slice(0, 10);
+const future = '2099-01-31';
+
+let sales: Client & { userId: string };
+let other: Client & { userId: string };
+let finance: Client;
+let shipping: Client;
+let buyer: Json;
+let cup: Json;
+let term: string;
+let bank: Json;
+
+const line = (quantity = '100', unitPrice = '2.5', extra: Json = {}): Json => ({
+  id: randomUUID(),
+  productId: cup.id,
+  quantity,
+  unitPrice,
+  ...extra,
+});
+const input = (extra: Json = {}): Json => ({
+  id: randomUUID(),
+  date: today,
+  customerId: buyer.id,
+  currencyCode: 'USD',
+  tradeTerm: 'FOB',
+  paymentTermId: term,
+  validUntil: future,
+  deliveryDate: future,
+  lines: [line()],
+  ...extra,
+});
+const ok = (res: { status: number; body: Json }) => {
+  if (res.status >= 300) throw new Error(`${res.status} ${JSON.stringify(res.body)}`);
+  return res.body;
+};
+const create = async (kind: string, extra: Json = {}, client: Client = sales) => ok(await client.post(`/sales/${kind}`, input(extra)));
+const act = (kind: string, doc: Json, action: string, client: Client = sales, note?: string) =>
+  client.post(`/sales/${kind}/${doc.id}/status`, { version: doc.version, action, note });
+const effective = async (kind: string, extra: Json = {}, client: Client = sales) => {
+  const doc = ok(await act(kind, await create(kind, extra, client), 'SUBMIT', client));
+  expect(doc.status).toBe('EFFECTIVE');
+  return doc;
+};
+const change = (kind: string, doc: Json, extra: Json, client: Client = sales) =>
+  client.post(`/sales/${kind}/${doc.id}/change`, { id: randomUUID(), version: doc.version, reason: '客户要求', ...extra });
+const setCost = async (p: Json, cost: string | null) => {
+  const { items } = ok(await finance.get(`/sales-costs?q=${p.code}`));
+  ok(await finance.patch(`/sales-costs/${p.id}`, { version: items[0].version, cost }));
+};
+const setMargin = async (minMarginPercent: string | null) => {
+  const { version } = ok(await finance.get('/sales-costs/setting'));
+  ok(await finance.patch('/sales-costs/setting', { version, minMarginPercent }));
+};
+
+beforeAll(async () => {
+  [sales, other, finance, shipping] = await Promise.all([
+    app.as('SALES'),
+    app.as('SALES'),
+    app.as('FINANCE'),
+    app.as('SHIPPING'),
+  ]);
+  await app.boss.make('exchange-rates', { currencyCode: 'USD', date: '2026-01-01', rate: '7.1234' });
+  buyer = await app.boss.make('customers', customer(sales.userId));
+  cup = await app.boss.make('products', product({ nameEn: 'Steel cup' }));
+  term = (await app.db.paymentTerm.findFirstOrThrow({ where: { code: 'TT30-BL' } })).id;
+  bank = await app.boss.make('bank-accounts', {
+    code: 'USD1', currencyCode: 'USD', accountName: 'Test Co', accountNo: '123', bankName: 'Test Bank',
+  });
+});
+
+describe('草稿', () => {
+  it('保存原币金额、汇率和本位币金额,并锁定本位币', async () => {
+    const q = await create('quotations', {
+      lines: [line('3', '1.005'), line('1000', '12.3456')],
+      charges: [{ id: randomUUID(), name: '模具费', amount: '50' }],
+      discount: '0.62',
+    });
+    // 3.02 + 12345.60 − 0.62 + 50;× 7.1234
+    expect(q).toMatchObject({ status: 'DRAFT', goodsAmount: '12348.62', total: '12398', rate: '7.1234', baseTotal: '88315.91' });
+    expect(q.code).toMatch(new RegExp(`^QT${today.slice(0, 7).replace('-', '')}-\\d{3}$`));
+    const company = ok(await app.boss.get('/company'));
+    expect(company.baseCurrencyLockedAt).not.toBeNull();
+    expect(fieldCode(await app.boss.patch('/company', { version: company.version, baseCurrencyCode: 'USD' }), 'baseCurrencyCode')).toBe('lockedByDocuments');
+  });
+
+  it('同一张表单同时提交 5 次只建一张;同时建 10 张编号不重复', async () => {
+    const same = input();
+    const results = await Promise.all(Array.from({ length: 5 }, () => sales.post('/sales/orders', same)));
+    expect(new Set(results.map((r) => ok(r).code)).size).toBe(1);
+    expect(await app.db.auditLog.count({ where: { entityId: same.id } })).toBe(1);
+    const docs = await Promise.all(Array.from({ length: 10 }, () => create('orders')));
+    expect(new Set(docs.map((d) => d.code)).size).toBe(10);
+  });
+
+  it('两个人同时改,后保存的被拒绝;没有改动不增加版本号', async () => {
+    const o = await create('orders');
+    const results = await Promise.all(
+      ['5', '6'].map((unitPrice) =>
+        sales.patch(`/sales/orders/${o.id}`, { version: 1, lines: [{ ...o.lines[0], unitPrice }] }),
+      ),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const same = ok(await sales.patch(`/sales/orders/${o.id}`, { version: 2, remark: '' }));
+    expect(same.version).toBe(2);
+  });
+
+  it('改行、加行、删行,行的 id 不变', async () => {
+    const o = await create('orders', { lines: [line('1', '1'), line('2', '1'), line('3', '1')] });
+    const [a, b, c] = o.lines;
+    const extra = line('9', '1');
+    const next = ok(await sales.patch(`/sales/orders/${o.id}`, { version: 1, lines: [c, { ...a, quantity: '7' }, extra] }));
+    expect(next.lines.map((l: Json) => [l.id, l.quantity])).toEqual([[c.id, '3'], [a.id, '7'], [extra.id, '9']]);
+    expect(next.total).toBe('19');
+    expect(b.id).toBeTruthy();
+  });
+
+  it('拦住不合理的内容', async () => {
+    const bad = async (extra: Json, path: string) => fieldCode(await sales.post('/sales/orders', input(extra)), path);
+    expect(await bad({ lines: [line('1.5')] }, 'lines.0.quantity')).toBe('scale');
+    expect(await bad({ lines: [line('0')] }, 'lines.0.quantity')).toBe('positive');
+    expect(await bad({ lines: [line('99999999999999', '999999999999')] }, 'lines.0.unitPrice')).toBe('range');
+    expect(await bad({ discount: '250.01' }, 'discount')).toBe('discountTooLarge');
+    expect(await bad({ discount: '0.001' }, 'discount')).toBe('scale');
+    expect(await bad({ date: future }, 'date')).toBe('futureDate');
+    expect(await bad({ customerId: randomUUID() }, 'customerId')).toBe('reference');
+    const cny = await app.boss.make('bank-accounts', { code: 'CNY1', currencyCode: 'CNY', accountName: 'A', accountNo: '1', bankName: 'B' });
+    expect(await bad({ bankAccountId: cny.id }, 'bankAccountId')).toBe('bankCurrency');
+    const gone = await app.boss.make('products', product());
+    await app.boss.post(`/master/products/${gone.id}/active`, { version: 1, active: false });
+    expect(await bad({ lines: [{ ...line(), productId: gone.id }] }, 'lines.0.productId')).toBe('referenceInactive');
+    const taken = await create('orders');
+    const stolen = await sales.post('/sales/orders', input({ lines: [{ ...line(), id: taken.lines[0].id }] }));
+    expect(stolen.status).toBe(422);
+  });
+
+  it('200 行也能保存', async () => {
+    const o = await create('orders', { lines: Array.from({ length: 200 }, (_, i) => line(String(i + 1), '0.01')) });
+    expect(o.total).toBe('201');
+  });
+});
+
+describe('提交和状态', () => {
+  it('没填完或没有汇率不能提交', async () => {
+    const empty = await create('orders', { tradeTerm: null, paymentTermId: null, deliveryDate: null, lines: [] });
+    const res = await act('orders', empty, 'SUBMIT');
+    expect(['tradeTerm', 'paymentTermId', 'deliveryDate'].map((f) => fieldCode(res, f))).toEqual(['required', 'required', 'required']);
+    expect(fieldCode(res, 'lines')).toBe('salesNoLines');
+    const past = await create('quotations', { validUntil: '2020-01-01' });
+    expect(fieldCode(await act('quotations', past, 'SUBMIT'), 'validUntil')).toBe('beforeDate');
+    const eur = await create('orders', { currencyCode: 'EUR' });
+    expect(eur).toMatchObject({ rate: null, baseTotal: null });
+    expect(fieldCode(await act('orders', eur, 'SUBMIT'), 'currencyCode')).toBe('rateMissing');
+    expect((await act('orders', eur, 'VOID')).body.status).toBe('VOID');
+  });
+
+  it('汇率取单据日期当天或之前最近的一条', async () => {
+    await app.boss.make('exchange-rates', { currencyCode: 'GBP', date: '2026-02-01', rate: '9' });
+    await app.boss.make('exchange-rates', { currencyCode: 'GBP', date: '2026-03-01', rate: '10' });
+    expect(await create('orders', { currencyCode: 'GBP', date: '2026-02-28' })).toMatchObject({ rate: '9', rateDate: '2026-02-01' });
+    expect(await create('orders', { currencyCode: 'GBP', date: '2026-01-31' })).toMatchObject({ rate: null });
+    expect(await create('orders', { currencyCode: 'CNY' })).toMatchObject({ rate: '1', baseTotal: '250' });
+  });
+
+  it('生效后锁定,基础资料再改也不影响;接口和数据库都不能改或删', async () => {
+    const p = await app.boss.make('products', product({ nameEn: 'Old name' }));
+    const o = await effective('orders', { lines: [{ ...line(), productId: p.id }], bankAccountId: bank.id });
+    ok(await app.boss.patch(`/master/products/${p.id}`, { version: 1, nameEn: 'New name' }));
+    expect(fieldCode(await app.boss.patch(`/master/products/${p.id}`, { version: 2, unitCode: 'SET' }), 'unitCode')).toBe('productInSales');
+    const again = ok(await sales.get(`/sales/orders/${o.id}`));
+    expect(again.lines[0].nameEn).toBe('Old name');
+    expect(again.bank.accountNo).toBe('123');
+    expect((await sales.patch(`/sales/orders/${o.id}`, { version: o.version, remark: 'x' })).body.code).toBe('salesStatus');
+    expect((await sales.call('DELETE', `/sales/orders/${o.id}`)).status).toBe(404);
+    await expect(app.db.$executeRaw`UPDATE "SalesDocument" SET total = 1 WHERE id = ${o.id}::uuid`).rejects.toThrow();
+    await expect(app.db.$executeRaw`UPDATE "SalesDocument" SET status = 'DRAFT' WHERE id = ${o.id}::uuid`).rejects.toThrow();
+    await expect(app.db.$executeRaw`UPDATE "SalesLine" SET quantity = 1 WHERE "documentId" = ${o.id}::uuid`).rejects.toThrow();
+    await expect(app.db.$executeRaw`DELETE FROM "SalesDocument" WHERE id = ${o.id}::uuid`).rejects.toThrow();
+  });
+
+  it('草稿提交时重新抄产品名称', async () => {
+    const p = await app.boss.make('products', product({ nameEn: 'Draft name' }));
+    const o = await create('orders', { lines: [{ ...line(), productId: p.id }] });
+    await app.boss.patch(`/master/products/${p.id}`, { version: 1, nameEn: 'Final name' });
+    expect(ok(await act('orders', o, 'SUBMIT')).lines[0].nameEn).toBe('Final name');
+  });
+
+  it('作废要写原因;完成后可以重新打开;报价单不能完成', async () => {
+    const o = await effective('orders');
+    expect(fieldCode(await act('orders', o, 'VOID'), 'note')).toBe('required');
+    const done = ok(await act('orders', o, 'COMPLETE'));
+    expect(done.status).toBe('DONE');
+    expect((await act('orders', done, 'VOID', sales, 'x')).body.code).toBe('salesStatus');
+    const open = ok(await act('orders', done, 'REOPEN'));
+    expect(ok(await act('orders', open, 'VOID', sales, '客户取消')).statusNote).toBe('客户取消');
+    expect((await act('quotations', await effective('quotations'), 'COMPLETE')).body.code).toBe('salesStatus');
+  });
+});
+
+describe('审批', () => {
+  it('低于最低利润率要审批,业务员看不到成本和原因', async () => {
+    const p = await app.boss.make('products', product());
+    await setCost(p, '14.24'); // 2.5 × 7.1234 = 17.8085,利润率 20.03%
+    await setMargin('20');
+    const lines = () => [line('100', '2.5', { productId: p.id })];
+    await effective('quotations', { lines: lines() });
+    const o = ok(await act('quotations', await create('quotations', { lines: lines(), discount: '1' }), 'SUBMIT'));
+    expect(o.status).toBe('PENDING');
+    expect(o.approvalReasons).toEqual([]);
+    expect(JSON.stringify(o)).not.toMatch(/unitCost|margin|MARGIN|14\.24/i);
+    expect(JSON.stringify(ok(await sales.get(`/sales/quotations/${o.id}/history`)))).not.toMatch(/14\.24|MARGIN/);
+    const seen = ok(await finance.get(`/sales/quotations/${o.id}`));
+    expect(seen.approvalReasons).toEqual(['MARGIN']);
+    expect(seen.margin).toMatchObject({ missing: 0, cost: '1424.00', profit: '349.73', percent: '19.71' });
+    expect(seen.lines[0].marginPercent).toBe('19.71');
+
+    expect((await act('quotations', o, 'APPROVE')).status).toBe(403);
+    expect((await act('quotations', o, 'APPROVE', finance)).status).toBe(403);
+    expect(fieldCode(await act('quotations', o, 'REJECT', app.boss), 'note')).toBe('required');
+    const back = ok(await act('quotations', o, 'REJECT', app.boss, '价格太低'));
+    expect(back).toMatchObject({ status: 'DRAFT', statusNote: '价格太低' });
+    const again = ok(await act('quotations', back, 'SUBMIT'));
+    const both = await Promise.all([1, 2].map(() => act('quotations', again, 'APPROVE', app.boss)));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    await setMargin(null);
+  });
+
+  it('有审批权限的人提交直接生效;单价 0 要审批;可以撤回', async () => {
+    const lines = () => [line(), line('1', '0')];
+    await effective('orders', { lines: lines() }, app.boss);
+    const o = ok(await act('orders', await create('orders', { lines: lines() }), 'SUBMIT'));
+    expect(o).toMatchObject({ status: 'PENDING', approvalReasons: ['ZERO_PRICE'] });
+    expect(ok(await act('orders', o, 'WITHDRAW')).status).toBe('DRAFT');
+  });
+
+  it('超过信用额度要审批,两张同时提交也不会漏;完成后释放额度', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId, { creditLimit: '400' }));
+    const [a, b] = [await create('orders', { customerId: c.id }), await create('orders', { customerId: c.id })];
+    const results = await Promise.all([a, b].map((d) => act('orders', d, 'SUBMIT')));
+    expect(results.map((r) => ok(r).status).sort()).toEqual(['EFFECTIVE', 'PENDING']);
+    const first = results.find((r) => r.body.status === 'EFFECTIVE')!.body;
+    const second = results.find((r) => r.body.status === 'PENDING')!.body;
+    expect(second.approvalReasons).toEqual(['CREDIT']);
+    ok(await act('orders', first, 'COMPLETE'));
+    const retry = ok(await act('orders', ok(await act('orders', second, 'WITHDRAW')), 'SUBMIT'));
+    expect(retry.status).toBe('EFFECTIVE');
+    // 其他币种折算:1068.51 CNY = 150 USD,250 + 150 刚好 400
+    await effective('orders', { customerId: c.id, currencyCode: 'CNY', lines: [line('1', '1068.51')] });
+    expect(ok(await act('orders', await create('orders', { customerId: c.id, lines: [line('1', '0.01')] }), 'SUBMIT')).status).toBe('PENDING');
+    // 报价不占用额度
+    await effective('quotations', { customerId: c.id });
+  });
+});
+
+describe('变更', () => {
+  it('直接生效的变更:版本加 1,旧版本和原因保留,行 id 和汇率不变', async () => {
+    const o = await effective('orders', { date: '2026-01-05' });
+    await app.boss.make('exchange-rates', { currencyCode: 'USD', date: '2026-01-04', rate: '6.5' });
+    const id = randomUUID();
+    const body = { id, version: o.version, reason: '客户加单', lines: [{ ...o.lines[0], quantity: '200' }, line('1', '3')] };
+    const results = await Promise.all([1, 2].map(() => sales.post(`/sales/orders/${o.id}/change`, body)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 200]);
+    const next = ok(await sales.get(`/sales/orders/${o.id}`));
+    expect(next).toMatchObject({ revision: 2, total: '503', rate: '7.1234', status: 'EFFECTIVE' });
+    expect(next.lines[0].id).toBe(o.lines[0].id);
+    expect(next.changes).toHaveLength(1);
+    expect(next.changes[0]).toMatchObject({ status: 'APPLIED', revision: 2, reason: '客户加单', before: { total: '250' } });
+    const [log] = ok(await sales.get(`/sales/orders/${o.id}/history`)) as unknown as Json[];
+    expect(log).toMatchObject({ action: 'CHANGE', changes: { total: ['250 USD', '503 USD'] } });
+  });
+
+  it('要审批的变更:通过前仍是旧内容,期间不能做别的', async () => {
+    const q = await effective('quotations');
+    const free = { lines: [{ ...q.lines[0], unitPrice: '0' }] };
+    const pending = ok(await change('quotations', q, free));
+    expect(pending).toMatchObject({ status: 'EFFECTIVE', revision: 1, total: '250', changes: [{ status: 'PENDING' }] });
+    expect((await change('quotations', pending, { remark: 'x' })).body.code).toBe('salesChangePending');
+    expect((await act('quotations', pending, 'VOID', sales, 'x')).body.code).toBe('salesChangePending');
+    expect((await sales.post(`/sales/quotations/${q.id}/order`, { id: randomUUID(), date: today })).body.code).toBe('salesChangePending');
+    const list = ok(await app.boss.get('/sales/quotations?status=PENDING'));
+    expect(list.items.find((d: Json) => d.id === q.id)).toMatchObject({ changePending: true });
+
+    const rejected = ok(await act('quotations', pending, 'REJECT', app.boss, '不行'));
+    expect(rejected).toMatchObject({ total: '250', changes: [{ status: 'REJECTED', note: '不行' }] });
+    const applied = ok(await act('quotations', ok(await change('quotations', rejected, free)), 'APPROVE', app.boss));
+    expect(applied).toMatchObject({ status: 'EFFECTIVE', revision: 2, total: '0' });
+  });
+
+  it('客户、币种和日期不能变更;必须写原因;没有改动不算变更', async () => {
+    const o = await effective('orders');
+    expect(fieldCode(await change('orders', o, { currencyCode: 'CNY' }), 'currencyCode')).toBe('immutable');
+    expect(fieldCode(await change('orders', o, { date: '2026-01-02' }), 'date')).toBe('immutable');
+    expect(fieldCode(await change('orders', o, { reason: '', remark: 'x' }), 'reason')).toBe('required');
+    expect((await change('orders', o, {})).body.code).toBe('salesNoChange');
+    expect(fieldCode(await change('orders', o, { deliveryDate: null }), 'deliveryDate')).toBe('required');
+  });
+
+  it('产品改了名称或停用,改别的内容时旧行不受影响', async () => {
+    const p = await app.boss.make('products', product({ nameEn: 'Before' }));
+    const o = await effective('orders', { lines: [{ ...line(), productId: p.id }] });
+    await app.boss.patch(`/master/products/${p.id}`, { version: 1, nameEn: 'After' });
+    await app.boss.post(`/master/products/${p.id}/active`, { version: 2, active: false });
+    const next = ok(await change('orders', o, { remark: 'ship early' }));
+    expect(next.lines[0].nameEn).toBe('Before');
+  });
+});
+
+describe('转订单', () => {
+  it('带出内容,可以转几张,重复点击只建一张', async () => {
+    const q = await effective('quotations', { customerRef: 'RFQ-1', remark: '含彩盒', discount: '5' });
+    const id = randomUUID();
+    const twice = await Promise.all([1, 2].map(() => sales.post(`/sales/quotations/${q.id}/order`, { id, date: today })));
+    const o = ok(twice[0]!);
+    expect(twice.map((r) => r.status)).toEqual([201, 201]);
+    expect(o).toMatchObject({ status: 'DRAFT', total: '245', remark: '含彩盒', customerRef: '', source: { code: q.code } });
+    expect(o.lines[0].sourceLineId).toBe(q.lines[0].id);
+    const edited = ok(await sales.patch(`/sales/orders/${id}`, { version: 1, lines: [{ ...o.lines[0], quantity: '40' }] }));
+    expect(edited.lines[0].sourceLineId).toBe(q.lines[0].id);
+    ok(await sales.post(`/sales/quotations/${q.id}/order`, { id: randomUUID(), date: today }));
+    expect(ok(await sales.get(`/sales/quotations/${q.id}`)).orders).toHaveLength(2);
+  });
+
+  it('草稿和过期的不能转', async () => {
+    const draft = await create('quotations');
+    const convert = (q: Json) => sales.post(`/sales/quotations/${q.id}/order`, { id: randomUUID(), date: today });
+    expect((await convert(draft)).body.code).toBe('salesStatus');
+    const old = await effective('quotations', { date: '2026-01-02', validUntil: '2026-01-31' });
+    expect((await convert(old)).body.code).toBe('quotationExpired');
+  });
+});
+
+describe('权限', () => {
+  it('业务员只看到自己客户的单据,换负责人后跟着换', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId));
+    const o = await effective('orders', { customerId: c.id });
+    const see = async (who: Client) => (await who.get(`/sales/orders/${o.id}`)).status;
+    expect([await see(sales), await see(other), await see(shipping), await see(finance)]).toEqual([200, 404, 200, 200]);
+    expect(ok(await other.get('/sales/orders?status=all')).total).toBe(0);
+    expect(await other.get(`/sales/orders/options/customers?id=${c.id}`)).toMatchObject({ body: [] });
+    expect((await act('orders', o, 'VOID', other, 'x')).status).toBe(404);
+    expect(fieldCode(await other.post('/sales/orders', input({ customerId: c.id })), 'customerId')).toBe('reference');
+    ok(await app.boss.patch(`/master/customers/${c.id}`, { version: 1, ownerId: other.userId }));
+    expect([await see(sales), await see(other)]).toEqual([404, 200]);
+  });
+
+  it('其他角色看不到;成本只有老板和财务能看', async () => {
+    const [warehouse, admin] = [await app.as('WAREHOUSE'), await app.as('ADMIN')];
+    for (const path of ['/sales/orders', '/sales/quotations', '/sales-costs', '/sales-costs/setting']) {
+      expect((await warehouse.get(path)).status, path).toBe(403);
+    }
+    expect((await shipping.get('/sales/quotations')).status).toBe(403);
+    expect((await shipping.post('/sales/orders', input())).status).toBe(403);
+    expect((await finance.post('/sales/orders', input())).status).toBe(403);
+    expect((await sales.get('/sales-costs')).status).toBe(403);
+    expect((await sales.get('/sales/other')).status).toBe(404);
+    for (const entity of ['orders', 'quotations', 'product-costs', 'sales-settings']) {
+      expect(ok(await admin.get(`/audit?entity=${entity}`)).total, entity).toBe(0);
+      expect(ok(await finance.get(`/audit?entity=${entity}`)).total, entity).toBeGreaterThan(0);
+    }
+  });
+
+  it('参考成本:两个人同时第一次填,只有一个成功', async () => {
+    const p = await app.boss.make('products', product());
+    const results = await Promise.all(['1', '2'].map((cost) => finance.patch(`/sales-costs/${p.id}`, { version: 0, cost })));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(ok(await finance.get(`/sales-costs?missing=true&q=${p.code}`)).total).toBe(0);
+    await setCost(p, null);
+    expect(ok(await finance.get(`/sales-costs?missing=true&q=${p.code}`)).total).toBe(1);
+  });
+});

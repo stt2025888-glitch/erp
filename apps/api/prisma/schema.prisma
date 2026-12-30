@@ -142,6 +142,7 @@ model Currency {
   customers    Customer[]
   suppliers    Supplier[]
   bomFees      BomOperation[]
+  sales        SalesDocument[]
 }
 
 // 1 单位交易货币 = rate 单位本位币。同时记下当时的本位币,换本位币后旧汇率不会被误用
@@ -164,19 +165,20 @@ model ExchangeRate {
 }
 
 model Unit {
-  id          String    @id @db.Uuid
-  code        String    @unique
+  id          String      @id @db.Uuid
+  code        String      @unique
   nameZh      String
   nameEn      String
-  decimals    Int       @default(0)
-  active      Boolean   @default(true)
-  version     Int       @default(1)
-  createdById String?   @db.Uuid
-  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  decimals    Int         @default(0)
+  active      Boolean     @default(true)
+  version     Int         @default(1)
+  createdById String?     @db.Uuid
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
   products    Product[]
   boms        Bom[]
   bomLines    BomLine[]
+  salesLines  SalesLine[]
 }
 
 model Port {
@@ -211,89 +213,92 @@ model PaymentTerm {
 }
 
 model Customer {
-  id                String       @id @db.Uuid
-  code              String       @unique
+  id                String          @id @db.Uuid
+  code              String          @unique
   name              String
-  shortName         String       @default("")
+  shortName         String          @default("")
   country           String
   currencyCode      String
-  paymentTermId     String?      @db.Uuid
+  paymentTermId     String?         @db.Uuid
   tradeTerm         String?
-  destinationPortId String?      @db.Uuid
-  creditLimit       Decimal?     @db.Decimal(18, 2)
-  ownerId           String       @db.Uuid
-  taxNo             String       @default("")
-  website           String       @default("")
-  contacts          Json         @default("[]")
-  addresses         Json         @default("[]")
+  destinationPortId String?         @db.Uuid
+  creditLimit       Decimal?        @db.Decimal(18, 2)
+  ownerId           String          @db.Uuid
+  taxNo             String          @default("")
+  website           String          @default("")
+  contacts          Json            @default("[]")
+  addresses         Json            @default("[]")
+  remark            String          @default("")
+  active            Boolean         @default(true)
+  version           Int             @default(1)
+  createdById       String?         @db.Uuid
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+  currency          Currency        @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  paymentTerm       PaymentTerm?    @relation(fields: [paymentTermId], references: [id], onDelete: Restrict)
+  destinationPort   Port?           @relation(fields: [destinationPortId], references: [id], onDelete: Restrict)
+  owner             User            @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  sales             SalesDocument[]
+
+  @@index([ownerId])
+}
+
+model Supplier {
+  id            String         @id @db.Uuid
+  code          String         @unique
+  name          String
+  nameEn        String         @default("")
+  shortName     String         @default("")
+  isMaterial    Boolean        @default(true)
+  isSubcontract Boolean        @default(false)
+  country       String
+  currencyCode  String
+  paymentTermId String?        @db.Uuid
+  leadTimeDays  Int?
+  taxNo         String         @default("")
+  address       String         @default("")
+  contacts      Json           @default("[]")
+  bankAccounts  Json           @default("[]")
+  remark        String         @default("")
+  active        Boolean        @default(true)
+  version       Int            @default(1)
+  createdById   String?        @db.Uuid
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
+  currency      Currency       @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  paymentTerm   PaymentTerm?   @relation(fields: [paymentTermId], references: [id], onDelete: Restrict)
+  location      Location?
+  bomOperations BomOperation[]
+}
+
+model Product {
+  id                String       @id @db.Uuid
+  code              String       @unique
+  type              String
+  nameZh            String
+  nameEn            String       @default("")
+  spec              String       @default("")
+  specEn            String       @default("")
+  unitCode          String
+  hsCode            String       @default("")
+  barcode           String       @default("")
+  qtyPerCarton      Decimal?     @db.Decimal(18, 4)
+  cartonGrossWeight Decimal?     @db.Decimal(18, 4)
+  cartonNetWeight   Decimal?     @db.Decimal(18, 4)
+  cartonVolume      Decimal?     @db.Decimal(18, 6)
+  trackBatch        Boolean      @default(false)
+  trackSerial       Boolean      @default(false)
   remark            String       @default("")
   active            Boolean      @default(true)
   version           Int          @default(1)
   createdById       String?      @db.Uuid
   createdAt         DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime     @updatedAt @db.Timestamptz(3)
-  currency          Currency     @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
-  paymentTerm       PaymentTerm? @relation(fields: [paymentTermId], references: [id], onDelete: Restrict)
-  destinationPort   Port?        @relation(fields: [destinationPortId], references: [id], onDelete: Restrict)
-  owner             User         @relation(fields: [ownerId], references: [id], onDelete: Restrict)
-
-  @@index([ownerId])
-}
-
-model Supplier {
-  id            String       @id @db.Uuid
-  code          String       @unique
-  name          String
-  nameEn        String       @default("")
-  shortName     String       @default("")
-  isMaterial    Boolean      @default(true)
-  isSubcontract Boolean      @default(false)
-  country       String
-  currencyCode  String
-  paymentTermId String?      @db.Uuid
-  leadTimeDays  Int?
-  taxNo         String       @default("")
-  address       String       @default("")
-  contacts      Json         @default("[]")
-  bankAccounts  Json         @default("[]")
-  remark        String       @default("")
-  active        Boolean      @default(true)
-  version       Int          @default(1)
-  createdById   String?      @db.Uuid
-  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
-  currency      Currency     @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
-  paymentTerm   PaymentTerm? @relation(fields: [paymentTermId], references: [id], onDelete: Restrict)
-  location      Location?
-  bomOperations BomOperation[]
-}
-
-model Product {
-  id                String   @id @db.Uuid
-  code              String   @unique
-  type              String
-  nameZh            String
-  nameEn            String   @default("")
-  spec              String   @default("")
-  specEn            String   @default("")
-  unitCode          String
-  hsCode            String   @default("")
-  barcode           String   @default("")
-  qtyPerCarton      Decimal? @db.Decimal(18, 4)
-  cartonGrossWeight Decimal? @db.Decimal(18, 4)
-  cartonNetWeight   Decimal? @db.Decimal(18, 4)
-  cartonVolume      Decimal? @db.Decimal(18, 6)
-  trackBatch        Boolean  @default(false)
-  trackSerial       Boolean  @default(false)
-  remark            String   @default("")
-  active            Boolean  @default(true)
-  version           Int      @default(1)
-  createdById       String?  @db.Uuid
-  createdAt         DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
-  unit              Unit     @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  unit              Unit         @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
   boms              Bom[]
   usedIn            BomLine[]
+  salesLines        SalesLine[]
+  cost              ProductCost?
 }
 
 model Warehouse {
@@ -394,4 +399,152 @@ model BomLine {
 
   @@id([bomId, id])
   @@index([productId])
+}
+
+// ───────────── 报价单和销售订单(规则见 docs/sales.md) ─────────────
+
+// 报价单和订单内容几乎一样,放在一张表。生效后内容由触发器锁住,只有执行变更时能改
+model SalesDocument {
+  id                String          @id @db.Uuid
+  // QUOTATION 报价单;ORDER 销售订单
+  kind              String
+  code              String          @unique
+  // DRAFT 草稿;PENDING 待审批;EFFECTIVE 已生效;DONE 已完成(只有订单);VOID 已作废
+  status            String          @default("DRAFT")
+  // 每次变更生效加 1
+  revision          Int             @default(1)
+  date              DateTime        @db.Date
+  customerId        String          @db.Uuid
+  // 下面这些名称都是当时抄下来的,基础资料以后再改也不变
+  customerCode      String
+  customerName      String
+  customerCountry   String
+  ownerName         String
+  contactName       String          @default("")
+  shipTo            String          @default("")
+  customerRef       String          @default("")
+  currencyCode      String
+  currencyDecimals  Int
+  baseCurrencyCode  String
+  // 草稿时可能还没有汇率
+  rate              Decimal?        @db.Decimal(18, 8)
+  rateDate          DateTime?       @db.Date
+  tradeTerm         String?
+  loadingPortId     String?         @db.Uuid
+  loadingPort       String          @default("")
+  destinationPortId String?         @db.Uuid
+  destinationPort   String          @default("")
+  paymentTermId     String?         @db.Uuid
+  // 付款条件当时的全部内容:编号、中英文名称、定金比例、余款时间和天数
+  paymentTerm       Json?
+  bankAccountId     String?         @db.Uuid
+  bank              Json?
+  // 公司抬头
+  seller            Json
+  validUntil        DateTime?       @db.Date
+  deliveryDate      DateTime?       @db.Date
+  leadTime          String          @default("")
+  tolerancePercent  Decimal         @default(0) @db.Decimal(5, 2)
+  // [{ id, name, amount }],amount 是字符串
+  charges           Json            @default("[]")
+  goodsAmount       Decimal         @db.Decimal(18, 4)
+  discount          Decimal         @default(0) @db.Decimal(18, 4)
+  total             Decimal         @db.Decimal(18, 4)
+  baseTotal         Decimal?        @db.Decimal(18, 4)
+  // 打印给客户
+  remark            String          @default("")
+  // 只在系统里看
+  internalNote      String          @default("")
+  // 订单由哪张报价单转来
+  sourceId          String?         @db.Uuid
+  // 这次提交要审批的原因
+  approvalReasons   String[]        @default([])
+  // 退回或作废的原因
+  statusNote        String          @default("")
+  version           Int             @default(1)
+  createdById       String?         @db.Uuid
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+  customer          Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  currency          Currency        @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  source            SalesDocument?  @relation("orders", fields: [sourceId], references: [id], onDelete: Restrict)
+  orders            SalesDocument[] @relation("orders")
+  lines             SalesLine[]
+  changes           SalesChange[]
+
+  @@index([kind, date])
+  @@index([customerId])
+  @@index([sourceId])
+}
+
+// 行的 id 一直不变,以后采购、生产和出货都连到这里
+model SalesLine {
+  id           String        @id @db.Uuid
+  documentId   String        @db.Uuid
+  position     Int
+  productId    String        @db.Uuid
+  productCode  String
+  nameZh       String
+  nameEn       String        @default("")
+  spec         String        @default("")
+  specEn       String        @default("")
+  hsCode       String        @default("")
+  unitCode     String
+  quantity     Decimal       @db.Decimal(18, 4)
+  unitPrice    Decimal       @db.Decimal(18, 6)
+  amount       Decimal       @db.Decimal(18, 4)
+  // 当时的参考成本,本位币。只有 sales.margin 权限能看
+  unitCost     Decimal?      @db.Decimal(18, 6)
+  remark       String        @default("")
+  // 由报价单的哪一行转来
+  sourceLineId String?       @db.Uuid
+  document     SalesDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  product      Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  unit         Unit          @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+
+  @@index([documentId])
+  @@index([productId])
+}
+
+// 已生效单据的变更。每张单据同时最多一个 PENDING(部分唯一索引)
+model SalesChange {
+  id              String        @id @db.Uuid
+  documentId      String        @db.Uuid
+  // PENDING 待审批;APPLIED 已生效;REJECTED 已退回;WITHDRAWN 已撤回
+  status          String
+  // 生效后变成第几版
+  revision        Int?
+  reason          String
+  // 变更后的完整内容。content 生效前后都不再改
+  content         Json
+  // 变更生效前的完整内容,用来查看旧版本
+  before          Json?
+  approvalReasons String[]      @default([])
+  note            String        @default("")
+  createdById     String        @db.Uuid
+  createdByName   String
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  decidedByName   String        @default("")
+  decidedAt       DateTime?     @db.Timestamptz(3)
+  document        SalesDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([documentId])
+}
+
+// 参考成本。换本位币后旧的不再使用,所以记下当时的本位币
+model ProductCost {
+  productId        String   @id @db.Uuid
+  baseCurrencyCode String
+  cost             Decimal? @db.Decimal(18, 6)
+  version          Int      @default(1)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+}
+
+// 只有一行(id 固定为 1)。minMarginPercent 为空表示不检查利润率
+model SalesSetting {
+  id               Int      @id @default(1)
+  minMarginPercent Decimal? @db.Decimal(5, 2)
+  version          Int      @default(1)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
 }

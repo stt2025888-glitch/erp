@@ -1,0 +1,223 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+
+// 业务员报价 → 低于利润率要审批 → 老板退回、再通过 → 转订单 → 生效 → 变更 → 打印 PI。单独跑也可以
+test.describe.configure({ mode: 'serial' });
+
+const PASSWORD = 'correct-horse-1';
+const SHOTS = process.env.SHOTS; // 设了目录就顺便截图
+const problems: string[] = [];
+const button = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`${name}$`) });
+const drawer = (page: Page) => page.locator('.ant-drawer');
+const confirm = (page: Page, name: string) => page.locator('.ant-modal').getByRole('button', { name, exact: true }).click();
+const pick = async (page: Page, label: string, search: string, nth = 0) => {
+  const box = drawer(page).getByRole('combobox', { name: label }).nth(nth);
+  await box.click();
+  if (await box.isEditable()) await box.fill(search);
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
+  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+};
+const date = async (page: Page, label: string, value: string) => {
+  const box = drawer(page).getByLabel(label);
+  await box.fill(value);
+  await box.press('Enter');
+};
+const shot = async (page: Page, name: string) => {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, animations: 'disabled' });
+};
+
+let boss: Page;
+let sales: Page;
+
+test.beforeAll(async ({ browser }) => {
+  const open = async () => {
+    const page = await (await browser.newContext(SHOTS ? { deviceScaleFactor: 2 } : {})).newPage();
+    page.on('pageerror', (e) => problems.push(e.message));
+    page.on('console', (m) => {
+      if (['error', 'warning'].includes(m.type()) && !m.text().startsWith('Failed to load resource')) problems.push(m.text());
+    });
+    return page;
+  };
+  [boss, sales] = [await open(), await open()];
+  const send = async (page: Page, method: 'post' | 'patch', path: string, data: object) => {
+    const res = await page.context().request[method](`/api${path}`, { data });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    return res;
+  };
+  const get = async (path: string) => (await boss.context().request.get(`/api${path}`)).json();
+  if ((await get('/setup')).needed) {
+    await send(boss, 'post', '/setup', { companyNameZh: '远航进出口有限公司', baseCurrencyCode: 'CNY', username: 'boss', name: '王总', password: PASSWORD });
+  } else await send(boss, 'post', '/auth/login', { username: 'boss', password: PASSWORD });
+  const company = await get('/company');
+  await send(boss, 'patch', '/company', { version: company.version, nameEn: 'Yuanhang Import & Export Co., Ltd.', addressEn: '88 Harbour Road, Ningbo, China', phone: '+86 574 0000 0000', email: 'sales@example.com' });
+
+  const role = (await get('/roles')).find((r: { code: string }) => r.code === 'SALES');
+  const ownerId = randomUUID();
+  await send(boss, 'post', '/users', { id: ownerId, username: 'chen-sales', name: '陈晓', roleIds: [role.id], password: 'temporary-pass-1' });
+  await send(sales, 'post', '/auth/login', { username: 'chen-sales', password: 'temporary-pass-1' });
+  await send(sales, 'post', '/auth/password', { currentPassword: 'temporary-pass-1', newPassword: PASSWORD });
+
+  const { paymentTerms, ports } = await get('/lookups');
+  const find = (list: { code: string; id: string }[], code: string) => list.find((x) => x.code === code)!.id;
+  const make = (resource: string, data: object) => send(boss, 'post', `/master/${resource}`, { id: randomUUID(), ...data });
+  await make('customers', {
+    code: 'NW-01', name: 'Nordwind Handels GmbH', country: 'DE', currencyCode: 'USD', ownerId, tradeTerm: 'FOB',
+    paymentTermId: find(paymentTerms, 'TT30-BL'), destinationPortId: find(ports, 'DEHAM'),
+    contacts: [{ id: randomUUID(), name: 'Anna Keller' }],
+    addresses: [{ id: randomUUID(), label: '汉堡仓库', consignee: 'Nordwind Handels GmbH', address: 'Hafenstrasse 12, 20457 Hamburg' }],
+  });
+  await make('products', { code: 'TB-750', type: 'FINISHED', nameZh: '运动水壶 750ml', nameEn: 'Sports bottle 750ml', specEn: 'Matte black, gift box', unitCode: 'PCS', hsCode: '96170019' });
+  await make('products', { code: 'TB-350', type: 'FINISHED', nameZh: '儿童水壶 350ml', nameEn: 'Kids bottle 350ml', specEn: 'Blue', unitCode: 'PCS', hsCode: '96170019' });
+  await make('exchange-rates', { currencyCode: 'USD', date: '2026-01-02', rate: '7.1' }).catch(() => undefined);
+  await make('bank-accounts', { code: 'BOC-USD-2', currencyCode: 'USD', accountName: 'Yuanhang Import & Export Co., Ltd.', accountNo: '0000 1111 2222', bankName: 'Example Bank, Ningbo Branch', swift: 'EXAMCNBJ' });
+});
+test.afterAll(() => expect(problems).toEqual([]));
+
+test('老板设参考成本和最低利润率', async () => {
+  await boss.goto('/sales-costs');
+  await boss.getByLabel('最低利润率(%)').fill('20');
+  await boss.locator('.panel-pad').getByRole('button', { name: '保存' }).click();
+  await expect(boss.getByText('已保存').first()).toBeVisible();
+  await boss.getByLabel('搜索').fill('TB-');
+  for (const [code, cost] of [['TB-750', '18'], ['TB-350', '12']] as const) {
+    const row = boss.getByRole('row', { name: new RegExp(code) });
+    await row.getByLabel(/参考成本/).fill(cost);
+    await row.getByRole('button', { name: '保存' }).click();
+    await expect(row.getByRole('button', { name: '保存' })).toHaveCount(0);
+  }
+  await shot(boss, '成本和利润率');
+});
+
+test('业务员新建报价单:选客户带出条件,实时算合计', async () => {
+  await sales.goto('/quotations');
+  await expect(sales.getByRole('link', { name: '成本和利润率' })).toHaveCount(0);
+  await button(sales, '新建报价单').click();
+  await button(sales, '保存').click();
+  await expect(drawer(sales).getByText('必填').first()).toBeVisible();
+  await pick(sales, '客户', 'NW-01');
+  await expect(drawer(sales).getByLabel('客户联系人')).toHaveValue('Anna Keller');
+  await expect(drawer(sales).getByLabel('收货地址')).toHaveValue(/Hafenstrasse 12/);
+  await pick(sales, '装运港', 'CNNGB');
+  await date(sales, '有效期至', '2099-01-31');
+  await pick(sales, '产品', 'TB-750');
+  await drawer(sales).getByLabel('数量', { exact: true }).fill('5000');
+  await drawer(sales).getByLabel('单价').fill('3.1');
+  await button(sales, '添加产品').click();
+  await pick(sales, '产品', 'TB-350', 1);
+  await drawer(sales).getByLabel('数量', { exact: true }).nth(1).fill('3000');
+  await drawer(sales).getByLabel('单价').nth(1).fill('2.45');
+  await button(sales, '添加费用').click();
+  await drawer(sales).getByLabel('费用名称').fill('Mould charge');
+  await drawer(sales).getByLabel('金额').fill('300');
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('23,150 USD'); // 15500 + 7350 + 300
+  await expect(drawer(sales).locator('.totals')).toContainText(/CNY/);
+  await expect(drawer(sales).getByText('必填')).toHaveCount(0); // 填好的格子不再标红
+  await shot(sales, '新建报价单');
+  await button(sales, '保存').click();
+  await expect(drawer(sales).getByText(/^QT\d{6}-\d{3} Nordwind/)).toBeVisible();
+});
+
+test('低于最低利润率:变成待审批,业务员看不到原因', async () => {
+  await button(sales, '提交').click();
+  await confirm(sales, '提交');
+  await expect(drawer(sales).getByText('待审批', { exact: true })).toBeVisible();
+  await expect(drawer(sales).getByText('低于最低利润率')).toHaveCount(0);
+  await expect(drawer(sales).getByText('估计利润')).toHaveCount(0);
+});
+
+test('老板在首页看到,退回后业务员改价再提交,直接生效', async () => {
+  await boss.goto('/');
+  await expect(boss.getByText(/等你审批/)).toBeVisible();
+  await shot(boss, '首页');
+  await boss.locator('.panel', { hasText: '等你审批' }).getByText('Nordwind Handels GmbH').click();
+  await expect(drawer(boss).getByText(/低于最低利润率/)).toBeVisible();
+  await expect(drawer(boss).getByText('估计利润')).toBeVisible();
+  await shot(boss, '老板审批');
+  await button(boss, '退回').click();
+  await confirm(boss, '退回');
+  await expect(boss.locator('.ant-modal').getByText('必填')).toBeVisible();
+  await boss.getByLabel('原因').fill('750ml 至少报 3.35');
+  await confirm(boss, '退回');
+  await expect(drawer(boss).locator('.ant-drawer-header').getByText('草稿')).toBeVisible();
+
+  await sales.reload();
+  await expect(drawer(sales).getByText(/750ml 至少报 3.35/)).toBeVisible();
+  await drawer(sales).getByLabel('单价').first().fill('3.35');
+  await button(sales, '保存').click();
+  await button(sales, '提交').click();
+  await confirm(sales, '提交');
+  await expect(drawer(sales).locator('.ant-drawer-header').getByText('已生效')).toBeVisible();
+  await expect(drawer(sales).getByLabel('单价')).toHaveCount(0);
+  await shot(sales, '报价单已生效');
+});
+
+test('转订单,补交期和收款账户后生效', async () => {
+  await button(sales, '转订单').click();
+  await confirm(sales, '转订单');
+  await expect(sales).toHaveURL(/\/orders\?open=/);
+  await expect(drawer(sales).getByLabel('数量', { exact: true }).first()).toHaveValue('5000');
+  await button(sales, '提交').click();
+  await confirm(sales, '提交');
+  await expect(drawer(sales).getByText('必填')).toBeVisible(); // 交货日期
+  await date(sales, '交货日期', '2099-02-28');
+  await drawer(sales).getByLabel('溢短装').fill('5');
+  await drawer(sales).getByLabel('客户订单号').fill('PO-7788');
+  await pick(sales, '收款账户', 'BOC-USD-2');
+  await button(sales, '保存').click();
+  await button(sales, '提交').click();
+  await confirm(sales, '提交');
+  await expect(drawer(sales).locator('.ant-drawer-header').getByText('已生效')).toBeVisible();
+});
+
+test('变更:单价 0 的赠品要审批,老板看到改了什么,通过后成为第 2 版', async () => {
+  await button(sales, '变更').click();
+  await expect(drawer(sales).getByLabel('币种')).toBeDisabled();
+  await button(sales, '添加产品').click();
+  await pick(sales, '产品', 'TB-350', 2);
+  await drawer(sales).getByLabel('数量', { exact: true }).nth(2).fill('20');
+  await drawer(sales).getByLabel('单价').nth(2).fill('0');
+  await button(sales, '提交变更').click();
+  await expect(drawer(sales).getByText('必填')).toBeVisible();
+  await drawer(sales).getByLabel('变更原因').fill('客户要 20 个免费样品');
+  await button(sales, '提交变更').click();
+  await expect(drawer(sales).getByText(/有一个变更等待审批/)).toBeVisible();
+
+  await boss.goto('/orders?status=PENDING');
+  await expect(boss.getByText('变更待审批')).toBeVisible();
+  await boss.getByText('Nordwind Handels GmbH').first().click();
+  await expect(drawer(boss).getByText(/× 20 PCS @ 0/)).toBeVisible();
+  await shot(boss, '审批变更');
+  await button(boss, '通过').click();
+  await confirm(boss, '通过');
+  await expect(drawer(boss).getByText(/^SO\d{6}-\d{3} V2/)).toBeVisible();
+  await boss.getByRole('tab', { name: '版本' }).click();
+  await expect(drawer(boss).getByText('最初版本')).toBeVisible();
+  await drawer(boss).getByText('最初版本').click();
+  await expect(drawer(boss).locator('.version-content')).toContainText('TB-750');
+});
+
+test('打印形式发票', async () => {
+  await sales.reload();
+  const [print] = await Promise.all([sales.context().waitForEvent('page'), sales.getByRole('link', { name: /打印$/ }).click()]);
+  await expect(print.getByText('PROFORMA INVOICE')).toBeVisible();
+  await expect(print.getByText('SAY US DOLLAR TWENTY-FOUR THOUSAND FOUR HUNDRED ONLY')).toBeVisible(); // 16750 + 7350 + 300
+  await expect(print.getByText('0000 1111 2222')).toBeVisible();
+  await expect(print.getByText(/打印前请补充/)).toHaveCount(0);
+  if (SHOTS) {
+    await print.pdf({ path: `${SHOTS}/PI.pdf`, preferCSSPageSize: true, printBackground: true });
+    await print.locator('.sheet').screenshot({ path: `${SHOTS}/形式发票.png` });
+  }
+  await print.close();
+});
+
+test('列表和首页搜索', async () => {
+  await sales.goto('/orders');
+  await expect(sales.getByRole('row', { name: /Nordwind.*V2.*24,400 USD/ })).toBeVisible();
+  await shot(sales, '订单列表');
+  await sales.goto('/quotations');
+  await expect(sales.getByText('已转 1 张订单')).toBeVisible();
+  await sales.goto('/');
+  await sales.getByLabel(/^搜索/).fill('PO-7788');
+  await sales.locator('.quick-search-popup').getByText('Nordwind Handels GmbH').click();
+  await expect(sales).toHaveURL(/\/orders\?open=/);
+});

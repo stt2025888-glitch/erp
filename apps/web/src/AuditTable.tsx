@@ -21,7 +21,7 @@ function show(t: T, value: unknown): string {
   return text;
 }
 
-function Changes({ entry }: { entry: AuditEntry }) {
+export function Changes({ entry }: { entry: AuditEntry }) {
   const { t } = useI18n();
   return (
     <div className="changes">

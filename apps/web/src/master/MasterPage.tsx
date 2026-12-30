@@ -223,7 +223,7 @@ function RecordDrawer({
   const [newRecordId] = useState(newId);
   // 打开已有的资料先看,点“编辑”才变成表单,免得不小心改到
   const [editing, setEditing] = useState(id === null);
-  const { submit, busy, failure, clearFailure } = useSubmit(form);
+  const { submit, busy, failure, clearFailure, clearErrors } = useSubmit(form);
   const act = useAction();
 
   const record = useQuery({
@@ -320,7 +320,10 @@ function RecordDrawer({
         layout="vertical"
         initialValues={id === null ? initial : undefined}
         onFinish={save}
-        onValuesChange={() => setDirty(true)}
+        onValuesChange={(changed: Row) => {
+          setDirty(true);
+          clearErrors(changed);
+        }}
       >
         {page.sections.map((s) => (
           <section key={s.title} className="form-card">

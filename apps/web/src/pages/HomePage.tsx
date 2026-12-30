@@ -1,19 +1,21 @@
-import { ApartmentOutlined, InboxOutlined, PlusOutlined, RightOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
 import { Progress, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { compareDecimal, RESOURCES, type AuditEntry, type Locale, type ResourceKey } from '@erp/shared';
+import { compareDecimal, RESOURCES, SALES_KINDS, SALES_PERMISSION, type AuditEntry, type Locale, type ResourceKey } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
 import { isKey, localName, useI18n, type Key } from '../i18n';
-import { Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
+import { grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
 import { QuickSearch } from './QuickSearch';
 
 /** 常用入口。新的业务模块上线后加在这里 */
 const ENTRIES = [
-  { key: 'customers', permission: 'customer', path: '/master/customers', icon: <TeamOutlined /> },
-  { key: 'suppliers', permission: 'supplier', path: '/master/suppliers', icon: <ShopOutlined /> },
-  { key: 'products', permission: 'product', path: '/master/products', icon: <InboxOutlined /> },
-  { key: 'boms', permission: 'bom', path: '/boms', icon: <ApartmentOutlined /> },
+  { key: 'quotations', permission: 'quotation', path: '/sales/quotations', icon: <FileTextOutlined />, tone: 3 },
+  { key: 'orders', permission: 'order', path: '/sales/orders', icon: <FileDoneOutlined />, tone: 4 },
+  { key: 'customers', permission: 'customer', path: '/master/customers', icon: <TeamOutlined />, tone: 0 },
+  { key: 'suppliers', permission: 'supplier', path: '/master/suppliers', icon: <ShopOutlined />, tone: 1 },
+  { key: 'products', permission: 'product', path: '/master/products', icon: <InboxOutlined />, tone: 2 },
+  { key: 'boms', permission: 'bom', path: '/boms', icon: <ApartmentOutlined />, tone: 5 },
 ] as const;
 
 export function HomePage() {
@@ -36,6 +38,7 @@ export function HomePage() {
       <div className="home-grid">
         <Recent />
         <div className="home-side">
+          <Approvals />
           <Drafts />
           <Rates />
         </div>
@@ -56,11 +59,11 @@ function Entries() {
   });
   if (entries.length === 0) return null;
   return (
-    <div className="entries">
+    <div className={`entries${entries.length > 4 ? ' many' : ''}`}>
       {entries.map((e, i) => (
         <div className="entry" key={e.key}>
           <Link to={`/${e.key}`}>
-            <span className={`icon tone-${[0, 1, 2, 5][ENTRIES.indexOf(e)]}`}>{e.icon}</span>
+            <span className={`icon tone-${e.tone}`}>{e.icon}</span>
             <span>
               <b>{counts[i]?.data?.total ?? '–'}</b>
               {t(e.key)}
@@ -149,6 +152,8 @@ function Head({ title, to }: { title: string; to: string }) {
 /** 点一条动态要去哪里:有资料页的直接打开那条资料 */
 const target = (e: AuditEntry) => {
   if (e.entity in RESOURCES || e.entity === 'boms') return `/${e.entity}?open=${e.entityId}`;
+  if (e.entity === 'quotations' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
+  if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
   return `/${e.entity}`;
 };
@@ -188,6 +193,33 @@ function Recent() {
       ))}
     </section>
   );
+}
+
+/** 等审批的报价单、订单和变更,只给能审批的人看 */
+function Approvals() {
+  const { t } = useI18n();
+  const can = useCan();
+  const kinds = can('sales.approve') ? SALES_KINDS.filter((k) => can(`${SALES_PERMISSION[k]}.view`)) : [];
+  const lists = useQueries({
+    queries: kinds.map((k) => ({
+      queryKey: ['sales', k, 'list', 'home-pending'],
+      queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales/${k}?status=PENDING&pageSize=3`),
+    })),
+  });
+  return kinds.map((k, i) => {
+    const data = lists[i]?.data;
+    if (!data?.total) return null;
+    return (
+      <section className="panel panel-pad" key={k}>
+        <Head title={`${t('home.approvals')} · ${t(k)} (${data.total})`} to={`/${k}?status=PENDING`} />
+        {data.items.map((r) => (
+          <Link className="news" key={r.id} to={`/${k}?open=${r.id}`}>
+            <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+          </Link>
+        ))}
+      </section>
+    );
+  });
 }
 
 /** 草稿不生效就算不出用料,所以提醒能改 BOM 的人 */

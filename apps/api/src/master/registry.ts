@@ -50,18 +50,24 @@ const rejectSubcontractLocation = async (tx: Tx, warehouseId: string) => {
   if (warehouse?.type === 'SUBCONTRACT') throw new AppError(422, 'systemWarehouse');
 };
 
-/** 产品在 BOM 里时(作废的不算),改单位会让用量变成错的,有 BOM 的也不能变成原料 */
-const checkBomUse = async (tx: Tx, input: Row, existing: Row) => {
+/** 产品在 BOM 或报价、订单里时(作废的不算),改单位会让数量变成错的;有 BOM 的也不能变成原料 */
+const checkProductUse = async (tx: Tx, input: Row, existing: Row) => {
   const unitChanged = input.unitCode !== existing.unitCode;
   const notMakeable = input.type !== existing.type && !(BOM_PRODUCT_TYPES as readonly string[]).includes(input.type);
   if (!unitChanged && !notMakeable) return;
-  // 和 BOM 保存用同样的锁,避免检查之后才有人把它加进 BOM
+  // 和 BOM、报价、订单保存时的锁互斥,避免检查之后才有人用到它
   await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${existing.id}::uuid FOR NO KEY UPDATE`;
+  const productId = existing.id as string;
   const live = { status: { not: 'VOID' } };
-  const own = await tx.bom.count({ where: { productId: existing.id, ...live } });
+  const own = await tx.bom.count({ where: { productId, ...live } });
   if (own && notMakeable) throw fieldError('type', 'productInBom');
-  if (unitChanged && (own || (await tx.bomLine.count({ where: { productId: existing.id, bom: live } })))) {
-    throw fieldError('unitCode', 'productInBom');
+  if (!unitChanged) return;
+  if (own || (await tx.bomLine.count({ where: { productId, bom: live } }))) throw fieldError('unitCode', 'productInBom');
+  const pending = JSON.stringify({ lines: [{ productId }] });
+  const [change] = await tx.$queryRaw<unknown[]>`
+    SELECT 1 FROM "SalesChange" WHERE status = 'PENDING' AND content @> ${pending}::jsonb LIMIT 1`;
+  if (change || (await tx.salesLine.count({ where: { productId, document: live } }))) {
+    throw fieldError('unitCode', 'productInSales');
   }
 };
 
@@ -133,7 +139,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     orderBy: byCode,
     references: { unitCode: { model: 'unit', key: 'code', label: 'code' } },
     async beforeSave({ tx, input, existing }) {
-      if (existing) await checkBomUse(tx, input, existing);
+      if (existing) await checkProductUse(tx, input, existing);
       if (!input.trackSerial) return;
       const unit = await tx.unit.findUnique({ where: { code: input.unitCode } });
       if (unit && unit.decimals > 0) throw fieldError('trackSerial', 'serialNeedsWholeUnit');

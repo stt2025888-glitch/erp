@@ -16,8 +16,8 @@
 
 ```
 packages/shared   字段校验、权限清单、接口类型,前后端共用。先改这里
-apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/bom 物料清单,src/auth 登录
-apps/web          前端。src/master 基础资料通用页面,src/bom 物料清单,src/pages 其他页面,src/i18n.ts 全部界面文字
+apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/bom 物料清单,src/sales 报价和订单,src/auth 登录
+apps/web          前端。src/master 基础资料通用页面,src/bom 物料清单,src/sales 报价和订单、打印,src/pages 其他页面,src/i18n.ts 全部界面文字
 e2e               在真实浏览器里走完整流程
 scripts           升级演练、压力测试
 ```
@@ -31,6 +31,7 @@ scripts           升级演练、压力测试
 - 打开已有资料先显示只读的资料卡(`RecordView`),点“编辑”才变成表单。列表为空时用 `EmptyList` 说明下一步。产品前面的图标用 `ProductMark`。中文界面文字用全角标点。
 - 首页(`HomePage.tsx`)只放真实数据,每一块按权限显示。新业务模块上线后加到 `ENTRIES`,要能搜索的加到 `QuickSearch.tsx`。
 - 物料清单的规则在 `docs/bom.md`。加工费只有 `bom.cost` 权限能看,新接口和操作记录都不能漏出去。生产单要抄下当时的用料、工序和加工费,不能只引用 BOM。
+- 报价和订单的规则在 `docs/sales.md`。成本、利润和“低于最低利润率”只有 `sales.margin` 权限能看,新接口和操作记录都不能漏出去。已生效的单据由数据库触发器保护,只能走变更。做采购、生产、出货时引用订单明细的 id,并抄下当时的内容。
 - 错误只返回代码,文字在 `i18n.ts` 的 `err.*`,中英文都要有。
 
 ## 数据库迁移

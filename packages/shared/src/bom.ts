@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { compareDecimal, currencyCode, decimal, id, isZero, normalizeDecimal, optionalDecimal, optionalRef, optionalText, ref, text } from './fields.js';
+import { compareDecimal, currencyCode, decimal, fromInteger, id, isZero, optionalDecimal, optionalRef, optionalText, ref, text, toInteger } from './fields.js';
 
 // 物料清单的字段和算法,规则见 docs/bom.md
 
@@ -79,14 +79,6 @@ export const bomFeesSchema = z.object({
     .max(100, 'range'),
 });
 
-const toInteger = (v: string, scale: number) => {
-  const [whole = '0', fraction = ''] = normalizeDecimal(v).split('.');
-  return BigInt(whole + fraction.padEnd(scale, '0'));
-};
-const fromInteger = (v: bigint, scale: number) => {
-  const digits = v.toString().padStart(scale + 1, '0');
-  return normalizeDecimal(scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits);
-};
 const SCALE = 6;
 
 /** 需求量 = 要做的数量 ÷ 每批产量 × 用量 × (1 + 损耗率),按单位的小数位向上取整。全程用整数,没有误差 */

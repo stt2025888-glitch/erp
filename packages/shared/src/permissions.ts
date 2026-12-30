@@ -4,6 +4,12 @@ export const PERMISSIONS = [
   'customer.edit',
   'customer.viewAll', // 查看所有人的客户,并可以转移负责人
   'customer.credit', // 设置信用额度
+  'quotation.view', // 报价单和订单的范围跟客户一样:没有 customer.viewAll 就只看自己客户的
+  'quotation.edit',
+  'order.view',
+  'order.edit',
+  'sales.approve', // 审批报价、订单和变更
+  'sales.margin', // 查看成本和利润,设置参考成本和最低利润率
   'supplier.view',
   'supplier.edit',
   'product.view',

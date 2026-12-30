@@ -36,7 +36,7 @@ export function BomDrawer({
   const [newBomId] = useState(newId);
   const [copyId] = useState(newId);
   const [known, setKnown] = useState<Record<string, BomProduct>>({});
-  const { submit, busy, failure, clearFailure } = useSubmit(form);
+  const { submit, busy, failure, clearFailure, clearErrors } = useSubmit(form);
   const act = useAction();
 
   const record = useQuery({
@@ -120,7 +120,10 @@ export function BomDrawer({
         layout="vertical"
         initialValues={id === null ? { outputQty: '1', lines: [{ id: newId(), scrapPercent: '0' }], operations: [] } : undefined}
         onFinish={save}
-        onValuesChange={() => setDirty(true)}
+        onValuesChange={(changed: Row) => {
+          setDirty(true);
+          clearErrors(changed);
+        }}
       >
         <section className="form-card">
           <h2>{t('sec.basic')}</h2>

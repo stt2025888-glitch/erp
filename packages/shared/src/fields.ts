@@ -74,6 +74,16 @@ export const compareDecimal = (a: string, b: string) => {
   return diff > 0n ? 1 : diff < 0n ? -1 : 0;
 };
 
+/** 把非负十进制字符串放大成整数,用来做没有误差的计算 */
+export const toInteger = (v: string, scale: number) => {
+  const [whole = '0', fraction = ''] = normalizeDecimal(v).split('.');
+  return BigInt(whole + fraction.padEnd(scale, '0'));
+};
+export const fromInteger = (v: bigint, scale: number) => {
+  const digits = v.toString().padStart(scale + 1, '0');
+  return normalizeDecimal(scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits);
+};
+
 export const day = () => z.iso.date({ error: 'date' });
 
 export const email = () =>

@@ -1,0 +1,181 @@
+import { z } from 'zod';
+import {
+  compareDecimal,
+  currencyCode,
+  day,
+  decimal,
+  fromInteger,
+  id,
+  isZero,
+  optionalDecimal,
+  optionalRef,
+  optionalText,
+  ref,
+  text,
+  toInteger,
+} from './fields.js';
+import { INCOTERMS } from './resources.js';
+
+// 报价单和销售订单的字段和算法,规则见 docs/sales.md
+
+export const SALES_KINDS = ['quotations', 'orders'] as const;
+export const SALES_STATUSES = ['DRAFT', 'PENDING', 'EFFECTIVE', 'DONE', 'VOID'] as const;
+export const SALES_ACTIONS = ['SUBMIT', 'APPROVE', 'REJECT', 'WITHDRAW', 'VOID', 'COMPLETE', 'REOPEN'] as const;
+/** 要审批的原因。MARGIN 只给能看成本的人看 */
+export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT'] as const;
+export type SalesKind = (typeof SALES_KINDS)[number];
+export type SalesStatus = (typeof SALES_STATUSES)[number];
+export type SalesAction = (typeof SALES_ACTIONS)[number];
+export type ApprovalReason = (typeof APPROVAL_REASONS)[number];
+export const SALES_PERMISSION = { quotations: 'quotation', orders: 'order' } as const;
+
+/** 金额最多 14 位整数,和数据库的 Decimal(18,4) 一致 */
+const AMOUNT_WHOLE_DIGITS = 14;
+const zeroIfBlank = (digits: number, scale: number) =>
+  z.preprocess((v) => (v === '' || v == null ? '0' : v), decimal(digits, scale));
+
+const salesLine = z.object({
+  id: id(),
+  productId: ref(),
+  quantity: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
+  unitPrice: decimal(18, 6),
+  remark: optionalText(500),
+});
+const charge = z.object({
+  id: id(),
+  name: text(100),
+  amount: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
+});
+const uniqueIds = (rows: { id: string }[]) => new Set(rows.map((r) => r.id)).size === rows.length;
+
+export const salesSchema = z.object({
+  date: day(),
+  customerId: ref(),
+  currencyCode: currencyCode(),
+  contactName: optionalText(100),
+  shipTo: optionalText(1000),
+  customerRef: optionalText(100),
+  tradeTerm: z.enum(INCOTERMS, { error: 'invalid' }).nullish().transform((v) => v ?? null),
+  loadingPortId: optionalRef(),
+  destinationPortId: optionalRef(),
+  paymentTermId: optionalRef(),
+  bankAccountId: optionalRef(),
+  validUntil: day().nullish().transform((v) => v ?? null),
+  deliveryDate: day().nullish().transform((v) => v ?? null),
+  leadTime: optionalText(200),
+  tolerancePercent: zeroIfBlank(5, 2).refine((v) => compareDecimal(v, '100') <= 0, 'range'),
+  discount: zeroIfBlank(18, 4),
+  remark: optionalText(2000),
+  internalNote: optionalText(2000),
+  lines: z.array(salesLine).max(200, 'range').refine(uniqueIds, 'duplicate').default([]),
+  charges: z.array(charge).max(20, 'range').refine(uniqueIds, 'duplicate').default([]),
+});
+export type SalesInput = z.output<typeof salesSchema>;
+
+/** 提交(包括变更)前必须填好的内容 */
+export function missingForSubmit(kind: SalesKind, v: SalesInput) {
+  const missing: { path: string; code: string }[] = [];
+  if (v.lines.length === 0) missing.push({ path: 'lines', code: 'salesNoLines' });
+  if (!v.tradeTerm) missing.push({ path: 'tradeTerm', code: 'required' });
+  if (!v.paymentTermId) missing.push({ path: 'paymentTermId', code: 'required' });
+  const until = kind === 'quotations' ? 'validUntil' : 'deliveryDate';
+  if (!v[until]) missing.push({ path: until, code: 'required' });
+  else if (v[until]! < v.date) missing.push({ path: until, code: 'beforeDate' });
+  return missing;
+}
+
+export const productCostSchema = z.object({ cost: optionalDecimal(18, 6) });
+export const salesSettingSchema = z.object({
+  minMarginPercent: z.preprocess(
+    (v) => (v === '' || v === undefined ? null : v),
+    decimal(5, 2)
+      .refine((v) => compareDecimal(v, '100') < 0, 'range')
+      .nullable(),
+  ),
+});
+
+const pow10 = (n: number) => 10n ** BigInt(n);
+
+/** 两数相乘后四舍五入到指定小数位。a 最多 6 位小数,b 最多 8 位 */
+export const multiply = (a: string, b: string, decimals: number) => {
+  const divisor = pow10(14 - decimals);
+  return fromInteger((toInteger(a, 6) * toInteger(b, 8) + divisor / 2n) / divisor, decimals);
+};
+
+export interface Totals {
+  amounts: string[];
+  goods: string;
+  charges: string;
+  total: string;
+}
+/** 金额 = 数量 × 单价,逐行四舍五入再相加。折扣大于货款时 total 为 null */
+export function salesTotals(
+  v: { lines: { quantity: string; unitPrice: string }[]; charges: { amount: string }[]; discount: string },
+  decimals: number,
+): Totals | null {
+  const amounts = v.lines.map((l) => multiply(l.quantity, l.unitPrice, decimals));
+  const sum = (list: string[]) => list.reduce((s, a) => s + toInteger(a, 4), 0n);
+  const goods = sum(amounts);
+  const charges = sum(v.charges.map((c) => c.amount));
+  const net = goods - toInteger(v.discount, 4);
+  if (net < 0n) return null;
+  return {
+    amounts,
+    goods: fromInteger(goods, 4),
+    charges: fromInteger(charges, 4),
+    total: fromInteger(net + charges, 4),
+  };
+}
+export const fitsAmount = (v: string) => (v.split('.')[0] ?? '').length <= AMOUNT_WHOLE_DIGITS;
+export const hasScale = (v: string, decimals: number) => (v.split('.')[1] ?? '').length <= decimals;
+
+/**
+ * 这一行的利润率是不是低于最低值。利润率 =(售价 − 成本)÷ 售价,折扣按金额分摊。
+ * 两边都乘开成整数再比较,没有误差。
+ */
+export function belowMargin(p: {
+  amount: string;
+  quantity: string;
+  /** 本位币的单位成本 */
+  unitCost: string;
+  rate: string;
+  goods: string;
+  discount: string;
+  minMarginPercent: string;
+}) {
+  const goods = toInteger(p.goods, 4);
+  const revenue =
+    toInteger(p.amount, 4) *
+    toInteger(p.rate, 8) *
+    (goods - toInteger(p.discount, 4)) *
+    (toInteger('100', 2) - toInteger(p.minMarginPercent, 2)); // 小数位 4 + 8 + 4 + 2 = 18
+  const cost = toInteger(p.unitCost, 6) * toInteger(p.quantity, 4) * goods * 100n; // 6 + 4 + 4 = 14
+  return revenue < cost * pow10(4);
+}
+
+const ONES = [
+  '', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'ELEVEN', 'TWELVE',
+  'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN',
+];
+const TENS = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
+const GROUPS = ['', 'THOUSAND', 'MILLION', 'BILLION', 'TRILLION'];
+const underThousand = (n: number): string => {
+  if (n >= 100) {
+    const rest = underThousand(n % 100);
+    return `${ONES[Math.floor(n / 100)]} HUNDRED${rest && ` AND ${rest}`}`;
+  }
+  if (n < 20) return ONES[n]!;
+  return TENS[Math.floor(n / 10)]! + (n % 10 ? `-${ONES[n % 10]}` : '');
+};
+/** 外贸单据上的英文大写金额,例:SAY US DOLLAR ONE THOUSAND AND 50/100 ONLY */
+export function amountInWords(amount: string, currencyName: string, decimals: number) {
+  const [whole = '0', fraction = ''] = amount.split('.');
+  const parts: string[] = [];
+  for (let rest = BigInt(whole), i = 0; rest > 0n; rest /= 1000n, i++) {
+    const n = Number(rest % 1000n);
+    if (n) parts.unshift([underThousand(n), GROUPS[i]].filter(Boolean).join(' '));
+  }
+  const cents = fraction.padEnd(decimals, '0');
+  const tail = /[1-9]/.test(cents) ? ` AND ${cents}/1${'0'.repeat(decimals)}` : '';
+  return `SAY ${currencyName.toUpperCase()} ${parts.join(' ') || 'ZERO'}${tail} ONLY`;
+}
