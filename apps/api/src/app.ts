@@ -13,6 +13,8 @@ import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
 import { MasterController } from './master/master.controller.js';
 import { MasterService } from './master/master.service.js';
+import { CostsController, CostsService } from './sales/costs.js';
+import { SalesController, SalesService } from './sales/sales.js';
 import { AccessService, RolesController, UsersController } from './system/access.js';
 import { CompanyController, CompanyService } from './system/company.js';
 import { QueriesController } from './system/queries.js';
@@ -26,6 +28,8 @@ import { QueriesController } from './system/queries.js';
     QueriesController,
     MasterController,
     BomController,
+    SalesController,
+    CostsController,
   ],
   providers: [
     Db,
@@ -34,6 +38,8 @@ import { QueriesController } from './system/queries.js';
     AccessService,
     MasterService,
     BomService,
+    SalesService,
+    CostsService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
   ],

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ApartmentOutlined,
   AppstoreOutlined,
+  FileTextOutlined,
   GlobalOutlined,
   HomeOutlined,
   SettingOutlined,
@@ -22,6 +23,9 @@ import { CompanyPage } from './pages/CompanyPage';
 import { HomePage } from './pages/HomePage';
 import { RolesPage } from './pages/RolesPage';
 import { UsersPage } from './pages/UsersPage';
+import { CostsPage } from './sales/CostsPage';
+import { SalesPage } from './sales/SalesPage';
+import { SalesPrint } from './sales/SalesPrint';
 import { Monogram } from './ui';
 
 interface Page {
@@ -38,6 +42,15 @@ const master = (key: (typeof RESOURCE_KEYS)[number]): Page => ({
 
 /** 菜单和页面的唯一清单。新模块在这里加一组 */
 const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
+  {
+    group: 'nav.sales',
+    icon: <FileTextOutlined />,
+    pages: [
+      { key: 'quotations', permission: 'quotation.view', element: <SalesPage key="quotations" kind="quotations" /> },
+      { key: 'orders', permission: 'order.view', element: <SalesPage key="orders" kind="orders" /> },
+      { key: 'sales-costs', permission: 'sales.margin', element: <CostsPage /> },
+    ],
+  },
   { group: 'nav.partners', icon: <TeamOutlined />, pages: [master('customers'), master('suppliers')] },
   {
     group: 'nav.goods',
@@ -110,7 +123,12 @@ export function Root() {
   if (setup.data?.needed) return <Setup currencies={setup.data.currencies} />;
   if (!me.data) return <Login />;
   if (me.data.mustChangePassword) return <ChangePassword forced />;
-  return <Shell />;
+  return (
+    <Routes>
+      <Route path="/print/:kind/:id" element={<SalesPrint />} />
+      <Route path="*" element={<Shell />} />
+    </Routes>
+  );
 }
 
 function Shell() {

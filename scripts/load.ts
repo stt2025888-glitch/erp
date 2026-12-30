@@ -1,5 +1,6 @@
 /**
- * 模拟 100 人同时使用:每人各自登录,持续查列表、开资料、新建和修改,共 20 秒。
+ * 模拟 100 人同时使用:每人各自登录,持续查列表、开资料、新建和修改,并录订单、提交,共 20 秒。
+ * 会建立订单,所以会锁定本位币。
  * 只能对测试环境执行,会产生大量测试资料。
  *
  *   BASE_URL=http://localhost:3000 USERNAME_=boss PASSWORD=… npm run test:load
@@ -30,6 +31,25 @@ async function call(kind: string, cookie: string, method: string, path: string, 
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** 开始前准备好的 20 个客户和一个付款条件 */
+let customers: { id: string }[] = [];
+let paymentTermId = '';
+let baseCurrency = '';
+async function prepare() {
+  const { headers } = await call('login', '', 'POST', '/auth/login', credentials);
+  const cookie = headers.getSetCookie()[0]!.split(';')[0]!;
+  const me = (await call('open', cookie, 'GET', '/auth/me')).body;
+  baseCurrency = me.company.baseCurrencyCode;
+  paymentTermId = (await call('open', cookie, 'GET', '/lookups')).body.paymentTerms[0].id;
+  customers = await Promise.all(
+    Array.from({ length: 20 }, async () => {
+      const id = randomUUID();
+      const input = { id, name: `Load ${id}`, country: 'US', currencyCode: baseCurrency, ownerId: me.id, creditLimit: '99999999' };
+      return (await call('create', cookie, 'POST', '/master/customers', input)).body;
+    }),
+  );
+}
+
 async function person(end: number) {
   const { ok, headers } = await call('login', '', 'POST', '/auth/login', credentials);
   if (!ok) return;
@@ -46,11 +66,27 @@ async function person(end: number) {
       codes.push(created.body.code);
       await call('open', cookie, 'GET', `/master/products/${created.body.id}`);
       await call('update', cookie, 'PATCH', `/master/products/${created.body.id}`, { version: 1, nameEn: 'Load' });
+      const order = await call('order', cookie, 'POST', '/sales/orders', {
+        id: randomUUID(),
+        date: new Date().toISOString().slice(0, 10),
+        customerId: customers[Math.floor(Math.random() * customers.length)]!.id,
+        currencyCode: baseCurrency,
+        tradeTerm: 'FOB',
+        paymentTermId,
+        deliveryDate: '2099-12-31',
+        lines: Array.from({ length: 5 }, () => ({ id: randomUUID(), productId: created.body.id, quantity: '10', unitPrice: '1.25' })),
+      });
+      if (order.ok) {
+        codes.push(order.body.code);
+        await call('submit', cookie, 'POST', `/sales/orders/${order.body.id}/status`, { version: 1, action: 'SUBMIT' });
+        await call('list', cookie, 'GET', '/sales/orders');
+      }
     }
     await pause(300 + Math.random() * 700); // 真人操作之间会停顿,这里已经比真人快很多
   }
 }
 
+await prepare();
 const end = Date.now() + SECONDS * 1000;
 await Promise.all(Array.from({ length: USERS }, () => person(end)));
 

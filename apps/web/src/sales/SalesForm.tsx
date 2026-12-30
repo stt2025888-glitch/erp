@@ -1,0 +1,384 @@
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import { INCOTERMS, multiply, salesTotals, type BomProduct, type SalesKind } from '@erp/shared';
+import { api, newId, useLookups, useMe, type Row } from '../api';
+import { ProductSelect } from '../bom/ProductSelect';
+import { useI18n } from '../i18n';
+import { SourceSelect } from '../master/fields';
+import { grouped } from '../ui';
+import { CustomerSelect, DateItem, type CustomerOption } from './common';
+import { TotalsBox } from './SalesView';
+
+const isNumber = (v: unknown): v is string => typeof v === 'string' && /^\d{1,14}(\.\d{1,6})?$/.test(v);
+
+/** 报价单和订单共用的表单内容。fixed 表示正在变更:客户、币种和日期不能改 */
+export function SalesForm({
+  kind,
+  fixed,
+  doc,
+  known,
+  onKnown,
+}: {
+  kind: SalesKind;
+  fixed: boolean;
+  doc?: Row;
+  known: Record<string, BomProduct>;
+  onKnown: (p: BomProduct) => void;
+}) {
+  const { t } = useI18n();
+  const form = Form.useFormInstance();
+  const customerId: string | undefined = Form.useWatch('customerId');
+  const currency: string | undefined = Form.useWatch('currencyCode');
+  const customer = useQuery({
+    queryKey: ['options', 'customer', kind, customerId],
+    queryFn: async () => (await api<CustomerOption[]>('GET', `/sales/${kind}/options/customers?id=${customerId}`))[0] ?? null,
+    enabled: Boolean(customerId),
+  }).data;
+  const banks = useQuery({
+    queryKey: ['options', 'banks', kind],
+    queryFn: () => api<Row[]>('GET', `/sales/${kind}/options/banks`),
+    enabled: kind === 'orders',
+  }).data;
+
+  const address = (a: CustomerOption['addresses'][number]) => [a.consignee, a.address].filter(Boolean).join('\n');
+  /** 换客户时带出他的交易条件,之后仍可以在这张单上改 */
+  const pickCustomer = (c: CustomerOption) =>
+    form.setFieldsValue({
+      currencyCode: c.currencyCode,
+      tradeTerm: c.tradeTerm,
+      destinationPortId: c.destinationPortId,
+      paymentTermId: c.paymentTermId,
+      contactName: c.contacts[0]?.name ?? '',
+      shipTo: c.addresses[0] ? address(c.addresses[0]) : '',
+      bankAccountId: null,
+    });
+  const bankOptions = (selected?: string | null) =>
+    (banks ?? [])
+      .filter((b) => b.id === selected || (b.active && b.currencyCode === currency))
+      .map((b) => ({ value: b.id, label: `${b.code} ${b.bankName}` }));
+  const bankId = Form.useWatch('bankAccountId');
+
+  return (
+    <>
+      <section className="form-card">
+        <h2>{t('sec.basic')}</h2>
+        <GridRow gutter={16}>
+          <Col xs={24} md={12}>
+            <Form.Item name="customerId" label={t('f.customer')} required>
+              <CustomerSelect kind={kind} disabled={fixed} onPick={pickCustomer} />
+            </Form.Item>
+          </Col>
+          <Col xs={12} md={6}>
+            <DateItem name="date" label="f.documentDate" required disabled={fixed} />
+          </Col>
+          <Col xs={12} md={6}>
+            <Form.Item name="currencyCode" label={t('f.currencyCode')} required>
+              <SourceSelect source={{ lookup: 'currencies', by: 'code' }} disabled={fixed} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item name="contactName" label={t('f.contactName')}>
+              <AutoComplete options={(customer?.contacts ?? []).map((c) => ({ value: c.name }))} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item name="customerRef" label={t(kind === 'orders' ? 'f.customerPo' : 'f.customerRef')}>
+              <Input />
+            </Form.Item>
+          </Col>
+          <Col span={24}>
+            <Form.Item
+              name="shipTo"
+              label={t('f.shipTo')}
+              extra={
+                customer &&
+                customer.addresses.length > 1 && (
+                  <>
+                    {t('sales.pickAddress')}
+                    {customer.addresses.map((a) => (
+                      <Button key={a.id} type="link" size="small" onClick={() => form.setFieldValue('shipTo', address(a))}>
+                        {a.label}
+                      </Button>
+                    ))}
+                  </>
+                )
+              }
+            >
+              <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} />
+            </Form.Item>
+          </Col>
+        </GridRow>
+      </section>
+
+      <section className="form-card">
+        <h2>{t('sec.trade')}</h2>
+        <GridRow gutter={16}>
+          <Col xs={24} md={8}>
+            <Form.Item name="tradeTerm" label={t('f.tradeTerm')} required>
+              <SourceSelect source={{ enum: INCOTERMS }} />
+            </Form.Item>
+          </Col>
+          <Col xs={12} md={8}>
+            <Form.Item name="loadingPortId" label={t('f.loadingPortId')}>
+              <SourceSelect source={{ lookup: 'ports', by: 'id' }} allowClear />
+            </Form.Item>
+          </Col>
+          <Col xs={12} md={8}>
+            <Form.Item name="destinationPortId" label={t('f.destinationPortId')}>
+              <SourceSelect source={{ lookup: 'ports', by: 'id' }} allowClear />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={8}>
+            <Form.Item name="paymentTermId" label={t('f.paymentTermId')} required>
+              <SourceSelect source={{ lookup: 'paymentTerms', by: 'id' }} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={8}>
+            <DateItem
+              name={kind === 'quotations' ? 'validUntil' : 'deliveryDate'}
+              label={kind === 'quotations' ? 'f.validUntil' : 'f.deliveryDate'}
+              required
+            />
+          </Col>
+          {kind === 'orders' && (
+            <Col xs={24} md={8}>
+              <Form.Item name="tolerancePercent" label={t('f.tolerancePercent')}>
+                <InputNumber stringMode controls={false} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          )}
+          {kind === 'orders' && (
+            <Col xs={24} md={12}>
+              <Form.Item name="bankAccountId" label={t('f.bankAccountId')}>
+                <Select allowClear placeholder={t('ui.select')} options={bankOptions(bankId)} popupMatchSelectWidth={false} />
+              </Form.Item>
+            </Col>
+          )}
+          <Col xs={24} md={kind === 'orders' ? 12 : 8}>
+            <Form.Item name="leadTime" label={t('f.leadTime')} extra={t('hint.leadTime')}>
+              <Input />
+            </Form.Item>
+          </Col>
+        </GridRow>
+      </section>
+
+      <section className="form-card">
+        <h2>{t('sales.lines')}</h2>
+        <Lines kind={kind} known={known} onKnown={onKnown} />
+        <Money kind={kind} fixedRate={fixed ? doc : undefined} />
+      </section>
+
+      <section className="form-card">
+        <h2>{t('sales.notes')}</h2>
+        <GridRow gutter={16}>
+          <Col xs={24} md={12}>
+            <Form.Item name="remark" label={t('f.printRemark')}>
+              <Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item name="internalNote" label={t('f.internalNote')}>
+              <Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} />
+            </Form.Item>
+          </Col>
+        </GridRow>
+      </section>
+    </>
+  );
+}
+
+const useDecimals = () => {
+  const lookups = useLookups().data;
+  return (code?: string) => (lookups?.currencies.find((c) => c.code === code) as Row | undefined)?.decimals ?? 2;
+};
+
+/** 跟着所选的产品显示它的单位 */
+function Unit({ known, index }: { known: Record<string, BomProduct>; index: number }) {
+  const productId = Form.useWatch(['lines', index, 'productId']);
+  return <span className="muted">{known[productId]?.unitCode ?? ''}</span>;
+}
+
+function Amount({ index }: { index: number }) {
+  const line: Row | undefined = Form.useWatch(['lines', index]);
+  const decimals = useDecimals()(Form.useWatch('currencyCode'));
+  if (!isNumber(line?.quantity) || !isNumber(line?.unitPrice)) return <span className="cell-text muted">–</span>;
+  return <b className="cell-text num">{grouped(multiply(line.quantity, line.unitPrice, decimals))}</b>;
+}
+
+function Lines({
+  kind,
+  known,
+  onKnown,
+}: {
+  kind: SalesKind;
+  known: Record<string, BomProduct>;
+  onKnown: (p: BomProduct) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Form.List name="lines">
+      {(rows, { add, remove }, { errors }) => (
+        <>
+          <Table
+            className="edit-table"
+            size="small"
+            rowKey="key"
+            pagination={false}
+            dataSource={rows}
+            scroll={{ x: 900 }}
+            locale={{ emptyText: t('err.salesNoLines') }}
+            columns={[
+              { title: '', width: 40, render: (_, __, i) => <span className="cell-text muted num">{i + 1}</span> },
+              {
+                title: t('f.product'),
+                render: (_, r) => (
+                  <>
+                    <Form.Item name={[r.name, 'id']} hidden noStyle>
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name={[r.name, 'productId']}>
+                      <ProductSelect
+                        url={`/sales/${kind}/options/products`}
+                        aria-label={t('f.product')}
+                        known={known}
+                        onPick={onKnown}
+                      />
+                    </Form.Item>
+                  </>
+                ),
+              },
+              {
+                title: t('f.salesQuantity'),
+                width: 150,
+                render: (_, r) => (
+                  <Form.Item name={[r.name, 'quantity']}>
+                    <InputNumber
+                      aria-label={t('f.salesQuantity')}
+                      stringMode
+                      controls={false}
+                      suffix={<Unit known={known} index={r.name} />}
+                    />
+                  </Form.Item>
+                ),
+              },
+              {
+                title: t('f.unitPrice'),
+                width: 130,
+                render: (_, r) => (
+                  <Form.Item name={[r.name, 'unitPrice']}>
+                    <InputNumber aria-label={t('f.unitPrice')} stringMode controls={false} />
+                  </Form.Item>
+                ),
+              },
+              { title: t('f.amount'), width: 130, align: 'right', render: (_, r) => <Amount index={r.name} /> },
+              {
+                title: t('f.remark'),
+                width: 170,
+                render: (_, r) => (
+                  <Form.Item name={[r.name, 'remark']}>
+                    <Input aria-label={t('f.remark')} />
+                  </Form.Item>
+                ),
+              },
+              {
+                width: 52,
+                render: (_, r) => (
+                  <Button
+                    type="text"
+                    icon={<DeleteOutlined />}
+                    aria-label={t('act.remove')}
+                    title={t('act.remove')}
+                    onClick={() => remove(r.name)}
+                  />
+                ),
+              },
+            ]}
+          />
+          <Form.ErrorList errors={errors} />
+          <Button icon={<PlusOutlined />} onClick={() => add({ id: newId() })} style={{ marginBottom: 18 }}>
+            {t('sales.addLine')}
+          </Button>
+        </>
+      )}
+    </Form.List>
+  );
+}
+
+/** 折扣、其他费用和合计。这里算的只给人看,保存时以后端算的为准 */
+function Money({ kind, fixedRate }: { kind: SalesKind; fixedRate?: Row }) {
+  const { t } = useI18n();
+  const base = useMe().data!.company.baseCurrencyCode;
+  const lines: Row[] = Form.useWatch('lines') ?? [];
+  const charges: Row[] = Form.useWatch('charges') ?? [];
+  const discount: unknown = Form.useWatch('discount');
+  const currency: string | undefined = Form.useWatch('currencyCode');
+  const date: string | undefined = Form.useWatch('date');
+  const decimalsOf = useDecimals();
+  const found = useQuery({
+    queryKey: ['options', 'rate', kind, currency, date],
+    queryFn: () =>
+      api<{ rate: string | null; rateDate: string | null }>('GET', `/sales/${kind}/options/rate?currencyCode=${currency}&date=${date}`),
+    enabled: !fixedRate && Boolean(currency && date),
+  }).data;
+  const rate = fixedRate ? { rate: fixedRate.rate, rateDate: fixedRate.rateDate } : found;
+
+  const totals = salesTotals(
+    {
+      lines: lines.filter((l) => isNumber(l?.quantity) && isNumber(l?.unitPrice)) as never,
+      charges: charges.filter((c) => isNumber(c?.amount)) as never,
+      discount: isNumber(discount) ? discount : '0',
+    },
+    decimalsOf(currency),
+  );
+  const money = (v: string) => <span className="num">{`${grouped(v)} ${currency ?? ''}`}</span>;
+  return (
+    <div className="money">
+      <div>
+        <Form.Item name="discount" label={t('f.discount')} extra={t('hint.discount')} style={{ maxWidth: 220 }}>
+          <InputNumber stringMode controls={false} style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.List name="charges">
+          {(rows, { add, remove }) => (
+            <>
+              {rows.map((r) => (
+                <div className="charge-row" key={r.key}>
+                  <Form.Item name={[r.name, 'id']} hidden noStyle>
+                    <Input />
+                  </Form.Item>
+                  <Form.Item name={[r.name, 'name']}>
+                    <Input aria-label={t('f.chargeName')} placeholder={t('f.chargeName')} />
+                  </Form.Item>
+                  <Form.Item name={[r.name, 'amount']}>
+                    <InputNumber aria-label={t('f.amount')} placeholder={t('f.amount')} stringMode controls={false} style={{ width: '100%' }} />
+                  </Form.Item>
+                  <Button
+                    type="text"
+                    icon={<DeleteOutlined />}
+                    aria-label={t('act.remove')}
+                    title={t('act.remove')}
+                    onClick={() => remove(r.name)}
+                  />
+                </div>
+              ))}
+              <Button icon={<PlusOutlined />} onClick={() => add({ id: newId() })} style={{ marginBottom: 18 }}>
+                {t('sales.addCharge')}
+              </Button>
+            </>
+          )}
+        </Form.List>
+      </div>
+      <TotalsBox
+        rows={totals ? [[t('sales.goods'), money(totals.goods)]] : []}
+        total={totals ? money(totals.total) : t('err.discountTooLarge')}
+        note={
+          currency && currency !== base && rate
+            ? rate.rate === null
+              ? t('sales.noRate')
+              : `${totals ? `${t('sales.inBase')} ${grouped(multiply(totals.total, rate.rate!, decimalsOf(base)))} ${base} · ` : ''}${t('sales.rateLine', { rate: rate.rate!, date: rate.rateDate! })}`
+            : undefined
+        }
+      />
+    </div>
+  );
+}

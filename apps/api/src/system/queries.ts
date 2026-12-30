@@ -1,11 +1,21 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { can, day, id as idField } from '@erp/shared';
+import { can, day, id as idField, type Permission } from '@erp/shared';
 import { z } from 'zod';
 import { toAuditEntry, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { BOM_FEES } from '../bom/bom.js';
 import { Db } from '../db.js';
 import { parse } from '../errors.js';
+import { PRODUCT_COSTS, SALES_SETTINGS } from '../sales/costs.js';
+
+/** 带价格或成本的记录,只给有相应权限的人看 */
+const RESTRICTED: [string, Permission][] = [
+  [BOM_FEES, 'bom.cost'],
+  [PRODUCT_COSTS, 'sales.margin'],
+  [SALES_SETTINGS, 'sales.margin'],
+  ['quotations', 'quotation.view'],
+  ['orders', 'order.view'],
+];
 
 const auditQuery = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
@@ -49,8 +59,7 @@ export class QueriesController {
     const localMidnight = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + tz * 60_000);
     const where = {
       entity,
-      // 加工费的记录只给能看成本的人
-      ...(!can(actor.permissions, 'bom.cost') && { NOT: { entity: BOM_FEES } }),
+      NOT: { entity: { in: RESTRICTED.filter(([, p]) => !can(actor.permissions, p)).map(([e]) => e) } },
       userId,
       ...(q && { label: { contains: q, mode: 'insensitive' as const } }),
       ...((from || to) && {

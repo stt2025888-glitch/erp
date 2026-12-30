@@ -1,0 +1,1061 @@
+import { Body, Controller, Get, HttpCode, Injectable, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  belowMargin,
+  can,
+  currencyCode as currencyField,
+  day,
+  fitsAmount,
+  hasScale,
+  id as idField,
+  isZero,
+  missingForSubmit,
+  multiply,
+  SALES_ACTIONS,
+  SALES_KINDS,
+  SALES_PERMISSION,
+  SALES_STATUSES,
+  salesSchema,
+  salesTotals,
+  optionalText,
+  text,
+  type ApprovalReason,
+  type Permission,
+  type SalesInput,
+  type SalesKind,
+} from '@erp/shared';
+import { z } from 'zod';
+import { diff, toAuditEntry, writeAudit, type Actor, type Changes } from '../audit.js';
+import { CurrentActor } from '../auth/auth.guard.js';
+import { Db, type Tx } from '../db.js';
+import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { lockBaseCurrency } from '../system/company.js';
+
+// 报价单和销售订单。业务规则见 docs/sales.md,字段和金额算法在 @erp/shared 的 sales.ts
+
+const DB_KIND = { quotations: 'QUOTATION', orders: 'ORDER' } as const;
+const PREFIX = { quotations: 'QT', orders: 'SO' } as const;
+
+const versionInput = z.object({ version: z.number().int().min(1) });
+const newIdInput = z.object({ id: idField() });
+const statusInput = versionInput.extend({ action: z.enum(SALES_ACTIONS), note: optionalText(500) });
+const changeInput = versionInput.extend({ id: idField(), reason: text(500) });
+const convertInput = newIdInput.extend({ date: day() });
+const listQuery = z.object({
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  q: z.string().trim().max(100).default(''),
+  /** 默认不列作废的。PENDING 也包括有变更等待审批的 */
+  status: z.enum([...SALES_STATUSES, 'all']).optional(),
+  customerId: idField().optional(),
+});
+const optionQuery = z.object({ q: z.string().trim().max(100).default(''), id: idField().optional() });
+const rateQuery = z.object({ currencyCode: currencyField(), date: day() });
+
+const full = {
+  lines: { orderBy: { position: 'asc' } },
+  changes: { orderBy: { createdAt: 'desc' } },
+  customer: { select: { ownerId: true } },
+  source: { select: { id: true, code: true } },
+  orders: { select: { id: true, code: true, status: true, date: true }, orderBy: { code: 'asc' } },
+} as const satisfies Prisma.SalesDocumentInclude;
+type FullDocument = Prisma.SalesDocumentGetPayload<{ include: typeof full }>;
+
+/** 单据的完整内容:金额是字符串,日期是 YYYY-MM-DD。数据库、变更记录和接口都用这一种形状 */
+interface Content {
+  date: string;
+  customerId: string;
+  customerCode: string;
+  customerName: string;
+  customerCountry: string;
+  ownerName: string;
+  contactName: string;
+  shipTo: string;
+  customerRef: string;
+  currencyCode: string;
+  currencyDecimals: number;
+  baseCurrencyCode: string;
+  rate: string | null;
+  rateDate: string | null;
+  tradeTerm: string | null;
+  loadingPortId: string | null;
+  loadingPort: string;
+  destinationPortId: string | null;
+  destinationPort: string;
+  paymentTermId: string | null;
+  paymentTerm: PaymentTermCopy | null;
+  bankAccountId: string | null;
+  bank: Record<string, string> | null;
+  seller: Record<string, string>;
+  validUntil: string | null;
+  deliveryDate: string | null;
+  leadTime: string;
+  tolerancePercent: string;
+  charges: { id: string; name: string; amount: string }[];
+  goodsAmount: string;
+  discount: string;
+  total: string;
+  baseTotal: string | null;
+  remark: string;
+  internalNote: string;
+  lines: ContentLine[];
+}
+interface PaymentTermCopy {
+  code: string;
+  nameZh: string;
+  nameEn: string;
+  depositPercent: string;
+  balanceTrigger: string;
+  balanceDays: number;
+}
+interface ContentLine {
+  id: string;
+  productId: string;
+  productCode: string;
+  nameZh: string;
+  nameEn: string;
+  spec: string;
+  specEn: string;
+  hsCode: string;
+  unitCode: string;
+  quantity: string;
+  unitPrice: string;
+  amount: string;
+  unitCost: string | null;
+  remark: string;
+  sourceLineId: string | null;
+}
+
+const dayOf = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
+const toDate = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`) : null);
+
+const contentOf = (d: FullDocument): Content => ({
+  date: dayOf(d.date)!,
+  customerId: d.customerId,
+  customerCode: d.customerCode,
+  customerName: d.customerName,
+  customerCountry: d.customerCountry,
+  ownerName: d.ownerName,
+  contactName: d.contactName,
+  shipTo: d.shipTo,
+  customerRef: d.customerRef,
+  currencyCode: d.currencyCode,
+  currencyDecimals: d.currencyDecimals,
+  baseCurrencyCode: d.baseCurrencyCode,
+  rate: d.rate?.toFixed() ?? null,
+  rateDate: dayOf(d.rateDate),
+  tradeTerm: d.tradeTerm,
+  loadingPortId: d.loadingPortId,
+  loadingPort: d.loadingPort,
+  destinationPortId: d.destinationPortId,
+  destinationPort: d.destinationPort,
+  paymentTermId: d.paymentTermId,
+  paymentTerm: d.paymentTerm as unknown as PaymentTermCopy | null,
+  bankAccountId: d.bankAccountId,
+  bank: d.bank as Content['bank'],
+  seller: d.seller as Content['seller'],
+  validUntil: dayOf(d.validUntil),
+  deliveryDate: dayOf(d.deliveryDate),
+  leadTime: d.leadTime,
+  tolerancePercent: d.tolerancePercent.toFixed(),
+  charges: d.charges as Content['charges'],
+  goodsAmount: d.goodsAmount.toFixed(),
+  discount: d.discount.toFixed(),
+  total: d.total.toFixed(),
+  baseTotal: d.baseTotal?.toFixed() ?? null,
+  remark: d.remark,
+  internalNote: d.internalNote,
+  lines: d.lines.map(({ documentId: _, position: __, ...l }) => ({
+    ...l,
+    quantity: l.quantity.toFixed(),
+    unitPrice: l.unitPrice.toFixed(),
+    amount: l.amount.toFixed(),
+    unitCost: l.unitCost?.toFixed() ?? null,
+  })),
+});
+
+const toRow = ({ lines: _, ...c }: Content) => ({
+  ...c,
+  date: toDate(c.date)!,
+  rateDate: toDate(c.rateDate),
+  validUntil: toDate(c.validUntil),
+  deliveryDate: toDate(c.deliveryDate),
+  paymentTerm: (c.paymentTerm ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull,
+  bank: c.bank ?? Prisma.DbNull,
+});
+
+/** 操作记录里写名称和金额,不写内部 id,也不写成本 */
+const describe = (c: Content) => ({
+  customerId: `${c.customerCode} ${c.customerName}`,
+  date: c.date,
+  contactName: c.contactName,
+  shipTo: c.shipTo,
+  customerRef: c.customerRef,
+  currencyCode: c.currencyCode,
+  rate: c.rate,
+  tradeTerm: c.tradeTerm,
+  loadingPortId: c.loadingPort,
+  destinationPortId: c.destinationPort,
+  paymentTermId: c.paymentTerm?.code ?? '',
+  bankAccountId: c.bank ? `${c.bank.code} ${c.bank.bankName}` : '',
+  validUntil: c.validUntil,
+  deliveryDate: c.deliveryDate,
+  leadTime: c.leadTime,
+  tolerancePercent: c.tolerancePercent,
+  items: c.lines.map((l) =>
+    [`${l.productCode} ${l.nameZh} × ${l.quantity} ${l.unitCode} @ ${l.unitPrice}`, l.remark && `(${l.remark})`]
+      .filter(Boolean)
+      .join(' '),
+  ),
+  charges: c.charges.map((x) => `${x.name}: ${x.amount}`),
+  discount: c.discount,
+  total: `${c.total} ${c.currencyCode}`,
+  remark: c.remark,
+  internalNote: c.internalNote,
+});
+
+/** 整张单据的估计利润。有的行没有成本时只列出行数,不给出会误导人的利润率 */
+function marginOf(c: Content) {
+  const missing = c.lines.filter((l) => l.unitCost === null).length;
+  if (c.rate === null || c.lines.length === 0 || missing) return { missing, cost: null, profit: null, percent: null };
+  const D = Prisma.Decimal;
+  const cost = c.lines.reduce((s, l) => s.plus(new D(l.unitCost!).times(l.quantity)), new D(0));
+  const revenue = new D(c.goodsAmount).minus(c.discount).times(c.rate);
+  const profit = revenue.minus(cost);
+  return {
+    missing,
+    cost: cost.toFixed(2),
+    profit: profit.toFixed(2),
+    percent: revenue.isZero() ? null : profit.div(revenue).times(100).toFixed(2, D.ROUND_DOWN),
+  };
+}
+
+/** 一行的利润率,折扣按金额分摊。只用来显示;要不要审批由 belowMargin 精确判断 */
+function lineMargin(c: Content, l: ContentLine) {
+  if (c.rate === null || l.unitCost === null) return null;
+  const revenue = new Prisma.Decimal(l.amount).times(c.rate).times(new Prisma.Decimal(c.goodsAmount).minus(c.discount));
+  if (revenue.isZero()) return null;
+  const cost = new Prisma.Decimal(l.unitCost).times(l.quantity).times(c.goodsAmount);
+  return revenue.minus(cost).div(revenue).times(100).toFixed(2, Prisma.Decimal.ROUND_DOWN);
+}
+
+const visibleContent = (c: Content, showCost: boolean) => ({
+  ...c,
+  lines: c.lines.map(({ unitCost, ...l }) => ({
+    ...l,
+    ...(showCost && { unitCost, marginPercent: lineMargin(c, { ...l, unitCost }) }),
+  })),
+});
+
+/** 所有接口的返回都经过这里,没有 sales.margin 权限的人拿不到成本和“低于利润率”这个原因 */
+function serialize(d: FullDocument, actor: Actor) {
+  const showCost = can(actor.permissions, 'sales.margin');
+  const content = contentOf(d);
+  const reasons = (list: string[]) => (showCost ? list : list.filter((r) => r !== 'MARGIN'));
+  return {
+    id: d.id,
+    code: d.code,
+    status: d.status,
+    revision: d.revision,
+    version: d.version,
+    statusNote: d.statusNote,
+    approvalReasons: reasons(d.approvalReasons),
+    createdAt: d.createdAt,
+    source: d.source,
+    orders: can(actor.permissions, 'order.view') ? d.orders : [],
+    ...visibleContent(content, showCost),
+    ...(showCost && { margin: marginOf(content) }),
+    changes: d.changes.map((c) => ({
+      id: c.id,
+      status: c.status,
+      revision: c.revision,
+      reason: c.reason,
+      note: c.note,
+      approvalReasons: reasons(c.approvalReasons),
+      createdByName: c.createdByName,
+      createdAt: c.createdAt,
+      decidedByName: c.decidedByName,
+      decidedAt: c.decidedAt,
+      content: visibleContent(c.content as unknown as Content, showCost),
+      before: c.before && visibleContent(c.before as unknown as Content, showCost),
+      ...(showCost && { margin: marginOf(c.content as unknown as Content) }),
+    })),
+  };
+}
+
+const label = (d: { code: string; customerName: string }) => `${d.code} ${d.customerName}`;
+const scope = (actor: Actor): Prisma.CustomerWhereInput =>
+  can(actor.permissions, 'customer.viewAll') ? {} : { ownerId: actor.id };
+
+type Mode = 'draft' | 'submit' | 'change';
+
+@Injectable()
+export class SalesService {
+  constructor(private readonly db: Db) {}
+
+  async list(actor: Actor, kind: SalesKind, query: unknown) {
+    this.authorize(actor, kind, 'view');
+    const { page, pageSize, q, status, customerId } = parse(listQuery, query);
+    const contains = { contains: q, mode: 'insensitive' as const };
+    const pendingChange = { changes: { some: { status: 'PENDING' } } };
+    const where: Prisma.SalesDocumentWhereInput = {
+      kind: DB_KIND[kind],
+      customer: scope(actor),
+      customerId,
+      AND: [
+        status === undefined
+          ? { status: { not: 'VOID' } }
+          : status === 'PENDING'
+            ? { OR: [{ status }, pendingChange] }
+            : status === 'all'
+              ? {}
+              : { status },
+        q
+          ? {
+              OR: [
+                { code: contains },
+                { customerName: contains },
+                { customerCode: contains },
+                { customerRef: contains },
+                { lines: { some: { OR: [{ productCode: contains }, { nameZh: contains }, { nameEn: contains }] } } },
+              ],
+            }
+          : {},
+      ],
+    };
+    const [rows, total] = await Promise.all([
+      this.db.salesDocument.findMany({
+        where,
+        select: {
+          id: true,
+          code: true,
+          status: true,
+          revision: true,
+          date: true,
+          customerCode: true,
+          customerName: true,
+          customerRef: true,
+          currencyCode: true,
+          total: true,
+          validUntil: true,
+          deliveryDate: true,
+          customer: { select: { owner: { select: { name: true } } } },
+          _count: {
+            select: { changes: { where: { status: 'PENDING' } }, orders: { where: { status: { not: 'VOID' } } } },
+          },
+        },
+        orderBy: [{ date: 'desc' }, { code: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.db.salesDocument.count({ where }),
+    ]);
+    return {
+      items: rows.map(({ customer, _count, ...d }) => ({
+        ...d,
+        date: dayOf(d.date),
+        validUntil: dayOf(d.validUntil),
+        deliveryDate: dayOf(d.deliveryDate),
+        total: d.total.toFixed(),
+        ownerName: customer.owner.name,
+        changePending: _count.changes > 0,
+        orderCount: _count.orders,
+      })),
+      total,
+    };
+  }
+
+  async get(actor: Actor, kind: SalesKind, id: string) {
+    this.authorize(actor, kind, 'view');
+    return serialize(await this.find(this.db, actor, kind, id), actor);
+  }
+
+  async history(actor: Actor, kind: SalesKind, id: string) {
+    await this.get(actor, kind, id);
+    const rows = await this.db.auditLog.findMany({
+      where: { entity: kind, entityId: id },
+      orderBy: { id: 'desc' },
+      take: 200,
+    });
+    return rows.map(toAuditEntry);
+  }
+
+  // ───────────── 填单时的选项 ─────────────
+  // 单独提供,这样不需要另外给产品、公司资料或汇率的查看权限
+
+  async customers(actor: Actor, kind: SalesKind, query: unknown) {
+    this.authorize(actor, kind, 'view');
+    const { q, id } = parse(optionQuery, query);
+    const contains = { contains: q, mode: 'insensitive' as const };
+    return this.db.customer.findMany({
+      where: {
+        AND: [
+          scope(actor),
+          id ? { id } : { active: true, OR: [{ code: contains }, { name: contains }, { shortName: contains }] },
+        ],
+      },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        active: true,
+        currencyCode: true,
+        paymentTermId: true,
+        tradeTerm: true,
+        destinationPortId: true,
+        contacts: true,
+        addresses: true,
+      },
+      orderBy: { code: 'asc' },
+      take: 30,
+    });
+  }
+
+  async products(actor: Actor, kind: SalesKind, query: unknown) {
+    this.authorize(actor, kind, 'view');
+    const { q, id } = parse(optionQuery, query);
+    const contains = { contains: q, mode: 'insensitive' as const };
+    return this.db.product.findMany({
+      where: id
+        ? { id }
+        : {
+            active: true,
+            OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }],
+          },
+      select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, active: true },
+      orderBy: { code: 'asc' },
+      take: 30,
+    });
+  }
+
+  async banks(actor: Actor, kind: SalesKind) {
+    this.authorize(actor, kind, 'view');
+    return this.db.companyBankAccount.findMany({
+      select: { id: true, code: true, bankName: true, currencyCode: true, active: true },
+      orderBy: { code: 'asc' },
+    });
+  }
+
+  async rate(actor: Actor, kind: SalesKind, query: unknown) {
+    this.authorize(actor, kind, 'view');
+    const { currencyCode, date } = parse(rateQuery, query);
+    const { baseCurrencyCode } = await this.db.company.findUniqueOrThrow({ where: { id: 1 } });
+    return this.findRate(this.db, currencyCode, baseCurrencyCode, date);
+  }
+
+  // ───────────── 草稿 ─────────────
+
+  async create(actor: Actor, kind: SalesKind, body: unknown) {
+    this.authorize(actor, kind, 'edit');
+    const { id } = parse(newIdInput, body);
+    return this.insert(actor, kind, id, async () => ({ input: parse(salesSchema, body), source: null }));
+  }
+
+  /** 报价单转订单:带出全部内容,成为订单草稿。一张报价单可以转几次 */
+  async convert(actor: Actor, quotationId: string, body: unknown) {
+    this.authorize(actor, 'quotations', 'view');
+    this.authorize(actor, 'orders', 'edit');
+    const { id, date } = parse(convertInput, body);
+    return this.insert(actor, 'orders', id, async (tx) => {
+      const source = await this.find(tx, actor, 'quotations', quotationId);
+      if (source.status !== 'EFFECTIVE') throw new AppError(422, 'salesStatus');
+      if (source.changes.some((c) => c.status === 'PENDING')) throw new AppError(422, 'salesChangePending');
+      // 服务器用 UTC,要等全世界都过了那一天才算过期
+      if (dayOf(source.validUntil)! < new Date(Date.now() - 12 * 3_600_000).toISOString().slice(0, 10)) {
+        throw new AppError(422, 'quotationExpired');
+      }
+      const content = contentOf(source);
+      const input = parse(salesSchema, {
+        ...content,
+        date,
+        customerRef: '',
+        lines: content.lines.map((l) => ({ ...l, id: crypto.randomUUID() })),
+      });
+      return { input, source };
+    });
+  }
+
+  private async insert(
+    actor: Actor,
+    kind: SalesKind,
+    id: string,
+    prepare: (tx: Tx) => Promise<{ input: SalesInput; source: FullDocument | null }>,
+  ) {
+    const alreadyCreated = async () => {
+      const row = await this.db.salesDocument.findUnique({ where: { id }, include: full });
+      if (!row) return null;
+      if (row.createdById !== actor.id || row.kind !== DB_KIND[kind]) throw conflict();
+      return serialize(await this.find(this.db, actor, kind, id), actor);
+    };
+    const created = await alreadyCreated();
+    if (created) return created;
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const { input, source } = await prepare(tx);
+        await lockBaseCurrency(tx);
+        const from = source && contentOf(source);
+        const content = await this.resolve(tx, actor, kind, input, from, 'draft');
+        if (from) content.lines.forEach((l, i) => (l.sourceLineId = from.lines[i]!.id));
+        await tx.salesDocument.create({
+          data: {
+            ...toRow(content),
+            id,
+            kind: DB_KIND[kind],
+            code: await this.nextCode(tx, kind, content.date),
+            sourceId: source?.id ?? null,
+            createdById: actor.id,
+          },
+        });
+        await this.writeLines(tx, id, [], content.lines);
+        const row = await this.find(tx, actor, kind, id);
+        await this.audit(tx, actor, kind, row, 'CREATE', {
+          ...(source && { sourceId: [null, source.code] }),
+          ...diff(null, describe(content)),
+        });
+        return serialize(row, actor);
+      });
+    } catch (e) {
+      // 同一个请求同时到达两次:后到的返回先建好的那张
+      const row = isUniqueViolation(e) ? await alreadyCreated() : null;
+      if (row) return row;
+      throw e;
+    }
+  }
+
+  /** 只有草稿能直接改。只传要改的字段,没传的保留原值 */
+  async update(actor: Actor, kind: SalesKind, id: string, body: unknown) {
+    this.authorize(actor, kind, 'edit');
+    const { version } = parse(versionInput, body);
+    return this.db.$transaction(async (tx) => {
+      const existing = await this.find(tx, actor, kind, id);
+      if (version !== existing.version) throw conflict();
+      if (existing.status !== 'DRAFT') throw new AppError(422, 'salesStatus');
+      const before = contentOf(existing);
+      const input = parse(salesSchema, { ...before, ...(body as object) });
+      const content = await this.resolve(tx, actor, kind, input, before, 'draft');
+      const changes = diff(describe(before), describe(content));
+      if (Object.keys(diff({ ...before }, { ...content })).length === 0) return serialize(existing, actor);
+      await this.bump(tx, existing, toRow(content));
+      await this.writeLines(tx, id, before.lines, content.lines);
+      const row = await this.find(tx, actor, kind, id);
+      if (Object.keys(changes).length) await this.audit(tx, actor, kind, row, 'UPDATE', changes);
+      return serialize(row, actor);
+    });
+  }
+
+  // ───────────── 状态 ─────────────
+
+  async setStatus(actor: Actor, kind: SalesKind, id: string, body: unknown) {
+    const { version, action, note } = parse(statusInput, body);
+    if (action === 'APPROVE' || action === 'REJECT') {
+      this.authorize(actor, kind, 'view');
+      if (!can(actor.permissions, 'sales.approve')) throw forbidden();
+    } else this.authorize(actor, kind, 'edit');
+
+    return this.db.$transaction(async (tx) => {
+      const found = await this.find(tx, actor, kind, id);
+      if (kind === 'orders') await this.lockCustomer(tx, found.customerId);
+      const doc = await this.find(tx, actor, kind, id);
+      if (version !== doc.version) throw conflict();
+      const change = doc.changes.find((c) => c.status === 'PENDING');
+
+      if (doc.status === 'EFFECTIVE' && change) {
+        if (action === 'APPROVE') await this.applyChange(tx, actor, doc, change);
+        else if (action === 'REJECT' || action === 'WITHDRAW') {
+          if (action === 'REJECT' && !note) throw fieldError('note', 'required');
+          await this.bump(tx, doc, {});
+          await tx.salesChange.update({
+            where: { id: change.id },
+            data: {
+              status: action === 'REJECT' ? 'REJECTED' : 'WITHDRAWN',
+              note,
+              decidedByName: actor.name,
+              decidedAt: new Date(),
+            },
+          });
+        } else throw new AppError(422, 'salesChangePending');
+        const row = await this.find(tx, actor, kind, id);
+        await this.audit(tx, actor, kind, row, `CHANGE_${action}`, {
+          ...(action === 'APPROVE' && { revision: [doc.revision, row.revision] }),
+          ...(note && { note: [null, note] }),
+        });
+        return serialize(row, actor);
+      }
+
+      if (action === 'SUBMIT') return this.submit(tx, actor, kind, doc);
+      const from: Record<Exclude<typeof action, 'SUBMIT'>, string[]> = {
+        APPROVE: ['PENDING'],
+        REJECT: ['PENDING'],
+        WITHDRAW: ['PENDING'],
+        VOID: ['DRAFT', 'EFFECTIVE'],
+        COMPLETE: kind === 'orders' ? ['EFFECTIVE'] : [],
+        REOPEN: ['DONE'],
+      };
+      if (!from[action].includes(doc.status)) throw new AppError(422, 'salesStatus');
+      if (!note && (action === 'REJECT' || (action === 'VOID' && doc.status === 'EFFECTIVE'))) {
+        throw fieldError('note', 'required');
+      }
+      const status = {
+        APPROVE: 'EFFECTIVE',
+        REJECT: 'DRAFT',
+        WITHDRAW: 'DRAFT',
+        VOID: 'VOID',
+        COMPLETE: 'DONE',
+        REOPEN: 'EFFECTIVE',
+      }[action];
+      await this.bump(tx, doc, { status, statusNote: note });
+      const row = await this.find(tx, actor, kind, id);
+      await this.audit(tx, actor, kind, row, action, note ? { note: [null, note] } : {});
+      return serialize(row, actor);
+    });
+  }
+
+  private async submit(tx: Tx, actor: Actor, kind: SalesKind, doc: FullDocument) {
+    if (doc.status !== 'DRAFT') throw new AppError(422, 'salesStatus');
+    const before = contentOf(doc);
+    const input = parse(salesSchema, before);
+    this.checkComplete(kind, input);
+    // 重新抄一次基础资料并取汇率:草稿可能放了好几天
+    const content = await this.resolve(tx, actor, kind, input, before, 'submit');
+    const reasons = await this.approvalReasons(tx, kind, doc.id, content);
+    const effective = reasons.length === 0 || can(actor.permissions, 'sales.approve');
+    await this.bump(tx, doc, { ...toRow(content), approvalReasons: reasons, statusNote: '' });
+    await this.writeLines(tx, doc.id, before.lines, content.lines);
+    await tx.salesDocument.update({ where: { id: doc.id }, data: { status: effective ? 'EFFECTIVE' : 'PENDING' } });
+    const row = await this.find(tx, actor, kind, doc.id);
+    await this.audit(tx, actor, kind, row, effective ? 'EFFECTIVE' : 'SUBMIT', diff(describe(before), describe(content)));
+    return serialize(row, actor);
+  }
+
+  // ───────────── 变更 ─────────────
+
+  /** 已生效的单据改内容。不用审批就立刻生效,否则保留旧内容等审批 */
+  async change(actor: Actor, kind: SalesKind, id: string, body: unknown) {
+    this.authorize(actor, kind, 'edit');
+    const { version, id: changeId, reason } = parse(changeInput, body);
+    return this.db.$transaction(async (tx) => {
+      const found = await this.find(tx, actor, kind, id);
+      if (kind === 'orders') await this.lockCustomer(tx, found.customerId);
+      const doc = await this.find(tx, actor, kind, id);
+      // 同一个变更重复提交
+      if (doc.changes.some((c) => c.id === changeId)) return serialize(doc, actor);
+      if (version !== doc.version) throw conflict();
+      if (doc.status !== 'EFFECTIVE') throw new AppError(422, 'salesStatus');
+      if (doc.changes.some((c) => c.status === 'PENDING')) throw new AppError(422, 'salesChangePending');
+
+      const before = contentOf(doc);
+      const input = parse(salesSchema, { ...before, ...(body as object) });
+      for (const field of ['customerId', 'currencyCode', 'date'] as const) {
+        if (input[field] !== before[field]) throw fieldError(field, 'immutable');
+      }
+      this.checkComplete(kind, input);
+      const content = await this.resolve(tx, actor, kind, input, before, 'change');
+      if (Object.keys(diff({ ...before }, { ...content })).length === 0) throw new AppError(422, 'salesNoChange');
+
+      const reasons = await this.approvalReasons(tx, kind, id, content);
+      const change = await tx.salesChange.create({
+        data: {
+          id: changeId,
+          documentId: id,
+          status: 'PENDING',
+          reason,
+          content: content as unknown as Prisma.InputJsonValue,
+          approvalReasons: reasons,
+          createdById: actor.id,
+          createdByName: actor.name,
+        },
+      });
+      const effective = reasons.length === 0 || can(actor.permissions, 'sales.approve');
+      if (effective) await this.applyChange(tx, actor, doc, change);
+      else await this.bump(tx, doc, {});
+      const row = await this.find(tx, actor, kind, id);
+      await this.audit(tx, actor, kind, row, effective ? 'CHANGE' : 'CHANGE_SUBMIT', {
+        reason: [null, reason],
+        ...(effective && { revision: [doc.revision, row.revision] }),
+        ...diff(describe(before), describe(content)),
+      });
+      return serialize(row, actor);
+    });
+  }
+
+  /** 审批的是哪些内容,生效的就是哪些内容,所以直接用提交时存下的 content */
+  private async applyChange(tx: Tx, actor: Actor, doc: FullDocument, change: { id: string; content: unknown }) {
+    const before = contentOf(doc);
+    const content = change.content as Content;
+    await tx.$executeRaw`SELECT set_config('erp.sales_change', ${doc.id}, true)`;
+    await this.bump(tx, doc, { ...toRow(content), revision: doc.revision + 1 });
+    await this.writeLines(tx, doc.id, before.lines, content.lines);
+    await tx.salesChange.update({
+      where: { id: change.id },
+      data: {
+        status: 'APPLIED',
+        revision: doc.revision + 1,
+        before: before as unknown as Prisma.InputJsonValue,
+        decidedByName: actor.name,
+        decidedAt: new Date(),
+      },
+    });
+  }
+
+  // ───────────── 内部 ─────────────
+
+  private authorize(actor: Actor, kind: SalesKind, action: 'view' | 'edit') {
+    if (!SALES_KINDS.includes(kind)) throw notFound();
+    if (!can(actor.permissions, `${SALES_PERMISSION[kind]}.${action}` as Permission)) throw forbidden();
+  }
+
+  private async find(client: Db | Tx, actor: Actor, kind: SalesKind, id: string): Promise<FullDocument> {
+    if (!idField().safeParse(id).success) throw notFound();
+    const row = await client.salesDocument.findFirst({
+      where: { id, kind: DB_KIND[kind], customer: scope(actor) },
+      include: full,
+    });
+    if (!row) throw notFound();
+    return row;
+  }
+
+  private checkComplete(kind: SalesKind, input: SalesInput) {
+    const missing = missingForSubmit(kind, input);
+    if (missing.length) throw new AppError(422, 'validation', missing);
+  }
+
+  private async findRate(client: Db | Tx, currencyCode: string, baseCurrencyCode: string, date: string) {
+    if (currencyCode === baseCurrencyCode) return { rate: '1', rateDate: null };
+    const row = await client.exchangeRate.findFirst({
+      where: { currencyCode, baseCurrencyCode, active: true, date: { lte: toDate(date)! } },
+      orderBy: { date: 'desc' },
+    });
+    return { rate: row?.rate.toFixed() ?? null, rateDate: dayOf(row?.date ?? null) };
+  }
+
+  /**
+   * 检查引用的资料,抄下当时的名称,算出金额。
+   * 草稿和提交时每次都重新抄;变更时没动过的部分沿用单据上原来的内容和汇率。
+   */
+  private async resolve(
+    tx: Tx,
+    actor: Actor,
+    kind: SalesKind,
+    input: SalesInput,
+    before: Content | null,
+    mode: Mode,
+  ): Promise<Content> {
+    const keep = mode === 'change' ? before : null;
+    /** 引用的资料必须存在。停用的只能留着原来选的,提交时一律不行 */
+    const check = <T extends { active: boolean }>(row: T | null, path: string, unchanged: boolean): T => {
+      if (!row) throw fieldError(path, 'reference');
+      if (!row.active && (mode === 'submit' || !unchanged)) throw fieldError(path, 'referenceInactive');
+      return row;
+    };
+
+    // 服务器用 UTC,留一天余量给东边的时区
+    if (input.date > new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)) throw fieldError('date', 'futureDate');
+    const company = await tx.company.findUniqueOrThrow({ where: { id: 1 }, include: { baseCurrency: true } });
+    const customer = check(
+      await tx.customer.findFirst({
+        where: { AND: [{ id: input.customerId }, scope(actor)] },
+        include: { owner: { select: { name: true } } },
+      }),
+      'customerId',
+      input.customerId === before?.customerId,
+    );
+    const currency = check(
+      await tx.currency.findUnique({ where: { code: input.currencyCode } }),
+      'currencyCode',
+      input.currencyCode === before?.currencyCode,
+    );
+    const port = async (field: 'loadingPort' | 'destinationPort') => {
+      const id = input[`${field}Id`];
+      if (!id) return '';
+      if (keep && keep[`${field}Id`] === id) return keep[field];
+      const row = await tx.port.findUnique({ where: { id } });
+      return check(row, `${field}Id`, before?.[`${field}Id`] === id).nameEn;
+    };
+    const paymentTerm = async (): Promise<PaymentTermCopy | null> => {
+      const id = input.paymentTermId;
+      if (!id) return null;
+      if (keep?.paymentTermId === id) return keep.paymentTerm;
+      const row = check(await tx.paymentTerm.findUnique({ where: { id } }), 'paymentTermId', before?.paymentTermId === id);
+      const { code, nameZh, nameEn, balanceTrigger, balanceDays } = row;
+      return { code, nameZh, nameEn, balanceTrigger, balanceDays, depositPercent: row.depositPercent.toFixed() };
+    };
+    const bank = async () => {
+      const id = kind === 'orders' ? input.bankAccountId : null;
+      if (!id) return null;
+      if (keep?.bankAccountId === id) return keep.bank;
+      const row = await tx.companyBankAccount.findUnique({ where: { id } });
+      const b = check(row, 'bankAccountId', before?.bankAccountId === id);
+      if (b.currencyCode !== input.currencyCode) throw fieldError('bankAccountId', 'bankCurrency');
+      const { code, accountName, accountNo, bankName, bankAddress, swift } = b;
+      return { code, accountName, accountNo, bankName, bankAddress, swift };
+    };
+
+    const { rate, rateDate } = keep ?? (await this.findRate(tx, input.currencyCode, company.baseCurrencyCode, input.date));
+    if (rate === null && mode !== 'draft') throw fieldError('currencyCode', 'rateMissing');
+    const lines = await this.resolveLines(tx, input, before, keep, company.baseCurrencyCode, check);
+    const decimals = keep?.currencyDecimals ?? currency.decimals;
+    if (!hasScale(input.discount, decimals)) throw fieldError('discount', 'scale');
+    input.charges.forEach((c, i) => {
+      if (!hasScale(c.amount, decimals)) throw fieldError(`charges.${i}.amount`, 'scale');
+    });
+    const totals = salesTotals(input, decimals);
+    if (!totals) throw fieldError('discount', 'discountTooLarge');
+    const tooLarge = totals.amounts.findIndex((a) => !fitsAmount(a));
+    if (tooLarge >= 0) throw fieldError(`lines.${tooLarge}.unitPrice`, 'range');
+    const baseTotal = rate === null ? null : multiply(totals.total, rate, company.baseCurrency.decimals);
+    if (![totals.goods, totals.total, baseTotal ?? '0'].every(fitsAmount)) throw new AppError(422, 'salesTooLarge');
+
+    return {
+      ...input,
+      customerCode: keep?.customerCode ?? customer.code,
+      customerName: keep?.customerName ?? customer.name,
+      customerCountry: keep?.customerCountry ?? customer.country,
+      ownerName: keep?.ownerName ?? customer.owner.name,
+      currencyDecimals: decimals,
+      baseCurrencyCode: keep?.baseCurrencyCode ?? company.baseCurrencyCode,
+      rate,
+      rateDate,
+      loadingPort: await port('loadingPort'),
+      destinationPort: await port('destinationPort'),
+      paymentTerm: await paymentTerm(),
+      bankAccountId: kind === 'orders' ? input.bankAccountId : null,
+      bank: await bank(),
+      seller: keep?.seller ?? {
+        nameZh: company.nameZh,
+        nameEn: company.nameEn,
+        addressZh: company.addressZh,
+        addressEn: company.addressEn,
+        phone: company.phone,
+        email: company.email,
+      },
+      validUntil: kind === 'quotations' ? input.validUntil : null,
+      deliveryDate: kind === 'orders' ? input.deliveryDate : null,
+      tolerancePercent: kind === 'orders' ? input.tolerancePercent : '0',
+      goodsAmount: totals.goods,
+      total: totals.total,
+      baseTotal,
+      lines: lines.map((l, i) => ({ ...l, amount: totals.amounts[i]! })),
+    };
+  }
+
+  private async resolveLines(
+    tx: Tx,
+    input: SalesInput,
+    before: Content | null,
+    keep: Content | null,
+    baseCurrencyCode: string,
+    check: <T extends { active: boolean }>(row: T | null, path: string, unchanged: boolean) => T,
+  ): Promise<Omit<ContentLine, 'amount'>[]> {
+    const ids = [...new Set(input.lines.map((l) => l.productId))];
+    // 保存期间不让别人改这些产品的单位(registry.ts 改单位时用互斥的锁)
+    await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR SHARE`;
+    const products = await tx.product.findMany({
+      where: { id: { in: ids } },
+      include: { cost: true, unit: { select: { decimals: true } } },
+    });
+    return input.lines.map((l, i) => {
+      const old = before?.lines.find((x) => x.id === l.id);
+      const same = before?.lines.some((x) => x.productId === l.productId) ?? false;
+      const p = check(products.find((x) => x.id === l.productId) ?? null, `lines.${i}.productId`, same);
+      if (!hasScale(l.quantity, p.unit.decimals)) throw fieldError(`lines.${i}.quantity`, 'scale');
+      const base = { ...l, sourceLineId: old?.sourceLineId ?? null };
+      const kept = keep?.lines.find((x) => x.id === l.id && x.productId === l.productId);
+      if (kept) {
+        const { productCode, nameZh, nameEn, spec, specEn, hsCode, unitCode, unitCost } = kept;
+        return { ...base, productCode, nameZh, nameEn, spec, specEn, hsCode, unitCode, unitCost };
+      }
+      const cost = p.cost?.baseCurrencyCode === baseCurrencyCode ? p.cost.cost : null;
+      return {
+        ...base,
+        productCode: p.code,
+        nameZh: p.nameZh,
+        nameEn: p.nameEn,
+        spec: p.spec,
+        specEn: p.specEn,
+        hsCode: p.hsCode,
+        unitCode: p.unitCode,
+        unitCost: cost?.toFixed() ?? null,
+      };
+    });
+  }
+
+  private async approvalReasons(tx: Tx, kind: SalesKind, id: string, c: Content): Promise<ApprovalReason[]> {
+    const reasons: ApprovalReason[] = [];
+    const { minMarginPercent } = await tx.salesSetting.findUniqueOrThrow({ where: { id: 1 } });
+    if (
+      minMarginPercent !== null &&
+      c.lines.some(
+        (l) =>
+          l.unitCost !== null &&
+          !isZero(l.unitPrice) &&
+          belowMargin({
+            amount: l.amount,
+            quantity: l.quantity,
+            unitCost: l.unitCost,
+            rate: c.rate!,
+            goods: c.goodsAmount,
+            discount: c.discount,
+            minMarginPercent: minMarginPercent.toFixed(),
+          }),
+      )
+    ) {
+      reasons.push('MARGIN');
+    }
+    if (c.lines.some((l) => isZero(l.unitPrice)) || c.discount === c.goodsAmount) reasons.push('ZERO_PRICE');
+    if (kind === 'orders' && (await this.overCredit(tx, id, c))) reasons.push('CREDIT');
+    return reasons;
+  }
+
+  /** 这个客户已生效、未完成的订单加上这一张,有没有超过信用额度。调用前要先锁住客户 */
+  private async overCredit(tx: Tx, id: string, c: Content) {
+    const customer = await tx.customer.findUniqueOrThrow({ where: { id: c.customerId } });
+    if (customer.creditLimit === null) return false;
+    const open = await tx.salesDocument.findMany({
+      where: { kind: 'ORDER', status: 'EFFECTIVE', customerId: c.customerId, id: { not: id } },
+      select: { currencyCode: true, total: true, baseTotal: true },
+    });
+    const orders = [...open, { currencyCode: c.currencyCode, total: c.total, baseTotal: c.baseTotal }];
+    // 和额度同币种的直接加,其他的用本位币换算
+    let rate = '1';
+    if (orders.some((o) => o.currencyCode !== customer.currencyCode)) {
+      const today = new Date().toISOString().slice(0, 10);
+      const found = await this.findRate(tx, customer.currencyCode, c.baseCurrencyCode, today);
+      if (found.rate === null) return true;
+      rate = found.rate;
+    }
+    const used = orders.reduce(
+      (sum, o) =>
+        sum.plus(o.currencyCode === customer.currencyCode ? o.total : new Prisma.Decimal(o.baseTotal!).div(rate)),
+      new Prisma.Decimal(0),
+    );
+    return used.greaterThan(customer.creditLimit);
+  }
+
+  /** 同一个客户的订单一张一张处理,两张同时提交时额度才不会都算漏 */
+  private lockCustomer(tx: Tx, customerId: string) {
+    return tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId}::uuid FOR NO KEY UPDATE`;
+  }
+
+  /** 行的 id 不变:只增加新行、改动过的行、去掉删掉的行 */
+  private async writeLines(tx: Tx, documentId: string, before: ContentLine[], after: ContentLine[]) {
+    const removed = before.filter((b) => !after.some((l) => l.id === b.id)).map((b) => b.id);
+    if (removed.length) await tx.salesLine.deleteMany({ where: { documentId, id: { in: removed } } });
+    const added: Prisma.SalesLineCreateManyInput[] = [];
+    for (const [i, line] of after.entries()) {
+      const at = before.findIndex((b) => b.id === line.id);
+      const data = { ...line, position: i + 1 };
+      if (at < 0) added.push({ ...data, documentId });
+      else if (at !== i || removed.length || Object.keys(diff({ ...before[at]! }, { ...line })).length) {
+        await tx.salesLine.updateMany({ where: { id: line.id, documentId }, data });
+      }
+    }
+    if (added.length) await tx.salesLine.createMany({ data: added });
+  }
+
+  private async bump(tx: Tx, doc: { id: string; version: number }, data: Prisma.SalesDocumentUncheckedUpdateManyInput) {
+    const { count } = await tx.salesDocument.updateMany({
+      where: { id: doc.id, version: doc.version },
+      data: { ...data, version: { increment: 1 } },
+    });
+    if (count === 0) throw conflict();
+  }
+
+  private audit(tx: Tx, actor: Actor, kind: SalesKind, doc: FullDocument, action: string, changes: Changes) {
+    return writeAudit(tx, actor, { entity: kind, entityId: doc.id, label: label(doc), action, changes });
+  }
+
+  /** 编号按单据日期的年月分段,例:SO202612-001 */
+  private async nextCode(tx: Tx, kind: SalesKind, date: string) {
+    const prefix = `${PREFIX[kind]}${date.slice(0, 7).replace('-', '')}`;
+    const [row] = await tx.$queryRaw<{ last: number }[]>`
+      INSERT INTO "NumberSequence" (key, last) VALUES (${prefix}, 1)
+      ON CONFLICT (key) DO UPDATE SET last = "NumberSequence".last + 1
+      RETURNING last`;
+    if (!row) throw new AppError(500, 'server');
+    return `${prefix}-${String(row.last).padStart(3, '0')}`;
+  }
+}
+
+/** kind 是 quotations 或 orders,权限在 SalesService 里逐个检查 */
+@Controller('sales/:kind')
+export class SalesController {
+  constructor(private readonly sales: SalesService) {}
+
+  @Get()
+  list(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Query() query: unknown) {
+    return this.sales.list(actor, kind, query);
+  }
+
+  @Get('options/customers')
+  customers(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Query() query: unknown) {
+    return this.sales.customers(actor, kind, query);
+  }
+
+  @Get('options/products')
+  products(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Query() query: unknown) {
+    return this.sales.products(actor, kind, query);
+  }
+
+  @Get('options/banks')
+  banks(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind) {
+    return this.sales.banks(actor, kind);
+  }
+
+  @Get('options/rate')
+  rate(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Query() query: unknown) {
+    return this.sales.rate(actor, kind, query);
+  }
+
+  @Post()
+  create(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Body() body: unknown) {
+    return this.sales.create(actor, kind, body);
+  }
+
+  @Get(':id')
+  get(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Param('id') id: string) {
+    return this.sales.get(actor, kind, id);
+  }
+
+  @Get(':id/history')
+  history(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Param('id') id: string) {
+    return this.sales.history(actor, kind, id);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentActor() actor: Actor,
+    @Param('kind') kind: SalesKind,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.sales.update(actor, kind, id, body);
+  }
+
+  @Post(':id/status')
+  @HttpCode(200)
+  setStatus(
+    @CurrentActor() actor: Actor,
+    @Param('kind') kind: SalesKind,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.sales.setStatus(actor, kind, id, body);
+  }
+
+  @Post(':id/change')
+  @HttpCode(200)
+  change(
+    @CurrentActor() actor: Actor,
+    @Param('kind') kind: SalesKind,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.sales.change(actor, kind, id, body);
+  }
+
+  @Post(':id/order')
+  convert(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Param('id') id: string, @Body() body: unknown) {
+    if (kind !== 'quotations') throw notFound();
+    return this.sales.convert(actor, id, body);
+  }
+}

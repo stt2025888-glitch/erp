@@ -59,7 +59,14 @@ export function useSubmit(form: FormInstance) {
     }
   }
 
-  return { submit, busy, failure, clearFailure: () => setFailure(null) };
+  /** 改过的格子不再标红。放在表单的 onValuesChange 里 */
+  const clearErrors = (changed: Row) => {
+    const touched = (path: (string | number)[]) => path.reduce<unknown>((v, key) => (v as Row | undefined)?.[key], changed) !== undefined;
+    const fixed = form.getFieldsError().filter((f) => f.errors.length > 0 && touched(f.name as (string | number)[]));
+    if (fixed.length) form.setFields(fixed.map(({ name }) => ({ name, errors: [] })) as never);
+  };
+
+  return { submit, busy, failure, clearErrors, clearFailure: () => setFailure(null) };
 }
 
 export function FailureAlert({ code, onReload }: { code: string | null; onReload?: () => void }) {

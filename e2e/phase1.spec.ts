@@ -239,9 +239,9 @@ test('首页:搜索直达资料,只显示有权限看的内容', async () => {
   await expect(boss.getByText('去填写')).toHaveCount(1); // 只剩收款账户没录
   await expect(boss.getByRole('heading', { name: '最近动态' })).toBeVisible();
   await expect(boss.getByRole('link', { name: /USD.*7\.1234/ })).toBeVisible();
-  await boss.getByRole('combobox', { name: '搜索客户' }).fill('没有这个');
+  await boss.getByRole('combobox', { name: /^搜索.*客户/ }).fill('没有这个');
   await expect(boss.getByText('没有找到')).toBeVisible();
-  await boss.getByRole('combobox', { name: '搜索客户' }).fill('pacific');
+  await boss.getByRole('combobox', { name: /^搜索.*客户/ }).fill('pacific');
   await expect(boss.locator('.quick-search-popup .title-cell')).toHaveCount(1);
   await boss.keyboard.press('Enter');
   await expect(drawer(boss).getByText('pacific.example')).toBeVisible();
@@ -252,7 +252,7 @@ test('首页:搜索直达资料,只显示有权限看的内容', async () => {
   await expect(sales.getByRole('link', { name: '新建 产品和原料' })).toHaveCount(0); // 业务员只能看产品
   await expect(sales.getByText('最近动态')).toHaveCount(0);
   await expect(sales.getByText('去填写')).toHaveCount(0);
-  await sales.getByRole('combobox', { name: '搜索客户' }).fill('电镀');
+  await sales.getByRole('combobox', { name: /^搜索.*客户/ }).fill('电镀');
   await expect(sales.getByText('没有找到')).toBeVisible();
   await boss.goto('/customers');
 });
