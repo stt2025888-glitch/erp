@@ -481,6 +481,11 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
     ],
   },
 
+  'defect-types': {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [title('local'), { name: 'remark' }],
+    sections: [{ title: 'sec.basic', fields: [codeField(false), ...names, remark] }],
+  },
   departments: {
     title: (r) => `${r.code} ${r.nameZh}`,
     columns: [

@@ -5,6 +5,7 @@ import {
   FileTextOutlined,
   GlobalOutlined,
   HomeOutlined,
+  SafetyCertificateOutlined,
   SettingOutlined,
   TeamOutlined,
   ToolOutlined,
@@ -23,6 +24,8 @@ import { CompanyPage } from './pages/CompanyPage';
 import { HomePage } from './pages/HomePage';
 import { RolesPage } from './pages/RolesPage';
 import { UsersPage } from './pages/UsersPage';
+import { QualityPage } from './quality/QualityPage';
+import { StatsPage } from './quality/StatsPage';
 import { CostsPage } from './sales/CostsPage';
 import { SalesPage } from './sales/SalesPage';
 import { SalesPrint } from './sales/SalesPrint';
@@ -51,6 +54,14 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'sales-costs', permission: 'sales.margin', element: <CostsPage /> },
     ],
   },
+  {
+    group: 'nav.quality',
+    icon: <SafetyCertificateOutlined />,
+    pages: [
+      { key: 'quality-cases', permission: 'quality.view', element: <QualityPage /> },
+      { key: 'quality-stats', permission: 'quality.view', element: <StatsPage /> },
+    ],
+  },
   { group: 'nav.partners', icon: <TeamOutlined />, pages: [master('customers'), master('suppliers')] },
   {
     group: 'nav.goods',
@@ -71,6 +82,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       master('units'),
       master('ports'),
       master('payment-terms'),
+      master('defect-types'),
       master('bank-accounts'),
       { key: 'company', permission: 'company.view', element: <CompanyPage /> },
     ],

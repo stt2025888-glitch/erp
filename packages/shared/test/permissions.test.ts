@@ -36,6 +36,7 @@ describe('权限清单', () => {
     expect(PERMISSIONS.filter(isSensitive)).toEqual([
       'sales.approve',
       'sales.margin',
+      'quality.viewAll',
       'customer.viewDept',
       'customer.viewAll',
       'customer.credit',
@@ -63,6 +64,8 @@ describe('权限清单', () => {
     expect(visible('customer.view', 'order.view')).toEqual([]);
     expect(visible('customer.view', 'customer.viewAll')).toEqual(['customers']);
     expect(visible('bom.view')).toEqual(['boms']);
+    expect(visible('quality.view')).toEqual([]);
+    expect(visible('quality.view', 'quality.viewAll')).toEqual(['quality-cases']);
     expect(visible('*')).toContain('bom-fees');
   });
 });

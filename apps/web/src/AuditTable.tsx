@@ -6,7 +6,10 @@ import { isKey, permissionText, useI18n, type Key, type T } from './i18n';
 
 const translated = (t: T, key: string, fallback: string) => (isKey(key) ? t(key) : fallback);
 
-function show(t: T, value: unknown): string {
+/** 这些字段存的是代码,各有自己的文字 */
+const CODES: Record<string, string> = { severity: 'quality.severity', causeType: 'quality.cause' };
+
+function show(t: T, value: unknown, field = ''): string {
   if (value === null || value === undefined || value === '') return t('ui.none');
   if (typeof value === 'boolean') return t(value ? 'ui.yes' : 'ui.no');
   if (Array.isArray(value)) return value.length === 0 ? t('ui.none') : value.map((v) => show(t, v)).join('\n');
@@ -17,6 +20,7 @@ function show(t: T, value: unknown): string {
       .join(', ');
   }
   const text = String(value);
+  if (field in CODES) return translated(t, `${CODES[field]}.${text}`, text);
   for (const prefix of ['type', 'trigger', 'operation']) if (isKey(`${prefix}.${text}`)) return t(`${prefix}.${text}` as Key);
   return text;
 }
@@ -48,11 +52,11 @@ export function Changes({ entry }: { entry: AuditEntry }) {
             <span>
               {entry.action !== 'CREATE' && (
                 <>
-                  <span className="from">{show(t, from)}</span>
+                  <span className="from">{show(t, from, field)}</span>
                   {' → '}
                 </>
               )}
-              {show(t, to)}
+              {show(t, to, field)}
             </span>
           )}
         </div>

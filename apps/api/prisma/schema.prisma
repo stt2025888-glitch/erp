@@ -12,28 +12,29 @@ datasource db {
 // ───────────── 系统管理 ─────────────
 
 model User {
-  id                 String      @id @db.Uuid
-  username           String      @unique
+  id                 String        @id @db.Uuid
+  username           String        @unique
   name               String
   passwordHash       String
-  mustChangePassword Boolean     @default(true)
-  locale             String      @default("zh")
-  failedLogins       Int         @default(0)
-  lockedUntil        DateTime?   @db.Timestamptz(3)
-  lastLoginAt        DateTime?   @db.Timestamptz(3)
-  departmentId       String?     @db.Uuid
-  phone              String      @default("")
-  email              String      @default("")
-  active             Boolean     @default(true)
-  version            Int         @default(1)
-  createdById        String?     @db.Uuid
-  createdAt          DateTime    @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime    @updatedAt @db.Timestamptz(3)
+  mustChangePassword Boolean       @default(true)
+  locale             String        @default("zh")
+  failedLogins       Int           @default(0)
+  lockedUntil        DateTime?     @db.Timestamptz(3)
+  lastLoginAt        DateTime?     @db.Timestamptz(3)
+  departmentId       String?       @db.Uuid
+  phone              String        @default("")
+  email              String        @default("")
+  active             Boolean       @default(true)
+  version            Int           @default(1)
+  createdById        String?       @db.Uuid
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
   roles              UserRole[]
   sessions           Session[]
   customers          Customer[]
-  department         Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  department         Department?   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   logins             LoginLog[]
+  qualityCases       QualityCase[]
 
   @@index([departmentId])
 }
@@ -276,6 +277,7 @@ model Customer {
   destinationPort   Port?           @relation(fields: [destinationPortId], references: [id], onDelete: Restrict)
   owner             User            @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   sales             SalesDocument[]
+  qualityCases      QualityCase[]
 
   @@index([ownerId])
 }
@@ -309,33 +311,34 @@ model Supplier {
 }
 
 model Product {
-  id                String       @id @db.Uuid
-  code              String       @unique
+  id                String        @id @db.Uuid
+  code              String        @unique
   type              String
   nameZh            String
-  nameEn            String       @default("")
-  spec              String       @default("")
-  specEn            String       @default("")
+  nameEn            String        @default("")
+  spec              String        @default("")
+  specEn            String        @default("")
   unitCode          String
-  hsCode            String       @default("")
-  barcode           String       @default("")
-  qtyPerCarton      Decimal?     @db.Decimal(18, 4)
-  cartonGrossWeight Decimal?     @db.Decimal(18, 4)
-  cartonNetWeight   Decimal?     @db.Decimal(18, 4)
-  cartonVolume      Decimal?     @db.Decimal(18, 6)
-  trackBatch        Boolean      @default(false)
-  trackSerial       Boolean      @default(false)
-  remark            String       @default("")
-  active            Boolean      @default(true)
-  version           Int          @default(1)
-  createdById       String?      @db.Uuid
-  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime     @updatedAt @db.Timestamptz(3)
-  unit              Unit         @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  hsCode            String        @default("")
+  barcode           String        @default("")
+  qtyPerCarton      Decimal?      @db.Decimal(18, 4)
+  cartonGrossWeight Decimal?      @db.Decimal(18, 4)
+  cartonNetWeight   Decimal?      @db.Decimal(18, 4)
+  cartonVolume      Decimal?      @db.Decimal(18, 6)
+  trackBatch        Boolean       @default(false)
+  trackSerial       Boolean       @default(false)
+  remark            String        @default("")
+  active            Boolean       @default(true)
+  version           Int           @default(1)
+  createdById       String?       @db.Uuid
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
+  unit              Unit          @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
   boms              Bom[]
   usedIn            BomLine[]
   salesLines        SalesLine[]
   cost              ProductCost?
+  qualityCases      QualityCase[]
 }
 
 model Warehouse {
@@ -508,6 +511,7 @@ model SalesDocument {
   orders            SalesDocument[] @relation("orders")
   lines             SalesLine[]
   changes           SalesChange[]
+  qualityCases      QualityCase[]
 
   @@index([kind, date])
   @@index([customerId])
@@ -584,4 +588,126 @@ model SalesSetting {
   minMarginPercent Decimal? @db.Decimal(5, 2)
   version          Int      @default(1)
   updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// ───────────── 客户质量反馈(规则见 docs/quality.md) ─────────────
+
+// 问题类型,例如外观、尺寸、功能。用来汇总
+model DefectType {
+  id          String        @id @db.Uuid
+  code        String        @unique
+  nameZh      String
+  nameEn      String
+  remark      String        @default("")
+  active      Boolean       @default(true)
+  version     Int           @default(1)
+  createdById String?       @db.Uuid
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @db.Timestamptz(3)
+  cases       QualityCase[]
+}
+
+// 一张反馈单只讲一个产品的一个问题。结案或作废后内容由触发器锁住
+model QualityCase {
+  id              String         @id @db.Uuid
+  code            String         @unique
+  // OPEN 待指派;PROCESSING 处理中;REVIEW 等客户确认;CLOSED 已结案;VOID 已作废
+  status          String         @default("OPEN")
+  // 收到反馈的日期
+  date            DateTime       @db.Date
+  customerId      String         @db.Uuid
+  // 下面这些名称都是当时抄下来的,基础资料以后再改也不变
+  customerCode    String
+  customerName    String
+  customerCountry String
+  contactName     String         @default("")
+  orderId         String?        @db.Uuid
+  orderCode       String         @default("")
+  productId       String?        @db.Uuid
+  productCode     String         @default("")
+  productNameZh   String         @default("")
+  productNameEn   String         @default("")
+  productSpec     String         @default("")
+  // 批次号或序列号
+  batchNo         String         @default("")
+  // 有问题的数量,单位是当时的产品单位
+  quantity        Decimal?       @db.Decimal(18, 4)
+  unitCode        String         @default("")
+  defectTypeId    String         @db.Uuid
+  defectTypeZh    String
+  defectTypeEn    String
+  // CRITICAL 严重;MAJOR 一般;MINOR 轻微
+  severity        String
+  title           String
+  description     String
+  customerRequest String         @default("")
+  // 客户的原话
+  sourceText      String         @default("")
+  assigneeId      String?        @db.Uuid
+  dueDate         DateTime?      @db.Date
+  // 临时措施、原因、责任归类、解决方案、预防措施
+  containment     String         @default("")
+  rootCause       String         @default("")
+  causeType       String?
+  corrective      String         @default("")
+  preventive      String         @default("")
+  // 给客户的答复
+  customerReply   String         @default("")
+  submittedAt     DateTime?      @db.Timestamptz(3)
+  closedAt        DateTime?      @db.Timestamptz(3)
+  // 最近一次退回、重新打开或作废的原因
+  statusNote      String         @default("")
+  version         Int            @default(1)
+  createdById     String         @db.Uuid
+  createdByName   String
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+  customer        Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  order           SalesDocument? @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product         Product?       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  defectType      DefectType     @relation(fields: [defectTypeId], references: [id], onDelete: Restrict)
+  assignee        User?          @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  notes           QualityNote[]
+  files           QualityFile[]
+
+  @@index([date])
+  @@index([customerId])
+  @@index([orderId])
+  @@index([productId])
+  @@index([assigneeId, status])
+}
+
+// 跟进记录。只能新增;数据库触发器禁止修改和删除
+model QualityNote {
+  id            String      @id @db.Uuid
+  caseId        String      @db.Uuid
+  // NOTE 手写的跟进;其他是状态操作,例如 ASSIGN、REJECT
+  action        String      @default("NOTE")
+  text          String      @default("")
+  createdById   String      @db.Uuid
+  createdByName String
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, createdAt])
+}
+
+// 照片和 PDF 存在数据库里,备份数据库就全部备份了。移除只是不再显示,内容保留
+model QualityFile {
+  id            String      @id @db.Uuid
+  caseId        String      @db.Uuid
+  // FEEDBACK 客户给的;SOLUTION 处理时加的
+  stage         String
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String      @db.Uuid
+  createdByName String
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  removedAt     DateTime?   @db.Timestamptz(3)
+  removedByName String      @default("")
+  case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, createdAt])
 }

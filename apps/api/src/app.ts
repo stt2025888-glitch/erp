@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { QUALITY_FILE_MAX, QUALITY_FILE_TYPES } from '@erp/shared';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { AuthController } from './auth/auth.controller.js';
@@ -13,6 +14,7 @@ import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
 import { MasterController } from './master/master.controller.js';
 import { MasterService } from './master/master.service.js';
+import { QualityController, QualityService } from './quality/quality.js';
 import { CostsController, CostsService } from './sales/costs.js';
 import { SalesController, SalesService } from './sales/sales.js';
 import { AccessService, RolesController, UsersController } from './system/access.js';
@@ -30,6 +32,7 @@ import { QueriesController } from './system/queries.js';
     BomController,
     SalesController,
     CostsController,
+    QualityController,
   ],
   providers: [
     Db,
@@ -40,6 +43,7 @@ import { QueriesController } from './system/queries.js';
     BomService,
     SalesService,
     CostsService,
+    QualityService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
   ],
@@ -53,6 +57,7 @@ export async function createApp() {
   });
   app.setGlobalPrefix('api');
   app.useBodyParser('json', { limit: '1mb' }); // 明细多的单据会超过默认的 100 KB
+  app.useBodyParser('raw', { type: [...QUALITY_FILE_TYPES], limit: QUALITY_FILE_MAX }); // 质量反馈的照片和 PDF
   app.use(
     helmet({
       contentSecurityPolicy: {

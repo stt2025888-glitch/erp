@@ -265,6 +265,9 @@ export function SalesDrawer({
           {t('sales.print')}
         </Button>
       )}
+      {kind === 'orders' && row && !changing && ['EFFECTIVE', 'DONE'].includes(row.status) && can('quality.edit') && (
+        <Button onClick={() => void navigate(`/quality-cases?open=new&orderId=${id}`)}>{t('quality.fromOrder')}</Button>
+      )}
       {waiting && canEdit && <Button onClick={() => confirm('WITHDRAW', 'withdraw')}>{t('sales.withdraw')}</Button>}
       {waiting && canApprove && (
         <>

@@ -21,6 +21,12 @@ export const PERMISSION_MODULES = {
     'sales.approve': { sensitive: true }, // 审批报价、订单和变更
     'sales.margin': { sensitive: true }, // 查看成本和利润,设置参考成本和最低利润率
   },
+  quality: {
+    'quality.view': {}, // 自己客户的质量反馈,加上指派给自己的
+    'quality.edit': { needs: ['quality.view'] }, // 登记反馈,确认方案,结案
+    'quality.solve': { needs: ['quality.view'] }, // 接受指派,写原因和解决方案
+    'quality.viewAll': { needs: ['quality.view'], sensitive: true }, // 看所有客户的质量反馈
+  },
   partners: {
     'customer.view': {}, // 只看自己负责的
     'customer.edit': { needs: ['customer.view'] },

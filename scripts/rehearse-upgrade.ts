@@ -1,7 +1,7 @@
 /**
  * 升级演练:把数据库复制一份,在副本上执行全部待上线的迁移,
  * 然后逐表核对升级前就有的字段,内容必须一字不差、行数只能不变。正式库只读不写。
- * 只有两处允许不同:迁移可以给角色增加权限(不能减少),并为此新增操作记录(旧记录不能变)。
+ * 只有三处允许不同:迁移可以给角色增加权限(不能减少)、新增预设角色,并为此新增操作记录(旧记录不能变)。
  *
  *   DATABASE_URL=postgresql://…/erp npm run rehearse
  *
@@ -50,15 +50,17 @@ const readPermissions = (c: pg.Client) =>
     .then((r) => new Map(r.rows.map((x) => [x.code, x.permissions])));
 
 /** 每张表的行数和内容指纹,只看 shape 里列出的字段 */
-async function fingerprint(c: pg.Client, shape: Shape, lastAuditId: string) {
+async function fingerprint(c: pg.Client, shape: Shape, lastAuditId: string, roles: string[]) {
   const result = new Map<string, string>();
   for (const [table, columns] of shape) {
     const compared = table === 'Role' ? columns.filter((x) => !ROLE_GRANT_COLUMNS.includes(x)) : columns;
-    const where = table === 'AuditLog' ? `WHERE id <= ${lastAuditId}` : '';
+    const where =
+      table === 'AuditLog' ? `WHERE id <= ${lastAuditId}` : table === 'Role' ? 'WHERE code = ANY($1)' : '';
     const fields = compared.map((x) => `"${x}"::text`).join(', ');
     try {
       const { rows } = await c.query(
         `SELECT count(*) || ' rows ' || coalesce(sum(hashtextextended(ROW(${fields})::text, 0)::numeric), 0) AS f FROM "${table}" ${where}`,
+        table === 'Role' ? [roles] : [],
       );
       result.set(table, rows[0].f);
     } catch (e) {
@@ -80,14 +82,15 @@ try {
   const lastAuditId = await withClient(copy, (c) =>
     c.query<{ id: string }>('SELECT coalesce(max(id), 0)::text AS id FROM "AuditLog"').then((r) => r.rows[0]!.id),
   );
-  const before = await withClient(copy, (c) => fingerprint(c, shape, lastAuditId));
   const oldPermissions = await withClient(copy, readPermissions);
+  const oldRoles = [...oldPermissions.keys()];
+  const before = await withClient(copy, (c) => fingerprint(c, shape, lastAuditId, oldRoles));
   execFileSync('npm', ['run', 'db:migrate'], {
     env: { ...process.env, DATABASE_URL: copy },
     stdio: 'inherit',
     shell: process.platform === 'win32', // Windows 上的 npm 是 .cmd 文件,必须经过命令行
   });
-  const after = await withClient(copy, (c) => fingerprint(c, shape, lastAuditId));
+  const after = await withClient(copy, (c) => fingerprint(c, shape, lastAuditId, oldRoles));
   const newPermissions = await withClient(copy, readPermissions);
 
   for (const [table, value] of before) {
@@ -104,6 +107,8 @@ try {
       console.log(`${lost.length ? 'DIFF' : 'OK  '} 角色 ${code}: 新增权限 [${added}] 减少权限 [${lost}]`);
     }
   }
+  const created = [...newPermissions.keys()].filter((code) => !oldPermissions.has(code));
+  if (created.length) console.log(`OK   新增角色 [${created}]`);
 } finally {
   await withClient(source, (c) => c.query(`DROP DATABASE IF EXISTS ${copyName} WITH (FORCE)`));
   rmSync(work, { recursive: true, force: true });
