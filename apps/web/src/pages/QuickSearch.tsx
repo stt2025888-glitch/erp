@@ -10,6 +10,7 @@ import { ProductMark, TitleCell } from '../ui';
 const SOURCES = [
   { key: 'quotations', permission: 'quotation.view', path: '/sales/quotations' },
   { key: 'orders', permission: 'order.view', path: '/sales/orders' },
+  { key: 'quality-cases', permission: 'quality.view', path: '/quality/cases' },
   { key: 'customers', permission: 'customer.view', path: '/master/customers' },
   { key: 'suppliers', permission: 'supplier.view', path: '/master/suppliers' },
   { key: 'products', permission: 'product.view', path: '/master/products' },
@@ -43,6 +44,7 @@ export function QuickSearch() {
   const title = (key: string, r: Row) => {
     const product = key === 'boms' ? r.product : key === 'products' ? r : null;
     if (key === 'quotations' || key === 'orders') return <TitleCell mark title={r.customerName} sub={r.code} />;
+    if (key === 'quality-cases') return <TitleCell mark title={r.title} sub={`${r.code} · ${r.customerName}`} />;
     if (!product) return <TitleCell mark title={r.name} sub={r.code} />;
     return (
       <TitleCell

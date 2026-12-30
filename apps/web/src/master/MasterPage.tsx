@@ -20,6 +20,7 @@ const EMPTY_LOOKUPS = {
   paymentTerms: [],
   warehouses: [],
   departments: [],
+  defectTypes: [],
   users: [],
   roles: [],
 };

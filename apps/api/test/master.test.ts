@@ -123,13 +123,13 @@ describe('通用流程', () => {
 
 describe('权限', () => {
   const allowed: Record<string, string[]> = {
-    SALES: ['customers', 'products', 'exchange-rates', 'currencies', 'units', 'ports', 'payment-terms'],
-    PURCHASE: ['suppliers', 'products', 'exchange-rates', 'currencies', 'units', 'ports', 'payment-terms'],
-    PRODUCTION: ['products', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms'],
-    WAREHOUSE: ['products', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms'],
-    SHIPPING: ['customers', 'products', 'currencies', 'units', 'ports', 'payment-terms', 'bank-accounts'],
+    SALES: ['customers', 'products', 'exchange-rates', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types'],
+    PURCHASE: ['suppliers', 'products', 'exchange-rates', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types'],
+    PRODUCTION: ['products', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types'],
+    WAREHOUSE: ['products', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types'],
+    SHIPPING: ['customers', 'products', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'bank-accounts'],
     FINANCE: RESOURCE_KEYS.filter((k) => k !== 'departments'),
-    ADMIN: ['departments', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'bank-accounts'],
+    ADMIN: ['departments', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'bank-accounts'],
   };
 
   it.each(Object.entries(allowed))('%s 只能看到分工内的资料', async (role, visible) => {

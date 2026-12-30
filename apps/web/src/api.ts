@@ -62,7 +62,7 @@ export interface Option {
   /** 角色带有敏感权限,只有老板能分配 */
   restricted?: boolean;
 }
-export type LookupName = 'currencies' | 'units' | 'ports' | 'paymentTerms' | 'warehouses' | 'departments' | 'users' | 'roles';
+export type LookupName = 'currencies' | 'units' | 'ports' | 'paymentTerms' | 'warehouses' | 'departments' | 'users' | 'roles' | 'defectTypes';
 export const useLookups = () =>
   useQuery({
     queryKey: ['lookups'],
