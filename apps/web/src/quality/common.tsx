@@ -7,6 +7,7 @@ import { QUALITY_FILE_MAX, QUALITY_FILE_TYPES, type QualityFileStage, type Quali
 import { api, ApiFailure, newId, type Row } from '../api';
 import { useAction } from '../forms';
 import { errorText, localName, useI18n } from '../i18n';
+import { DaysLeft } from '../ui';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 
 export const localToday = () => dayjs().format('YYYY-MM-DD');
@@ -29,13 +30,7 @@ export function DueDate({ row }: { row: Row }) {
     return <span className="due num nowrap muted">{t('quality.closedOn', { date: dayjs(row.closedAt).format('MM-DD') })}</span>;
   }
   if (!row.dueDate || !['OPEN', 'PROCESSING'].includes(row.status)) return null;
-  const left = dayjs(row.dueDate).diff(localToday(), 'day');
-  const text = left < 0 ? t('quality.overdue', { n: -left }) : left === 0 ? t('quality.dueToday') : t('quality.daysLeft', { n: left });
-  return (
-    <span className={`due num nowrap${left < 0 ? ' late' : left <= 2 ? ' soon' : ''}`} title={row.dueDate}>
-      {text}
-    </span>
-  );
+  return <DaysLeft date={row.dueDate} />;
 }
 
 export interface CustomerOption {

@@ -377,6 +377,30 @@ describe('变更', () => {
   });
 });
 
+describe('快到期', () => {
+  it('报价 7 天内到期且没有订单;订单 7 天内交货或已超期,早的在前', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId));
+    const on = (day: string, extra: Json = {}) => ({ customerId: c.id, date: '2026-01-01', validUntil: day, deliveryDate: day, ...extra });
+    const list = async (kind: string, who = sales) =>
+      ok(await who.get(`/sales/${kind}?status=DUE&today=2099-03-10&customerId=${c.id}`)).items.map((d: Json) => d.id);
+    const [first, last, , , ordered] = [
+      await effective('quotations', on('2099-03-10')),
+      await effective('quotations', on('2099-03-17')),
+      await effective('quotations', on('2099-03-18')),
+      await effective('quotations', on('2099-03-09')),
+      await effective('quotations', on('2099-03-12')),
+    ];
+    await create('quotations', on('2099-03-11'));
+    ok(await sales.post(`/sales/quotations/${ordered.id}/order`, { id: randomUUID(), date: today }));
+    expect(await list('quotations')).toEqual([first.id, last.id]);
+    const soon = await effective('orders', on('2099-03-15'));
+    const late = await effective('orders', on('2099-02-01'));
+    await effective('orders', on('2099-04-01'));
+    expect(await list('orders')).toEqual([late.id, soon.id]);
+    expect(await list('orders', other)).toEqual([]);
+  });
+});
+
 describe('复制和上次的价格', () => {
   it('复制成新草稿:日期、有效期和客户参考号重新填,品名和汇率按现在的,重复点击只建一张', async () => {
     const p = await app.boss.make('products', product({ nameEn: 'Before' }));

@@ -45,12 +45,16 @@ const changeInput = versionInput.extend({ id: idField(), reason: text(500) });
 const copyInput = newIdInput.extend({ date: day() });
 /** rest 只带出还没下单的数量;all 照整张报价再下一次 */
 const convertInput = newIdInput.extend({ date: day(), mode: z.enum(['rest', 'all']).default('rest') });
+/** 提前几天提醒报价和订单快到期 */
+const DUE_DAYS = 7;
 const listQuery = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).default(''),
   /** 默认不列作废的。PENDING 也包括有变更等待审批的 */
-  status: z.enum([...SALES_STATUSES, 'all']).optional(),
+  status: z.enum([...SALES_STATUSES, 'DUE', 'all']).optional(),
+  /** 只有 DUE 用:以使用者那里的今天为准 */
+  today: day().default(() => new Date().toISOString().slice(0, 10)),
   customerId: idField().optional(),
 });
 const optionQuery = z.object({ q: z.string().trim().max(100).default(''), id: idField().optional() });
@@ -305,7 +309,13 @@ export class SalesService {
 
   async list(actor: Actor, kind: SalesKind, query: unknown) {
     this.authorize(actor, kind, 'view');
-    const { page, pageSize, q, status, customerId } = parse(listQuery, query);
+    const { page, pageSize, q, status, today, customerId } = parse(listQuery, query);
+    const soon = new Date(toDate(today)!.getTime() + DUE_DAYS * 86_400_000);
+    // 快到期:报价快过有效期、还没转订单;订单快到交期或已经过了、还没完成
+    const due: Prisma.SalesDocumentWhereInput =
+      kind === 'quotations'
+        ? { status: 'EFFECTIVE', validUntil: { gte: toDate(today)!, lte: soon }, orders: { none: { status: { not: 'VOID' } } } }
+        : { status: 'EFFECTIVE', deliveryDate: { lte: soon } };
     const contains = { contains: q, mode: 'insensitive' as const };
     const pendingChange = { changes: { some: { status: 'PENDING' } } };
     const where: Prisma.SalesDocumentWhereInput = {
@@ -319,7 +329,9 @@ export class SalesService {
             ? { OR: [{ status }, pendingChange] }
             : status === 'all'
               ? {}
-              : { status },
+              : status === 'DUE'
+                ? due
+                : { status },
         q
           ? {
               OR: [
@@ -354,7 +366,11 @@ export class SalesService {
             select: { changes: { where: { status: 'PENDING' } }, orders: { where: { status: { not: 'VOID' } } } },
           },
         },
-        orderBy: [{ date: 'desc' }, { code: 'desc' }],
+        orderBy: [
+          ...(status === 'DUE' ? [kind === 'quotations' ? { validUntil: 'asc' as const } : { deliveryDate: 'asc' as const }] : []),
+          { date: 'desc' as const },
+          { code: 'desc' as const },
+        ],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

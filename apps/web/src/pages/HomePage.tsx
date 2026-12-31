@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { compareDecimal, RESOURCES, SALES_KINDS, SALES_PERMISSION, type AuditEntry, type Locale, type ResourceKey } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
 import { isKey, localName, useI18n, type Key } from '../i18n';
-import { grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
+import { DaysLeft, grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
 import { DueDate, localToday } from '../quality/common';
 import { QuickSearch } from './QuickSearch';
 
@@ -41,6 +41,7 @@ export function HomePage() {
         <Recent />
         <div className="home-side">
           <Approvals />
+          <SalesDue />
           <QualityTodo />
           <Drafts />
           <Rates />
@@ -219,6 +220,37 @@ function Approvals() {
         {data.items.map((r) => (
           <Link className="news" key={r.id} to={`/${k}?open=${r.id}`}>
             <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+          </Link>
+        ))}
+      </section>
+    );
+  });
+}
+
+/** 快过有效期还没成交的报价、快到交期还没完成的订单。只有能处理的人和看得到的客户 */
+function SalesDue() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const kinds = SALES_KINDS.filter((k) => can(`${SALES_PERMISSION[k]}.view`));
+  const lists = useQueries({
+    queries: kinds.map((k) => ({
+      queryKey: ['sales', k, 'list', 'home-due', today],
+      queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales/${k}?status=DUE&pageSize=4&today=${today}`),
+    })),
+  });
+  return kinds.map((k, i) => {
+    const data = lists[i]?.data;
+    if (!data?.total) return null;
+    return (
+      <section className="panel panel-pad" key={k}>
+        <Head title={`${t(`sales.due.${k}`)} (${data.total})`} to={`/${k}?status=DUE`} />
+        {data.items.map((r) => (
+          <Link className="news" key={r.id} to={`/${k}?open=${r.id}`}>
+            <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+            <span className="push">
+              <DaysLeft date={k === 'quotations' ? r.validUntil : r.deliveryDate} />
+            </span>
           </Link>
         ))}
       </section>

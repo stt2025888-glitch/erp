@@ -20,6 +20,7 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
   const query = useMemo(() => {
     const q = new URLSearchParams(params);
     q.delete('open');
+    if (q.get('status') === 'DUE') q.set('today', localToday());
     q.set('pageSize', String(PAGE_SIZE));
     return q.toString();
   }, [params]);
@@ -89,6 +90,7 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
             onChange={(status) => change({ status })}
             options={[
               { value: '', label: t('sales.notVoid') },
+              { value: 'DUE', label: t(`sales.due.${kind}`) },
               ...SALES_STATUSES.filter((s) => s !== 'DONE' || kind === 'orders').map((s) => ({
                 value: s,
                 label: t(`sales.status.${s}`),

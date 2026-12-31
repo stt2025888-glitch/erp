@@ -1,5 +1,6 @@
 import { BlockOutlined, ContainerOutlined, ExperimentOutlined, GiftOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
+import dayjs from 'dayjs';
 import { useI18n } from './i18n';
 
 // 各页面共用的小组件。新模块直接用这些,不要另写样式。
@@ -180,5 +181,16 @@ export function RouteLines() {
         </g>
       ))}
     </svg>
+  );
+}
+
+/** 离期限还有几天:快到期用金色,超期用红色 */
+export function DaysLeft({ date }: { date: string }) {
+  const { t } = useI18n();
+  const left = dayjs(date).diff(dayjs().format('YYYY-MM-DD'), 'day');
+  return (
+    <span className={`due num nowrap${left < 0 ? ' late' : left <= 2 ? ' soon' : ''}`} title={date}>
+      {left < 0 ? t('quality.overdue', { n: -left }) : left === 0 ? t('quality.dueToday') : t('quality.daysLeft', { n: left })}
+    </span>
   );
 }
