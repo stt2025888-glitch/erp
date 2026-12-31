@@ -1,11 +1,13 @@
-import { Skeleton } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
+import { Button, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
-import type { Permission, QualityStatus, SalesStatus } from '@erp/shared';
+import { Link, useNavigate } from 'react-router';
+import { SALES_KINDS, SALES_PERMISSION, type Permission, type QualityStatus, type SalesStatus } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
 import { localName, useI18n, type Key } from '../i18n';
 import { QualityStatusTag } from '../quality/common';
 import { InquiryStatusTag } from '../sales/InquiriesPage';
+import type { SalesStart } from '../sales/SalesDrawer';
 import { itemsText, SampleStatusTag } from '../sales/SamplesPage';
 import { SalesStatusTag } from '../sales/common';
 import { grouped } from '../ui';
@@ -36,8 +38,27 @@ function Balance({ id }: { id: string }) {
   );
 }
 
+/** 直接给这个客户做报价单或订单,交易条件会带出来 */
+function NewDocument({ customerId }: { customerId: string }) {
+  const { t } = useI18n();
+  const can = useCan();
+  const navigate = useNavigate();
+  const kinds = SALES_KINDS.filter((k) => can(`${SALES_PERMISSION[k]}.edit`));
+  if (kinds.length === 0) return null;
+  const start: SalesStart = { customerId, products: [] };
+  return (
+    <div className="related-new">
+      {kinds.map((k) => (
+        <Button key={k} icon={<PlusOutlined />} onClick={() => void navigate(`/${k}?open=new`, { state: { start } })}>
+          {t(`sales.new.${k}`)}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 /** 客户:他的报价、订单和质量反馈。产品:报过的价、BOM、用在哪里、质量反馈。只显示有权限看的 */
-export function Related({ resource, id }: { resource: 'customers' | 'products'; id: string }) {
+export function Related({ resource, id, active }: { resource: 'customers' | 'products'; id: string; active: boolean }) {
   const { t, locale } = useI18n();
   const can = useCan();
   const by = resource === 'customers' ? 'customerId' : 'productId';
@@ -119,7 +140,15 @@ export function Related({ resource, id }: { resource: 'customers' | 'products'; 
     })),
   });
   if (lists.some((l) => l.isPending)) return <Skeleton active />;
-  if (lists.every((l) => !l.data?.total)) return <p className="muted">{t('related.none')}</p>;
+  const create = resource === 'customers' && active && <NewDocument customerId={id} />;
+  if (lists.every((l) => !l.data?.total)) {
+    return (
+      <>
+        {create}
+        <p className="muted">{t('related.none')}</p>
+      </>
+    );
+  }
   const cards = blocks.map((b, i) => {
     const data = lists[i]!.data;
     if (!data?.total) return null;
@@ -153,6 +182,7 @@ export function Related({ resource, id }: { resource: 'customers' | 'products'; 
   });
   return (
     <>
+      {create}
       {resource === 'customers' && can('order.view') && <Balance id={id} />}
       {cards}
     </>

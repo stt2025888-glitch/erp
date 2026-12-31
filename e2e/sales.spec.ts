@@ -411,6 +411,9 @@ test('客户和产品资料里看到往来', async () => {
   await expect(statement.getByRole('row', { name: /^BALANCE USD/ })).toBeVisible();
   if (SHOTS) await statement.locator('.sheet').screenshot({ path: `${SHOTS}/对账单.png` });
   await statement.close();
+  await button(sales, '新建报价单').click();
+  await expect(sales).toHaveURL(/\/quotations\?open=new/);
+  await expect(drawer(sales).getByLabel('收货地址')).toHaveValue(/Hafenstrasse 12/);
   await boss.goto('/products?q=TB-750');
   await boss.getByText('TB-750').first().click();
   await boss.getByRole('tab', { name: '往来' }).click();
