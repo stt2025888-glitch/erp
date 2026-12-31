@@ -126,7 +126,12 @@ export function SalesDrawer({
   const confirm = (action: SalesAction, name: 'submit' | 'approve' | 'withdraw' | 'complete' | 'reopen') =>
     modal.confirm({
       title: t(`sales.${name}Title` as Key, { name: row!.code }),
-      content: t(`sales.${name}Text` as Key),
+      content: (
+        <>
+          <p>{t(`sales.${name}Text` as Key)}</p>
+          {action === 'SUBMIT' && <SameRef rows={row!.sameRef} />}
+        </>
+      ),
       okText: t(`sales.${name}` as Key),
       // 提交时没填好的格子要标红,所以走表单的提交流程
       onOk: () => (action === 'SUBMIT' ? submit(null, {}, () => setStatus(action)) : act(() => setStatus(action))),
@@ -164,6 +169,7 @@ export function SalesDrawer({
 
   const notices = row && !editing && (
     <>
+      <SameRef rows={row.sameRef} />
       {row.status === 'PENDING' && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('sales.pendingInfo')} description={<><Reasons reasons={row.approvalReasons} /><CreditLine credit={row.credit} /></>} />
       )}
@@ -208,6 +214,7 @@ export function SalesDrawer({
   const details = editing ? (
     <>
       <FailureAlert code={failure} onReload={() => void reload()} />
+      {!dirty && <SameRef rows={row?.sameRef} />}
       {row?.status === 'DRAFT' && row.statusNote && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('sales.returned', { note: row.statusNote })} />
       )}
@@ -365,6 +372,20 @@ export function SalesDrawer({
       )}
       {note && <NoteModal request={note} onClose={() => setNote(null)} send={(text) => setStatus(note.action, text)} />}
     </Drawer>
+  );
+}
+
+/** 同一个客户的订单号已经用在别的订单上 */
+function SameRef({ rows }: { rows?: { id: string; code: string }[] }) {
+  const { t } = useI18n();
+  if (!rows?.length) return null;
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      style={{ marginBottom: 16 }}
+      title={t('sales.sameRef', { codes: rows.map((r) => r.code).join(t('ui.comma')) })}
+    />
   );
 }
 

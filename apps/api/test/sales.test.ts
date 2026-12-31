@@ -341,6 +341,23 @@ describe('变更', () => {
     expect(applied).toMatchObject({ status: 'EFFECTIVE', revision: 2, total: '0' });
   });
 
+  it('审批过的单据,价格和金额没动时改交期不用再审批;动了价格、贸易条款或增加金额才要', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId, { creditLimit: '100' }));
+    const waiting = ok(await act('orders', await create('orders', { customerId: c.id, lines: [line(), line('1', '0')] }), 'SUBMIT'));
+    expect(waiting.approvalReasons).toEqual(['ZERO_PRICE', 'CREDIT']);
+    const o = ok(await act('orders', waiting, 'APPROVE', app.boss));
+    const later = ok(await change('orders', o, { deliveryDate: '2099-03-01', remark: '改交期' }));
+    expect(later).toMatchObject({ revision: 2, deliveryDate: '2099-03-01', changes: [{ status: 'APPLIED' }] });
+    const reasons = async (extra: Json) => {
+      const next = ok(await change('orders', ok(await sales.get(`/sales/orders/${o.id}`)), extra));
+      ok(await act('orders', next, 'WITHDRAW'));
+      return next.changes[0].approvalReasons;
+    };
+    expect(await reasons({ tradeTerm: 'DDP' })).toEqual(['ZERO_PRICE']);
+    expect(await reasons({ charges: [{ id: randomUUID(), name: '运费', amount: '1' }] })).toEqual(['CREDIT']);
+    expect(await reasons({ lines: [{ ...o.lines[0], quantity: '101' }, o.lines[1]] })).toEqual(['ZERO_PRICE', 'CREDIT']);
+  });
+
   it('客户、币种和日期不能变更;必须写原因;没有改动不算变更', async () => {
     const o = await effective('orders');
     expect(fieldCode(await change('orders', o, { currencyCode: 'CNY' }), 'currencyCode')).toBe('immutable');
@@ -357,6 +374,19 @@ describe('变更', () => {
     await app.boss.post(`/master/products/${p.id}/active`, { version: 2, active: false });
     const next = ok(await change('orders', o, { remark: 'ship early' }));
     expect(next.lines[0].nameEn).toBe('Before');
+  });
+});
+
+describe('客户订单号', () => {
+  it('同一个客户的订单号重复时列出另一张,作废的和别的客户不算', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId));
+    const first = await create('orders', { customerId: c.id, customerRef: 'PO-9' });
+    await create('orders', { customerRef: 'PO-9' });
+    const second = await create('orders', { customerId: c.id, customerRef: 'po-9 ' });
+    const same = async () => ok(await sales.get(`/sales/orders/${second.id}`)).sameRef;
+    expect(await same()).toEqual([{ id: first.id, code: first.code }]);
+    ok(await act('orders', first, 'VOID'));
+    expect(await same()).toEqual([]);
   });
 });
 

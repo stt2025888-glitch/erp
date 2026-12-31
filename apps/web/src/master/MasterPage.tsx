@@ -3,7 +3,7 @@ import { EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { can, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
+import { can, differencePercent, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
@@ -258,6 +258,7 @@ function RecordDrawer({
 
   const save = async (values: Row) => {
     const schema = RESOURCES[resource].schema;
+    if (resource === 'exchange-rates' && !(await confirmRate(values))) return;
     const saved = await submit(schema, { ...loaded, ...values }, () =>
       id === null
         ? api('POST', `/master/${resource}`, { ...values, id: newRecordId })
@@ -266,6 +267,30 @@ function RecordDrawer({
     if (!saved) return;
     if (id === null) onClose();
     else backToView();
+  };
+
+  /** 汇率录错小数点会影响之后的每一张单据,所以和最近一条相差超过 10% 时先问一次 */
+  const confirmRate = async (values: Row) => {
+    const checked = RESOURCES['exchange-rates'].schema.safeParse({ ...loaded, ...values });
+    if (!checked.success) return true; // 交给表单标红
+    const { currencyCode, date, rate } = checked.data;
+    const base = me.company.baseCurrencyCode;
+    const query = new URLSearchParams({ currencyCode, baseCurrencyCode: base, pageSize: '100' });
+    const { items } = await api<{ items: Row[] }>('GET', `/master/exchange-rates?${query}`).catch(() => ({ items: [] as Row[] }));
+    const others = items.filter((r) => r.id !== id);
+    const nearest = others.find((r) => r.date <= date) ?? others.at(-1);
+    const percent = nearest ? differencePercent(rate, nearest.rate) : 0;
+    if (!nearest || percent <= 10) return true;
+    return new Promise<boolean>((resolve) =>
+      modal.confirm({
+        title: t('rates.unusualTitle', { percent }),
+        content: t('rates.unusualText', { date: nearest.date, previous: nearest.rate, rate, currency: currencyCode, base }),
+        okText: t('act.save'),
+        cancelText: t('act.continue'),
+        onOk: () => resolve(true),
+        onCancel: () => resolve(false),
+      }),
+    );
   };
 
   const backToView = () => {

@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Injectable, Param, Patch, Post, Query 
 import {
   belowMargin,
   can,
+  compareDecimal,
   currencyCode as currencyField,
   day,
   fitsAmount,
@@ -373,11 +374,28 @@ export class SalesService {
       const { quantities } = await this.orderedFrom(this.db, id);
       return { ...serialize(doc, actor), ordered: Object.fromEntries([...quantities].map(([line, n]) => [line, n.toFixed()])) };
     }
+    if (kind !== 'orders') return serialize(doc, actor);
+    // 同一个客户订单号录了两次,多半是重复录单。只提醒,不拦住,因为客户也会一张单分批下
+    const sameRef =
+      doc.customerRef && doc.status !== 'VOID'
+        ? await this.db.salesDocument.findMany({
+            where: {
+              kind: 'ORDER',
+              customerId: doc.customerId,
+              customerRef: { equals: doc.customerRef, mode: 'insensitive' },
+              status: { not: 'VOID' },
+              id: { not: id },
+            },
+            select: { id: true, code: true },
+            orderBy: { code: 'asc' },
+            take: 5,
+          })
+        : [];
     const change = doc.changes.find((c) => c.status === 'PENDING');
-    if (kind !== 'orders' || (doc.status !== 'PENDING' && !change)) return serialize(doc, actor);
+    if (doc.status !== 'PENDING' && !change) return { ...serialize(doc, actor), sameRef };
     // 提交之后可能又有别的订单生效,所以给审批人看的是现在的额度占用
     const content = change ? (change.content as unknown as Content) : contentOf(doc);
-    return { ...serialize(doc, actor), credit: await this.creditUse(this.db, id, content) };
+    return { ...serialize(doc, actor), sameRef, credit: await this.creditUse(this.db, id, content) };
   }
 
   async history(actor: Actor, kind: SalesKind, id: string) {
@@ -708,7 +726,7 @@ export class SalesService {
       const content = await this.resolve(tx, actor, kind, input, before, 'change');
       if (Object.keys(diff({ ...before }, { ...content })).length === 0) throw new AppError(422, 'salesNoChange');
 
-      const reasons = await this.approvalReasons(tx, kind, id, content);
+      const reasons = await this.approvalReasons(tx, kind, id, content, before);
       const change = await tx.salesChange.create({
         data: {
           id: changeId,
@@ -940,10 +958,23 @@ export class SalesService {
     });
   }
 
-  private async approvalReasons(tx: Tx, kind: SalesKind, id: string, c: Content): Promise<ApprovalReason[]> {
+  /** 变更时传 before:价格没动、金额没增加的部分以前已经通过,不用再审批 */
+  private async approvalReasons(
+    tx: Tx,
+    kind: SalesKind,
+    id: string,
+    c: Content,
+    before: Content | null = null,
+  ): Promise<ApprovalReason[]> {
+    const pricing = (v: Content) =>
+      JSON.stringify([v.tradeTerm, v.discount, v.lines.map((l) => [l.id, l.productId, l.quantity, l.unitPrice].join()).sort()]);
+    const samePricing = before !== null && pricing(before) === pricing(c);
+    const sameCredit =
+      before !== null && before.paymentTermId === c.paymentTermId && compareDecimal(c.total, before.total) <= 0;
     const reasons: ApprovalReason[] = [];
     const { minMarginPercent } = await tx.salesSetting.findUniqueOrThrow({ where: { id: 1 } });
     if (
+      !samePricing &&
       minMarginPercent !== null &&
       c.lines.some(
         (l) =>
@@ -963,8 +994,8 @@ export class SalesService {
       reasons.push('MARGIN');
     }
     // 单价很小时,金额四舍五入后也可能是 0
-    if (c.lines.some((l) => isZero(l.amount)) || c.discount === c.goodsAmount) reasons.push('ZERO_PRICE');
-    if (kind === 'orders' && (await this.creditUse(tx, id, c))?.over) reasons.push('CREDIT');
+    if (!samePricing && (c.lines.some((l) => isZero(l.amount)) || c.discount === c.goodsAmount)) reasons.push('ZERO_PRICE');
+    if (kind === 'orders' && !sameCredit && (await this.creditUse(tx, id, c))?.over) reasons.push('CREDIT');
     return reasons;
   }
 

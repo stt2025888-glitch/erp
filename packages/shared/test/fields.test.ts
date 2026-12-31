@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { can, compareDecimal, decimal, isZero, normalizeDecimal, RESOURCES } from '@erp/shared';
+import { can, compareDecimal, decimal, differencePercent, isZero, normalizeDecimal, RESOURCES } from '@erp/shared';
 
 describe('十进制数字', () => {
   it('去掉多余的 0', () => {
@@ -47,4 +47,11 @@ describe('产品规则', () => {
     expect(product.parse({ ...base, code: '' }).code).toBeNull();
     expect(product.parse(base).unitCode).toBe('PCS');
   });
+});
+
+it('相差百分之几:录错小数点时要看得出来', () => {
+  expect(differencePercent('7.1', '7.1')).toBe(0);
+  expect(differencePercent('71', '7.1')).toBe(900);
+  expect(differencePercent('0.71', '7.1')).toBe(90);
+  expect(differencePercent('7.82', '7.1')).toBe(10);
 });
