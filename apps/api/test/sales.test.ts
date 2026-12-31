@@ -423,6 +423,16 @@ describe('复制和上次的价格', () => {
     expect((await finance.post(at, { id: randomUUID(), date: today })).status).toBe(403);
   });
 
+  it('按产品查单据,带上这个产品的数量和单价', async () => {
+    const p = await app.boss.make('products', product());
+    const o = await effective('orders', { lines: [line(), line('7', '1.25', { productId: p.id })] });
+    await effective('orders');
+    const { items, total } = ok(await sales.get(`/sales/orders?productId=${p.id}`));
+    expect([total, items[0].id, items[0].lines]).toEqual([1, o.id, [{ quantity: '7', unitPrice: '1.25', unitCode: p.unitCode }]]);
+    expect(ok(await other.get(`/sales/orders?productId=${p.id}`)).total).toBe(0);
+    expect(ok(await sales.get('/sales/orders?pageSize=1')).items[0].lines).toBeUndefined();
+  });
+
   it('上次的价格:同一客户、同一币种、生效过的最近一张,看不到的客户查不到', async () => {
     const c = await app.boss.make('customers', customer(sales.userId));
     const at = (unitPrice: string) => ({ customerId: c.id, lines: [line('10', unitPrice)] });

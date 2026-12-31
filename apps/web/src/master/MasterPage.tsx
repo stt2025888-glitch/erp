@@ -11,6 +11,7 @@ import { errorText, useI18n, type Key } from '../i18n';
 import { EmptyList, PageHead, StatusTag } from '../ui';
 import { Fields, RecordView, SourceSelect } from './fields';
 import { ImportDrawer } from './ImportDrawer';
+import { Related } from './Related';
 import { isImportable } from './table';
 import { PAGES, type PageConfig } from './pages';
 
@@ -421,6 +422,9 @@ function RecordDrawer({
         <Tabs
           items={[
             { key: 'details', label: t('ui.details'), children: view },
+            ...(resource === 'customers' || resource === 'products'
+              ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} /> }]
+              : []),
             { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id!} /> },
           ]}
         />

@@ -56,6 +56,8 @@ const listQuery = z.object({
   /** 只有 DUE 用:以使用者那里的今天为准 */
   today: day().default(() => new Date().toISOString().slice(0, 10)),
   customerId: idField().optional(),
+  /** 只看有这个产品的,并带上它的数量和单价 */
+  productId: idField().optional(),
 });
 const optionQuery = z.object({ q: z.string().trim().max(100).default(''), id: idField().optional() });
 const pricesInput = z.object({
@@ -309,7 +311,7 @@ export class SalesService {
 
   async list(actor: Actor, kind: SalesKind, query: unknown) {
     this.authorize(actor, kind, 'view');
-    const { page, pageSize, q, status, today, customerId } = parse(listQuery, query);
+    const { page, pageSize, q, status, today, customerId, productId } = parse(listQuery, query);
     const soon = new Date(toDate(today)!.getTime() + DUE_DAYS * 86_400_000);
     // 快到期:报价快过有效期、还没转订单;订单快到交期或已经过了、还没完成
     const due: Prisma.SalesDocumentWhereInput =
@@ -322,6 +324,7 @@ export class SalesService {
       kind: DB_KIND[kind],
       customer: scope(actor),
       customerId,
+      ...(productId && { lines: { some: { productId } } }),
       AND: [
         status === undefined
           ? { status: { not: 'VOID' } }
@@ -362,6 +365,9 @@ export class SalesService {
           validUntil: true,
           deliveryDate: true,
           customer: { select: { owner: { select: { name: true } } } },
+          ...(productId && {
+            lines: { where: { productId }, orderBy: { position: 'asc' as const }, select: { quantity: true, unitPrice: true, unitCode: true } },
+          }),
           _count: {
             select: { changes: { where: { status: 'PENDING' } }, orders: { where: { status: { not: 'VOID' } } } },
           },
@@ -377,8 +383,9 @@ export class SalesService {
       this.db.salesDocument.count({ where }),
     ]);
     return {
-      items: rows.map(({ customer, _count, ...d }) => ({
+      items: rows.map(({ customer, _count, lines, ...d }) => ({
         ...d,
+        ...(lines && { lines: lines.map((l) => ({ ...l, quantity: l.quantity.toFixed(), unitPrice: l.unitPrice.toFixed() })) }),
         date: dayOf(d.date),
         validUntil: dayOf(d.validUntil),
         deliveryDate: dayOf(d.deliveryDate),

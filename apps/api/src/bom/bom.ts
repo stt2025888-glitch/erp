@@ -40,6 +40,8 @@ const listQuery = z.object({
   status: z.enum([...BOM_STATUSES, 'all']).optional(),
   /** 用到这种料的 BOM */
   componentId: idField().optional(),
+  /** 做这个产品的 BOM */
+  productId: idField().optional(),
 });
 const productQuery = z.object({
   q: z.string().trim().max(100).default(''),
@@ -128,10 +130,11 @@ export class BomService {
   constructor(private readonly db: Db) {}
 
   async list(query: unknown) {
-    const { page, pageSize, q, status, componentId } = parse(listQuery, query);
+    const { page, pageSize, q, status, componentId, productId } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.BomWhereInput = {
       ...(status === undefined ? { status: { in: ['DRAFT', 'ACTIVE'] } } : status !== 'all' && { status }),
+      productId,
       ...(componentId && { lines: { some: { productId: componentId } } }),
       ...(q && { product: { OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }] } }),
     };

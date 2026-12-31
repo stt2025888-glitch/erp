@@ -231,6 +231,21 @@ test('复制订单,上次的价格点一下填进来', async () => {
   await expect(drawer(sales).locator('.ant-drawer-header').getByText('已作废')).toBeVisible();
 });
 
+test('客户和产品资料里看到往来', async () => {
+  await sales.goto('/customers');
+  await sales.getByText('Nordwind Handels GmbH').first().click();
+  await sales.getByRole('tab', { name: '往来' }).click();
+  await expect(drawer(sales).getByText('24,400 USD').first()).toBeVisible();
+  await shot(sales, '客户往来');
+  await boss.goto('/products?q=TB-750');
+  await boss.getByText('TB-750').first().click();
+  await boss.getByRole('tab', { name: '往来' }).click();
+  await expect(drawer(boss).getByText('5,000 PCS @ 3.35 USD').first()).toBeVisible();
+  await shot(boss, '产品往来');
+  await drawer(boss).getByText('5,000 PCS @ 3.35 USD').first().click();
+  await expect(boss).toHaveURL(/\/orders\?open=/);
+});
+
 test('列表和首页搜索', async () => {
   await sales.goto('/orders');
   await expect(sales.getByRole('row', { name: /Nordwind.*V2.*24,400 USD/ })).toBeVisible();
