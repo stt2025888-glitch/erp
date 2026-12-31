@@ -343,7 +343,17 @@ function SampleView({ row, onOpen }: { row: Row; onOpen: (id: string) => void })
           <dl className="infos">
             <Info label={t('f.sentDate')}>{row.sentDate}</Info>
             <Info label={t('f.courier')}>{row.courier}</Info>
-            <Info label={t('f.trackingNo')}>{row.trackingNo}</Info>
+            <Info label={t('f.trackingNo')}>
+              {row.trackingNo && (
+                <>
+                  {row.trackingNo}{' '}
+                  {/* 17TRACK 能查各家快递。只把单号带过去 */}
+                  <a href={`https://www.17track.net/?nums=${encodeURIComponent(row.trackingNo)}`} target="_blank" rel="noreferrer">
+                    {t('sample.track')}
+                  </a>
+                </>
+              )}
+            </Info>
           </dl>
         </section>
       )}

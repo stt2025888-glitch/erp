@@ -545,6 +545,7 @@ test('样品单:登记、寄出、客户反馈、再寄一次', async () => {
   await modal.getByLabel('反馈内容').fill('杯盖太松，请改紧一点');
   await modal.getByRole('button', { name: '保存' }).click();
   await expect(drawer(sales).getByText('杯盖太松，请改紧一点')).toBeVisible();
+  await expect(drawer(sales).getByRole('link', { name: '查物流' })).toHaveAttribute('href', /17track\.net\/\?nums=1234567890$/);
   await shot(sales, '样品单');
   const [slip] = await Promise.all([sales.context().waitForEvent('page'), drawer(sales).getByRole('link', { name: /打印$/ }).click()]);
   await expect(slip.getByText('SAMPLE DELIVERY NOTE')).toBeVisible();
