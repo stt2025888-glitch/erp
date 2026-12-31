@@ -477,6 +477,13 @@ describe('销售汇总', () => {
       products: [{ id: a.id, count: 2, amount: '4847' }, { id: b.id, count: 1, amount: '2564' }], // 540 × 7.1234 + 1000;360 × 7.1234
       quotations: { count: 1, ordered: 0 },
     });
+    expect(s.sources).toMatchObject([{ id: '', amount: '7767' }]);
+    const now = ok(await app.boss.get(`/master/customers/${c.id}`)).version;
+    expect(fieldCode(await app.boss.patch(`/master/customers/${c.id}`, { version: now, source: 'x' }), 'source')).toBe('invalid');
+    ok(await app.boss.patch(`/master/customers/${c.id}`, { version: now, source: 'FAIR', level: 'A' }));
+    expect((await stats(seller)).sources).toMatchObject([{ id: 'FAIR', amount: '7767' }]);
+    expect(ok(await seller.get(`/master/customers?source=FAIR&level=A&q=${c.code}`)).total).toBe(1);
+    expect(ok(await seller.get(`/master/customers?source=FAIR&level=B&q=${c.code}`)).total).toBe(0);
     expect(s.margin).toBeUndefined();
     // 第一张有产品没有成本,不算;第二张 1000 − 500
     expect((await stats(finance)).margin).toEqual({ profit: '500', percent: '50.0', missing: 1 });

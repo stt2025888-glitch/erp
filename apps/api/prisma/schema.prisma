@@ -287,6 +287,8 @@ model Customer {
   destinationPortId String?         @db.Uuid
   creditLimit       Decimal?        @db.Decimal(18, 2)
   ownerId           String          @db.Uuid
+  source            String?
+  level             String?
   taxNo             String          @default("")
   website           String          @default("")
   contacts          Json            @default("[]")

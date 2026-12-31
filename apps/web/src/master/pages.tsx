@@ -1,6 +1,8 @@
 import { Tag } from 'antd';
 import {
   BALANCE_TRIGGERS,
+  CUSTOMER_LEVELS,
+  CUSTOMER_SOURCES,
   INCOTERMS,
   PRODUCT_TYPES,
   can,
@@ -18,7 +20,7 @@ import { Person, ProductMark, TitleCell } from '../ui';
 
 export type Source =
   | { lookup: LookupName; by: 'id' | 'code'; filter?: (o: Option, me: Me) => boolean }
-  | { enum: readonly string[]; prefix?: 'type' | 'trigger' }
+  | { enum: readonly string[]; prefix?: 'type' | 'trigger' | 'source' }
   | 'countries';
 
 export interface Field {
@@ -118,12 +120,15 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
     columns: [
       title('name', true),
       country,
+      { name: 'level', width: 90 },
       currency,
       { name: 'paymentTermId', render: (r, { locale }) => r.paymentTerm && localName(locale, r.paymentTerm) },
       { name: 'ownerId', width: 150, render: (r) => <Person name={r.owner?.name} /> },
     ],
     filters: [
       { name: 'country', kind: 'select', source: 'countries' },
+      { name: 'level', kind: 'select', source: { enum: CUSTOMER_LEVELS } },
+      { name: 'source', kind: 'select', source: { enum: CUSTOMER_SOURCES, prefix: 'source' } },
       { name: 'ownerId', kind: 'select', source: colleagues, permission: ['customer.viewDept', 'customer.viewAll'] },
     ],
     sections: [
@@ -135,6 +140,8 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'shortName' },
           { name: 'country', kind: 'select', source: 'countries', required: true },
           { name: 'ownerId', kind: 'select', source: owners, required: true, permission: ['customer.viewDept', 'customer.viewAll'] },
+          { name: 'source', kind: 'select', source: { enum: CUSTOMER_SOURCES, prefix: 'source' } },
+          { name: 'level', kind: 'select', source: { enum: CUSTOMER_LEVELS } },
           { name: 'taxNo' },
           { name: 'website' },
         ],

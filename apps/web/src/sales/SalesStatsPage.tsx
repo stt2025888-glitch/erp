@@ -28,6 +28,7 @@ interface Stats {
   products: Group[];
   owners: Group[];
   countries: Group[];
+  sources: Group[];
   quotations?: { count: number; ordered: number; losses: { reason: string; count: number }[] };
   margin?: { profit: string | null; percent: string | null; missing: number };
 }
@@ -166,6 +167,7 @@ export function SalesStatsPage() {
             {bars('sales.stat.byCustomer', s.customers, undefined, (g) => orders({ customerId: g.id }))}
             {bars('sales.stat.byProduct', s.products, undefined, (g) => `/products?open=${g.id}`)}
             {bars('sales.stat.byCountry', s.countries, (g) => countryName(locale, g.id))}
+            {s.sources.some((g) => g.id) && bars('sales.stat.bySource', s.sources, (g) => t(g.id ? (`source.${g.id}` as Key) : 'source.none'))}
             {s.quotations && s.quotations.losses.length > 0 && (
               <section className="panel panel-pad">
                 <h2>{t('loss.stat')}</h2>

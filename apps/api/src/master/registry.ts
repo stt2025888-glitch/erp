@@ -83,7 +83,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
   customers: {
     model: 'customer',
     search: ['code', 'name', 'shortName'],
-    filters: ['country', 'ownerId', 'currencyCode'],
+    filters: ['country', 'ownerId', 'currencyCode', 'source', 'level'],
     orderBy: byCode,
     include: { owner: { select: { name: true } }, paymentTerm: { select: { code: true, nameZh: true, nameEn: true } } },
     references: {

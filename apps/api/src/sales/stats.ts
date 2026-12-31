@@ -39,7 +39,7 @@ export class SalesStatsService {
       WITH o AS (${orders})
       SELECT ${id} AS id, ${name} AS "nameZh", ${name} AS "nameEn", count(*)::int AS count, round(sum("baseTotal"), 0)::text AS amount
       FROM o GROUP BY 1 ORDER BY sum("baseTotal") DESC, 1 LIMIT 10`;
-    const [[total], months, customers, owners, countries, products, quotations, margin, company] = await Promise.all([
+    const [[total], months, customers, owners, countries, sources, products, quotations, margin, company] = await Promise.all([
       this.db.$queryRaw<{ count: number; amount: string; customerCount: number; open: number; openAmount: string }[]>`
         WITH o AS (${orders})
         SELECT count(*)::int AS count, round(coalesce(sum("baseTotal"), 0), 0)::text AS amount,
@@ -55,6 +55,8 @@ export class SalesStatsService {
       group(Prisma.sql`"customerId"::text`, Prisma.sql`(array_agg("customerName" ORDER BY date DESC, code DESC))[1]`),
       group(Prisma.sql`"ownerName"`, Prisma.sql`"ownerName"`),
       group(Prisma.sql`"customerCountry"`, Prisma.sql`"customerCountry"`),
+      // 客户资料上现在的来源,没填的是空字串
+      group(Prisma.sql`"customerSource"`, Prisma.sql`"customerSource"`),
       // 整单折扣按金额分摊到每一行,其他费用不算进产品
       this.db.$queryRaw<Group[]>`
         WITH o AS (${orders})
@@ -77,6 +79,7 @@ export class SalesStatsService {
       customers,
       owners,
       countries,
+      sources,
       products,
       ...(quotations && { quotations }),
       ...(margin && { margin }),
@@ -113,7 +116,7 @@ export class SalesStatsService {
       ownerScopeSql(actor, 'customer', Prisma.sql`u`),
     ].filter((s): s is Prisma.Sql => Boolean(s));
     return Prisma.sql`
-      SELECT d.* FROM "SalesDocument" d
+      SELECT d.*, coalesce(c.source, '') AS "customerSource" FROM "SalesDocument" d
       JOIN "Customer" c ON c.id = d."customerId"
       JOIN "User" u ON u.id = c."ownerId"
       WHERE d.kind = ${kind} AND d.status IN ('EFFECTIVE', 'DONE') AND ${Prisma.join(and, ' AND ')}`;
