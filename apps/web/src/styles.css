@@ -416,6 +416,7 @@ a.bar:hover { background: #f6f9fd; }
 .news-text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .news-text b { font-weight: 500; }
 .news-time { flex: none; min-width: 68px; text-align: right; }
+small.rate-stale { color: #96660f; }
 .rate-now { text-align: right; }
 .rate-now b { display: block; font-size: 17px; font-weight: 600; }
 .rate-now i { margin-right: 6px; color: var(--brass); font-size: 10px; font-style: normal; vertical-align: 2px; }

@@ -310,40 +310,42 @@ function Drafts() {
   );
 }
 
+/** 超过这么多天没更新的汇率要提醒:单据自动用最新的一条,太旧了金额就不准 */
+const STALE_DAYS = 30;
+
 /** 每种外币只显示最新的一条,并和上一条比较 */
 function Rates() {
   const { t } = useI18n();
   const me = useMe().data!;
   const allowed = useCan()(`${RESOURCES['exchange-rates'].permission}.view`);
   const base = me.company.baseCurrencyCode;
-  const list = useQuery({
+  const rates = useQuery({
     queryKey: ['master', 'exchange-rates', 'home', base],
-    queryFn: () => api<{ items: Row[] }>('GET', `/master/exchange-rates?pageSize=100&baseCurrencyCode=${base}`),
+    queryFn: () => api<{ currencyCode: string; date: string; rate: string; previous: string | null }[]>('GET', '/current-rates'),
     enabled: allowed,
-  });
+  }).data;
   if (!allowed) return null;
-  const byCurrency = new Map<string, Row[]>();
-  for (const r of list.data?.items ?? []) byCurrency.set(r.currencyCode, [...(byCurrency.get(r.currencyCode) ?? []), r]);
   return (
     <section className="panel panel-pad">
       <Head title={t('home.rates')} to="/exchange-rates" />
-      {!list.data && <Skeleton active />}
-      {list.data?.items.length === 0 && <p className="muted">{t('home.ratesEmpty')}</p>}
-      {[...byCurrency].map(([code, [latest, previous]]) => {
-        const change = previous ? compareDecimal(latest!.rate, previous.rate) : 0;
+      {!rates && <Skeleton active />}
+      {rates?.length === 0 && <p className="muted">{t('home.ratesEmpty')}</p>}
+      {rates?.map(({ currencyCode: code, date, rate, previous }) => {
+        const change = previous ? compareDecimal(rate, previous) : 0;
+        const days = Math.round((Date.parse(localToday()) - Date.parse(date)) / 86_400_000);
         return (
           <Link className="news num" key={code} to={`/exchange-rates?currencyCode=${code}`}>
             <span className="code-chip">{code}</span>
             <span className="news-text">
               <small>{t('home.perUnit', { code, base })}</small>
-              <small>{latest!.date}</small>
+              {days > STALE_DAYS ? <small className="rate-stale">{t('home.ratesStale', { n: days })}</small> : <small>{date}</small>}
             </span>
             <span className="rate-now">
               <b>
                 {change !== 0 && <i aria-hidden>{change > 0 ? '▲' : '▼'}</i>}
-                {latest!.rate}
+                {rate}
               </b>
-              {previous && <small>{t('home.previous', { rate: previous.rate })}</small>}
+              {previous && <small>{t('home.previous', { rate: previous })}</small>}
             </span>
           </Link>
         );

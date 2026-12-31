@@ -302,6 +302,18 @@ describe('币种汇率和本位币', () => {
     expect(fieldCode(restore, 'date')).toBe('duplicate');
   });
 
+  it('首页的当前汇率:每种外币最新的一条和上一条,作废的不算', async () => {
+    const make = (extra: Json) => app.boss.make('exchange-rates', { currencyCode: 'EUR', date: '2026-01-01', rate: '8', ...extra });
+    await make({});
+    await make({ date: '2026-02-01', rate: '8.10' });
+    const gone = await make({ date: '2026-03-01', rate: '80' });
+    await app.boss.post(`/master/exchange-rates/${gone.id}/active`, { version: 1, active: false });
+    const rows = (await app.boss.get('/current-rates')).body as unknown as Json[];
+    expect(rows.filter((r) => r.currencyCode === 'EUR')).toEqual([{ currencyCode: 'EUR', date: '2026-02-01', rate: '8.1', previous: '8' }]);
+    expect(rows.find((r) => r.currencyCode === 'USD')).toMatchObject({ rate: '7.1', previous: null });
+    expect((await (await app.as('WAREHOUSE')).get('/current-rates')).status).toBe(403);
+  });
+
   it('拦住本位币自己、0、未来日期、不存在的日期和过多小数', async () => {
     const post = (extra: Json) => app.boss.post('/master/exchange-rates', rate(extra));
     expect(fieldCode(await post({ currencyCode: 'CNY' }), 'currencyCode')).toBe('rateIsBase');
