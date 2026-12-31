@@ -13,19 +13,23 @@ import { SupplierSelect, type SupplierOption } from './common';
 
 type Show = 'buy' | 'make' | 'all';
 
-/** 缺料:还没出货的订单还差什么。选中要买的,一次按供应商生成采购单草稿 */
-export function NeedsPage() {
+/**
+ * 缺料:还没出货的订单和生产单还差什么。选中要买的,一次按供应商生成采购单草稿。
+ * making 是给生产看的“要生产的”:没有采购价,每行可以直接开生产单。
+ */
+export function NeedsPage({ making }: { making?: boolean }) {
   const { t, locale } = useI18n();
   const { message } = App.useApp();
   const navigate = useNavigate();
-  const canEdit = useCan()('purchase.edit');
+  const can = useCan();
+  const canEdit = can('purchase.edit');
   const act = useAction();
-  const [show, setShow] = useState<Show>('buy');
+  const [show, setShow] = useState<Show>(making ? 'make' : 'buy');
   const [chosen, setChosen] = useState<string[]>([]);
   const [suppliers, setSuppliers] = useState<Record<string, string | null>>({});
   const [quantities, setQuantities] = useState<Record<string, string | null>>({});
   const [busy, setBusy] = useState(false);
-  const needs = useQuery({ queryKey: ['purchase', 'needs'], queryFn: () => api<Row[]>('GET', '/purchase/needs') });
+  const needs = useQuery({ queryKey: ['purchase', 'needs', making], queryFn: () => api<Row[]>('GET', making ? '/production/needs' : '/purchase/needs') });
   const all = needs.data ?? [];
   const rows = all.filter((n) => show === 'all' || (n.shortage !== '0' && n.make === (show === 'make')));
   const supplierOf = (n: Row) => (n.id in suppliers ? suppliers[n.id] : (n.last?.supplierId ?? null));
@@ -64,10 +68,10 @@ export function NeedsPage() {
     void navigate('/purchase-orders?status=DRAFT');
   };
 
-  const buying = canEdit && show === 'buy';
+  const buying = !making && canEdit && show === 'buy';
   return (
     <>
-      <PageHead title={t('purchase-needs')} note={t('needs.hint')} />
+      <PageHead title={t(making ? 'production-needs' : 'purchase-needs')} note={t('needs.hint')} />
       <div className="panel">
         <div className="panel-tools">
           <Segmented<Show>
@@ -76,7 +80,7 @@ export function NeedsPage() {
               setShow(v);
               setChosen([]);
             }}
-            options={(['buy', 'make', 'all'] as const).map((v) => ({ value: v, label: t(`needs.${v}`) }))}
+            options={(making ? (['make', 'all'] as const) : (['buy', 'make', 'all'] as const)).map((v) => ({ value: v, label: t(`needs.${v}`) }))}
           />
           {buying && (
             <span className="push tags">
@@ -121,6 +125,9 @@ export function NeedsPage() {
                 ? [{ title: t('needs.pending'), align: 'right' as const, render: (_: unknown, n: Row) => <Quantity value={n.pending} /> }]
                 : []),
               { title: t('stock.incoming'), align: 'right', render: (_, n) => <Quantity value={n.incoming} /> },
+              ...(rows.some((n) => n.making !== '0')
+                ? [{ title: t('needs.making'), align: 'right' as const, render: (_: unknown, n: Row) => <Quantity value={n.making} /> }]
+                : []),
               { title: t('needs.date'), render: (_, n) => <span className="num nowrap">{n.date}</span> },
               {
                 title: t('needs.orders'),
@@ -130,6 +137,18 @@ export function NeedsPage() {
                   </span>
                 ),
               },
+              ...(can('production.edit') && show === 'make'
+                ? [
+                    {
+                      width: 120,
+                      render: (_: unknown, n: Row) => (
+                        <Button size="small" type="primary" onClick={() => void navigate(`/production-orders?open=new&productId=${n.id}&quantity=${n.shortage}`)}>
+                          {t('production.new')}
+                        </Button>
+                      ),
+                    },
+                  ]
+                : []),
               ...(buying
                 ? [
                     {

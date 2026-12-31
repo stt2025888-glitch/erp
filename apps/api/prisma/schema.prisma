@@ -287,60 +287,61 @@ model Customer {
 }
 
 model Supplier {
-  id             String          @id @db.Uuid
-  code           String          @unique
-  name           String
-  nameEn         String          @default("")
-  shortName      String          @default("")
-  isMaterial     Boolean         @default(true)
-  isSubcontract  Boolean         @default(false)
-  country        String
-  currencyCode   String
-  paymentTermId  String?         @db.Uuid
-  leadTimeDays   Int?
-  taxNo          String          @default("")
-  address        String          @default("")
-  contacts       Json            @default("[]")
-  bankAccounts   Json            @default("[]")
-  remark         String          @default("")
-  active         Boolean         @default(true)
-  version        Int             @default(1)
-  createdById    String?         @db.Uuid
-  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
-  currency       Currency        @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
-  paymentTerm    PaymentTerm?    @relation(fields: [paymentTermId], references: [id], onDelete: Restrict)
-  location       Location?
-  bomOperations  BomOperation[]
-  purchaseOrders PurchaseOrder[]
-  payments       Payment[]
-  expenses       Expense[]
+  id                   String                @id @db.Uuid
+  code                 String                @unique
+  name                 String
+  nameEn               String                @default("")
+  shortName            String                @default("")
+  isMaterial           Boolean               @default(true)
+  isSubcontract        Boolean               @default(false)
+  country              String
+  currencyCode         String
+  paymentTermId        String?               @db.Uuid
+  leadTimeDays         Int?
+  taxNo                String                @default("")
+  address              String                @default("")
+  contacts             Json                  @default("[]")
+  bankAccounts         Json                  @default("[]")
+  remark               String                @default("")
+  active               Boolean               @default(true)
+  version              Int                   @default(1)
+  createdById          String?               @db.Uuid
+  createdAt            DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime              @updatedAt @db.Timestamptz(3)
+  currency             Currency              @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  paymentTerm          PaymentTerm?          @relation(fields: [paymentTermId], references: [id], onDelete: Restrict)
+  location             Location?
+  bomOperations        BomOperation[]
+  purchaseOrders       PurchaseOrder[]
+  payments             Payment[]
+  expenses             Expense[]
+  productionOperations ProductionOperation[]
 }
 
 model Product {
-  id                String             @id @db.Uuid
-  code              String             @unique
+  id                String               @id @db.Uuid
+  code              String               @unique
   type              String
   nameZh            String
-  nameEn            String             @default("")
-  spec              String             @default("")
-  specEn            String             @default("")
+  nameEn            String               @default("")
+  spec              String               @default("")
+  specEn            String               @default("")
   unitCode          String
-  hsCode            String             @default("")
-  barcode           String             @default("")
-  qtyPerCarton      Decimal?           @db.Decimal(18, 4)
-  cartonGrossWeight Decimal?           @db.Decimal(18, 4)
-  cartonNetWeight   Decimal?           @db.Decimal(18, 4)
-  cartonVolume      Decimal?           @db.Decimal(18, 6)
-  trackBatch        Boolean            @default(false)
-  trackSerial       Boolean            @default(false)
-  remark            String             @default("")
-  active            Boolean            @default(true)
-  version           Int                @default(1)
-  createdById       String?            @db.Uuid
-  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
-  unit              Unit               @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  hsCode            String               @default("")
+  barcode           String               @default("")
+  qtyPerCarton      Decimal?             @db.Decimal(18, 4)
+  cartonGrossWeight Decimal?             @db.Decimal(18, 4)
+  cartonNetWeight   Decimal?             @db.Decimal(18, 4)
+  cartonVolume      Decimal?             @db.Decimal(18, 6)
+  trackBatch        Boolean              @default(false)
+  trackSerial       Boolean              @default(false)
+  remark            String               @default("")
+  active            Boolean              @default(true)
+  version           Int                  @default(1)
+  createdById       String?              @db.Uuid
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  unit              Unit                 @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
   boms              Bom[]
   usedIn            BomLine[]
   salesLines        SalesLine[]
@@ -353,6 +354,8 @@ model Product {
   reservations      StockReservation[]
   purchaseLines     PurchaseLine[]
   shipmentLines     ShipmentLine[]
+  productionOrders  ProductionOrder[]
+  productionUse     ProductionMaterial[]
 }
 
 model Warehouse {
@@ -537,30 +540,31 @@ model SalesDocument {
 
 // 行的 id 一直不变,以后采购、生产和出货都连到这里
 model SalesLine {
-  id            String            @id @db.Uuid
-  documentId    String            @db.Uuid
-  position      Int
-  productId     String            @db.Uuid
-  productCode   String
-  nameZh        String
-  nameEn        String            @default("")
-  spec          String            @default("")
-  specEn        String            @default("")
-  hsCode        String            @default("")
-  unitCode      String
-  quantity      Decimal           @db.Decimal(18, 4)
-  unitPrice     Decimal           @db.Decimal(18, 6)
-  amount        Decimal           @db.Decimal(18, 4)
+  id               String            @id @db.Uuid
+  documentId       String            @db.Uuid
+  position         Int
+  productId        String            @db.Uuid
+  productCode      String
+  nameZh           String
+  nameEn           String            @default("")
+  spec             String            @default("")
+  specEn           String            @default("")
+  hsCode           String            @default("")
+  unitCode         String
+  quantity         Decimal           @db.Decimal(18, 4)
+  unitPrice        Decimal           @db.Decimal(18, 6)
+  amount           Decimal           @db.Decimal(18, 4)
   // 当时的参考成本,本位币。只有 sales.margin 权限能看
-  unitCost      Decimal?          @db.Decimal(18, 6)
-  remark        String            @default("")
+  unitCost         Decimal?          @db.Decimal(18, 6)
+  remark           String            @default("")
   // 由报价单的哪一行转来
-  sourceLineId  String?           @db.Uuid
-  document      SalesDocument     @relation(fields: [documentId], references: [id], onDelete: Restrict)
-  product       Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
-  unit          Unit              @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
-  reservation   StockReservation?
-  shipmentLines ShipmentLine[]
+  sourceLineId     String?           @db.Uuid
+  document         SalesDocument     @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  product          Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  unit             Unit              @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  reservation      StockReservation?
+  shipmentLines    ShipmentLine[]
+  productionOrders ProductionOrder[]
 
   @@index([documentId])
   @@index([productId])
@@ -1117,41 +1121,169 @@ model PaymentLine {
 }
 
 model Expense {
-  id               String         @id @db.Uuid
-  code             String         @unique
+  id               String               @id @db.Uuid
+  code             String               @unique
   // VALID 有效;VOID 已作废
-  status           String         @default("VALID")
-  date             DateTime       @db.Date
+  status           String               @default("VALID")
+  date             DateTime             @db.Date
   type             String
-  supplierId       String?        @db.Uuid
+  supplierId       String?              @db.Uuid
   payeeName        String
   currencyCode     String
-  amount           Decimal        @db.Decimal(18, 4)
+  amount           Decimal              @db.Decimal(18, 4)
   baseCurrencyCode String
-  rate             Decimal        @db.Decimal(18, 8)
-  baseAmount       Decimal        @db.Decimal(18, 4)
-  dueDate          DateTime?      @db.Date
-  reference        String         @default("")
+  rate             Decimal              @db.Decimal(18, 8)
+  baseAmount       Decimal              @db.Decimal(18, 4)
+  dueDate          DateTime?            @db.Date
+  reference        String               @default("")
   // 算到哪张发货单或订单里。都空着就是公司日常费用
-  shipmentId       String?        @db.Uuid
-  orderId          String?        @db.Uuid
-  // 当时抄下来的发货单号或订单号
-  targetCode       String         @default("")
-  remark           String         @default("")
-  version          Int            @default(1)
-  createdById      String?        @db.Uuid
+  shipmentId       String?              @db.Uuid
+  orderId          String?              @db.Uuid
+  // 外加工费:哪张生产单的哪道工序
+  operationId      String?              @db.Uuid
+  // 当时抄下来的发货单号、订单号或生产单号
+  targetCode       String               @default("")
+  remark           String               @default("")
+  version          Int                  @default(1)
+  createdById      String?              @db.Uuid
   createdByName    String
-  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
-  voidReason       String         @default("")
-  voidedByName     String         @default("")
-  voidedAt         DateTime?      @db.Timestamptz(3)
-  supplier         Supplier?      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  shipment         Shipment?      @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
-  order            SalesDocument? @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+  voidReason       String               @default("")
+  voidedByName     String               @default("")
+  voidedAt         DateTime?            @db.Timestamptz(3)
+  supplier         Supplier?            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  shipment         Shipment?            @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  order            SalesDocument?       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  operation        ProductionOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
   payments         PaymentLine[]
 
   @@index([date])
   @@index([supplierId])
   @@index([shipmentId])
   @@index([orderId])
+  @@index([operationId])
+}
+
+// ───────────── 生产(规则见 docs/production.md) ─────────────
+
+// 生产单。下达后用料和工序锁住;领料、完工入库在库存单据里(sourceId 是生产单)
+model ProductionOrder {
+  id             String    @id @db.Uuid
+  code           String    @unique
+  // DRAFT 草稿;EFFECTIVE 生产中;DONE 已完成;VOID 已作废
+  status         String    @default("DRAFT")
+  date           DateTime  @db.Date
+  dueDate        DateTime? @db.Date
+  productId      String    @db.Uuid
+  // 下面这些都是当时抄下来的
+  productCode    String
+  nameZh         String
+  nameEn         String    @default("")
+  spec           String    @default("")
+  unitCode       String
+  quantity       Decimal   @db.Decimal(18, 4)
+  // 为哪张销售订单的哪一行做的。空着就是做库存
+  salesLineId    String?   @db.Uuid
+  salesOrderCode String    @default("")
+  // 用料和工序是从哪个版本的 BOM 抄来的
+  bomId          String?   @db.Uuid
+  bomRevision    Int?
+  remark         String    @default("")
+  statusNote     String    @default("")
+  finishedOn     DateTime? @db.Date
+  version        Int       @default(1)
+  createdById    String?   @db.Uuid
+  createdByName  String
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  product    Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
+  salesLine  SalesLine?            @relation(fields: [salesLineId], references: [id], onDelete: Restrict)
+  materials  ProductionMaterial[]
+  operations ProductionOperation[]
+  reports    ProductionReport[]
+
+  @@index([status, dueDate])
+  @@index([productId])
+  @@index([salesLineId])
+}
+
+model ProductionMaterial {
+  id          String  @id @db.Uuid
+  orderId     String  @db.Uuid
+  position    Int
+  productId   String  @db.Uuid
+  productCode String
+  nameZh      String
+  nameEn      String  @default("")
+  spec        String  @default("")
+  unitCode    String
+  // 整张生产单一共要多少
+  required    Decimal @db.Decimal(18, 4)
+  operationId String? @db.Uuid
+  remark      String  @default("")
+
+  order     ProductionOrder      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product   Product              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  operation ProductionOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model ProductionOperation {
+  id             String    @id @db.Uuid
+  orderId        String    @db.Uuid
+  position       Int
+  name           String
+  // INHOUSE 自己做;OUTSOURCED 外加工
+  type           String
+  supplierId     String?   @db.Uuid
+  supplierName   String    @default("")
+  dueDate        DateTime? @db.Date
+  remark         String    @default("")
+  bomOperationId String?   @db.Uuid
+  // 下达时从 BOM 抄来的每单位加工费和汇率。只有 bom.cost 权限能看
+  unitFee        Decimal?  @db.Decimal(18, 6)
+  currencyCode   String?
+  rate           Decimal?  @db.Decimal(18, 8)
+
+  order     ProductionOrder      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  supplier  Supplier?            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  materials ProductionMaterial[]
+  reports   ProductionReport[]
+  expenses  Expense[]
+
+  @@unique([orderId, position])
+  @@index([supplierId])
+}
+
+// 报工和外加工的发出、收回。录错了只能作废重录
+model ProductionReport {
+  id            String    @id @db.Uuid
+  orderId       String    @db.Uuid
+  operationId   String    @db.Uuid
+  // REPORT 自己做的报工;SEND 发给加工厂;RECEIVE 从加工厂收回
+  kind          String
+  date          DateTime  @db.Date
+  // 合格的数量;SEND 时是发出的数量
+  quantity      Decimal   @db.Decimal(18, 4)
+  scrap         Decimal   @default(0) @db.Decimal(18, 4)
+  // 谁做的,或者送货单号
+  worker        String    @default("")
+  remark        String    @default("")
+  // VALID 有效;VOID 已作废
+  status        String    @default("VALID")
+  createdById   String?   @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  voidReason    String    @default("")
+  voidedByName  String    @default("")
+  voidedAt      DateTime? @db.Timestamptz(3)
+
+  order     ProductionOrder     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  operation ProductionOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([operationId])
 }

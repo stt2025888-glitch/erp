@@ -1,4 +1,4 @@
-import { ApartmentOutlined, DatabaseOutlined, ExportOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, ShoppingCartOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, BuildOutlined, DatabaseOutlined, ExportOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, ShoppingCartOutlined, TeamOutlined } from '@ant-design/icons';
 import { Progress, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -15,6 +15,7 @@ const ENTRIES = [
   { key: 'orders', permission: 'order', path: '/sales/orders', icon: <FileDoneOutlined />, tone: 5 },
   { key: 'shipments', permission: 'shipment', path: '/shipments', icon: <ExportOutlined />, tone: 0 },
   { key: 'quality-cases', permission: 'quality', path: '/quality/cases', icon: <SafetyCertificateOutlined />, tone: 4 },
+  { key: 'production-orders', permission: 'production', path: '/production/orders', icon: <BuildOutlined />, tone: 1 },
   { key: 'purchase-orders', permission: 'purchase', path: '/purchase/orders', icon: <ShoppingCartOutlined />, tone: 2 },
   { key: 'stock', permission: 'stock', path: '/stock/products', icon: <DatabaseOutlined />, tone: 1, to: '/stock-documents?open=new-IN' },
   { key: 'customers', permission: 'customer', path: '/master/customers', icon: <TeamOutlined />, tone: 0 },
@@ -46,6 +47,7 @@ export function HomePage() {
           <Approvals />
           <PurchaseTodo />
           <WarehouseTodo />
+          <LateProduction />
           <OverduePayables />
           <QualityTodo />
           <Drafts />
@@ -163,6 +165,7 @@ const target = (e: AuditEntry) => {
   if (e.entity in RESOURCES || e.entity === 'boms') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'quality-cases') return `/quality-cases?open=${e.entityId}`;
   if (e.entity === 'stock-documents' || e.entity === 'stock-values') return `/stock-documents?open=${e.entityId}`;
+  if (e.entity === 'production-orders') return `/production-orders?open=${e.entityId}`;
   if (e.entity === 'purchase-orders') return `/purchase-orders?open=${e.entityId}`;
   if (e.entity === 'purchase-settings') return '/purchase-orders';
   if (e.entity === 'stock-reservations') return `/orders?open=${e.entityId}`;
@@ -292,6 +295,28 @@ function PurchaseTodo() {
       </section>
     );
   });
+}
+
+/** 过了交期还没做完的生产单 */
+function LateProduction() {
+  const { t, locale } = useI18n();
+  const allowed = useCan()('production.view');
+  const list = useQuery({
+    queryKey: ['list', '/production/orders', 'home-late'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/production/orders?status=LATE&pageSize=3'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('production.late')} (${list.data.total})`} to="/production-orders?status=LATE" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/production-orders?open=${r.id}`}>
+          <TitleCell mark={<ProductMark type={r.type} />} title={localName(locale, r)} sub={`${r.code} · ${r.dueDate} · ${grouped(r.finished)} / ${grouped(r.quantity)}`} />
+        </Link>
+      ))}
+    </section>
+  );
 }
 
 /** 过了到期日还没付的应付 */

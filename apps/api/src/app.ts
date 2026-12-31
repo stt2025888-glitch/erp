@@ -17,6 +17,9 @@ import { PaymentsController, PaymentsService } from './finance/payments.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
 import { MasterController } from './master/master.controller.js';
 import { MasterService } from './master/master.service.js';
+import { FloorController, FloorService } from './production/floor.js';
+import { ProductionController, ProductionNeedsController, ProductionService } from './production/orders.js';
+import { TraceController, TraceService } from './production/trace.js';
 import { NeedsService } from './purchase/needs.js';
 import { PurchaseController, PurchaseService } from './purchase/purchase.js';
 import { ReceivingController, ReceivingService } from './purchase/receiving.js';
@@ -46,6 +49,10 @@ import { QueriesController } from './system/queries.js';
     ReceivingController,
     PurchaseController,
     ShippingController,
+    TraceController,
+    ProductionController,
+    ProductionNeedsController,
+    FloorController,
     DeliveryController,
     ExpensesController,
     PaymentsController,
@@ -66,6 +73,9 @@ import { QueriesController } from './system/queries.js';
     ReceivingService,
     NeedsService,
     ShippingService,
+    TraceService,
+    ProductionService,
+    FloorService,
     DeliveryService,
     ExpensesService,
     PaymentsService,

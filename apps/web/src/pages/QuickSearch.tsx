@@ -14,6 +14,7 @@ const SOURCES = [
   { key: 'shipments', permission: 'shipment.view', path: '/shipments' },
   { key: 'quality-cases', permission: 'quality.view', path: '/quality/cases' },
   { key: 'purchase-orders', permission: 'purchase.view', path: '/purchase/orders' },
+  { key: 'production-orders', permission: 'production.view', path: '/production/orders?status=all' },
   { key: 'stock', permission: 'stock.view', path: '/stock/products?show=all' },
   { key: 'stock-documents', permission: 'stock.view', path: '/stock/documents' },
   { key: 'customers', permission: 'customer.view', path: '/master/customers' },
@@ -47,7 +48,7 @@ export function QuickSearch() {
 
   const hint = t('home.search', { names: sources.map((s) => t(s.key)).join(locale === 'zh' ? '、' : ', ') });
   const title = (key: string, r: Row) => {
-    const product = key === 'boms' ? r.product : key === 'products' || key === 'stock' ? r : null;
+    const product = key === 'boms' ? r.product : key === 'products' || key === 'stock' || key === 'production-orders' ? r : null;
     if (key === 'quotations' || key === 'orders' || key === 'shipments') return <TitleCell mark title={r.customerName} sub={r.code} />;
     if (key === 'quality-cases') return <TitleCell mark title={r.title} sub={`${r.code} · ${r.customerName}`} />;
     if (key === 'purchase-orders') return <TitleCell mark title={r.supplierName} sub={r.code} />;
@@ -57,7 +58,7 @@ export function QuickSearch() {
       <TitleCell
         mark={<ProductMark type={product.type} />}
         title={localName(locale, product)}
-        sub={key === 'boms' ? `${product.code} V${r.revision}` : product.code}
+        sub={key === 'boms' ? `${product.code} V${r.revision}` : key === 'production-orders' ? `${r.code} · ${r.productCode}` : product.code}
       />
     );
   };

@@ -55,6 +55,9 @@ export const financeTexts = {
   'expense.new': ['登记费用', 'Record expense'],
   'expense.empty': ['登记运费、报关费、佣金等，可以算进订单利润。', 'Record freight, customs, commission and so on. They count in order profit.'],
   'expense.search': ['搜索单号、收款方、发票号、发货单', 'Search number, payee, invoice, shipment'],
+  'expense.type.PROCESSING': ['外加工费', 'Processing'],
+  'expense.byProcessing': ['外加工工序', 'A subcontracted operation'],
+  'expense.processingNote': ['发出 {sent}，收回合格 {good}，报废 {scrap}，还在加工厂 {outside}。', 'Sent {sent}, good {good}, scrap {scrap}, still outside {outside}.'],
   'expense.type.FREIGHT': ['运费', 'Freight'],
   'expense.type.CUSTOMS': ['报关费', 'Customs'],
   'expense.type.INSURANCE': ['保险费', 'Insurance'],
@@ -110,5 +113,6 @@ export const financeTexts = {
   'err.overPaid': ['付得比单据金额多了', 'More than the document amount'],
   'err.purchasePaid': ['已经付过款，不能作废。请先作废付款', 'It has payments. Void them first'],
   'err.expensePaid': ['已经付过款，不能作废。请先作废付款', 'It has payments. Void them first'],
+  'err.expenseSupplier': ['这道工序不是这家做的', 'This operation belongs to another supplier'],
   'err.expenseOneTarget': ['一笔费用只能算到一个地方', 'An expense can have only one target'],
 } as const;

@@ -22,6 +22,7 @@ import { D, dayOf, toDate } from '../decimal.js';
 import { AppError, conflict, fieldError, forbidden, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { orderDemand } from '../sales/follow.js';
+import { finishedByOrder } from '../production/progress.js';
 import { incomingByProduct } from '../purchase/progress.js';
 import { lockStock, postOnce, postStock, reverseStock, stockTotals, type NewMove } from './ledger.js';
 
@@ -77,7 +78,7 @@ export const productOption = {
 
 const canSeeCost = (actor: Actor) => can(actor.permissions, 'stock.cost');
 /** 客户名称只给能看全部客户的人和仓库看,供应商名称给能看供应商的人和仓库看 */
-const canSeePartner = (actor: Actor, kind: string) =>
+export const canSeePartner = (actor: Actor, kind: string) =>
   can(actor.permissions, 'stock.edit') ||
   can(actor.permissions, kind === 'SHIPMENT' || kind === 'CUSTOMER_RETURN' ? 'customer.viewAll' : 'supplier.view');
 
@@ -488,8 +489,26 @@ export class StockService {
     if (!order) throw notFound();
     const demand = await orderDemand(this.db, orderId);
     const totals = await stockTotals(this.db, [...new Set(demand.map((l) => l.productId))]);
+    const making = await this.db.productionOrder.findMany({
+      where: { salesLineId: { in: demand.map((l) => l.salesLineId) }, status: { in: ['EFFECTIVE', 'DONE'] } },
+      orderBy: { code: 'asc' },
+    });
+    const finished = await finishedByOrder(this.db, making.map((m) => m.id));
     return {
       ...order,
+      /** 为这张订单开的生产单 */
+      production: making.map((m) => ({
+        id: m.id,
+        code: m.code,
+        status: m.status,
+        productCode: m.productCode,
+        nameZh: m.nameZh,
+        nameEn: m.nameEn,
+        unitCode: m.unitCode,
+        quantity: m.quantity.toFixed(),
+        finished: (finished.get(m.id) ?? new D(0)).toFixed(),
+        dueDate: dayOf(m.dueDate),
+      })),
       lines: demand.map((l) => {
         const t = this.totalsOf(totals.get(l.productId));
         return { ...l, usable: t.usable, available: t.available };

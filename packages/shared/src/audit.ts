@@ -27,6 +27,7 @@ export const AUDIT_ACCESS = {
   payments: ['payment.view'],
   expenses: ['expense.view'],
   'period-lock': ['stock.view'],
+  'production-orders': ['production.view'],
   boms: ['bom.view'],
   'bom-fees': ['bom.cost'],
   'exchange-rates': ['rate.view'],

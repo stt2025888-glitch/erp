@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Col, Drawer, Form, Input, InputNumber, Result, Row as GridRow, Segmented, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -6,7 +6,7 @@ import { EXPENSE_TYPES, expenseSchema, type AuditEntry, type ExpenseType } from 
 import { api, newId, useCan, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useSubmit } from '../forms';
-import { errorText, isKey, useI18n, type Key } from '../i18n';
+import { errorText, isKey, localName, useI18n, type Key } from '../i18n';
 import { ListPage, OpenLink } from '../ListPage';
 import { SourceSelect } from '../master/fields';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
@@ -97,8 +97,26 @@ const SupplierPick = (props: RemoteSelectProps<Payee>) => (
   <RemoteSelect {...props} url="/finance/expenses/options/suppliers" label={(s) => [s.code, s.name]} />
 );
 
-function ExpenseForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
+interface Processing extends Row {
+  id: string;
+  active: boolean;
+  code: string;
+  name: string;
+  nameZh: string;
+  nameEn: string;
+}
+/** 结加工费之前先看发出和收回对不对得上 */
+function ProcessingNote({ o }: { o: Processing }) {
   const { t } = useI18n();
+  return (
+    <span className={o.outside === '0' ? undefined : 'qty-out'}>
+      {t('expense.processingNote', { sent: grouped(o.sent), good: grouped(o.good), scrap: grouped(o.scrap), outside: grouped(o.outside) })}
+    </span>
+  );
+}
+
+function ExpenseForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
+  const { t, locale } = useI18n();
   const base = useMe().data!.company.baseCurrencyCode;
   const can = useCan();
   const [params] = useSearchParams();
@@ -107,7 +125,23 @@ function ExpenseForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
   const { submit, busy, failure, clearErrors } = useSubmit(form);
   const shipmentId = params.get('shipmentId');
   const [payee, setPayee] = useState<'supplier' | 'name'>(can('supplier.view') ? 'supplier' : 'name');
-  const [target, setTarget] = useState<'shipment' | 'order' | 'none'>('shipment');
+  const operationId = params.get('operationId');
+  const [target, setTarget] = useState<'shipment' | 'order' | 'processing' | 'none'>(operationId ? 'processing' : 'shipment');
+  // 从生产单点“结加工费”过来,带出加工厂和金额
+  const charged = useQuery({
+    queryKey: ['options', 'processing', operationId],
+    queryFn: () => api<Processing[]>('GET', `/finance/expenses/options/processing?id=${operationId}`),
+    enabled: Boolean(operationId),
+  }).data?.[0];
+  const [picked, setPicked] = useState<Processing | null>(null);
+  const charge = (o: Processing) => {
+    setPicked(o);
+    setPayee('supplier');
+    form.setFieldsValue({ operationId: o.id, supplierId: o.supplierId ?? undefined, ...(o.amount && { amount: o.amount, currencyCode: o.currencyCode }) });
+  };
+  useEffect(() => {
+    if (charged) charge(charged);
+  }, [charged]);
   const currency: string | undefined = Form.useWatch('currencyCode', form);
   const save = async (v: Row) => {
     const input = {
@@ -117,10 +151,12 @@ function ExpenseForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
       payeeName: payee === 'name' ? v.payeeName : '',
       shipmentId: target === 'shipment' ? (v.shipmentId ?? null) : null,
       orderId: target === 'order' ? (v.orderId ?? null) : null,
+      operationId: target === 'processing' ? (v.operationId ?? null) : null,
+      type: target === 'processing' ? 'PROCESSING' : v.type,
     };
     // 选了“按发货单”却没选是哪一张
-    if (target !== 'none' && !input.shipmentId && !input.orderId) {
-      form.setFields([{ name: target === 'shipment' ? 'shipmentId' : 'orderId', errors: [t('err.required')] }]);
+    if (target !== 'none' && !input.shipmentId && !input.orderId && !input.operationId) {
+      form.setFields([{ name: { shipment: 'shipmentId', order: 'orderId', processing: 'operationId' }[target], errors: [t('err.required')] }]);
       return;
     }
     if (payee === 'supplier' && !input.supplierId) return form.setFields([{ name: 'supplierId', errors: [t('err.required')] }]);
@@ -149,9 +185,15 @@ function ExpenseForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
         <section className="form-card">
           <GridRow gutter={16}>
             <Col xs={12} md={8}>
-              <Form.Item name="type" label={t('f.expenseType')} required>
-                <Select options={EXPENSE_TYPES.map((v) => ({ value: v, label: t(`expense.type.${v}`) }))} />
-              </Form.Item>
+              {target === 'processing' ? (
+                <Form.Item label={t('f.expenseType')} required>
+                  <Select disabled value="PROCESSING" options={[{ value: 'PROCESSING', label: t('expense.type.PROCESSING') }]} />
+                </Form.Item>
+              ) : (
+                <Form.Item name="type" label={t('f.expenseType')} required>
+                  <Select options={EXPENSE_TYPES.filter((v) => v !== 'PROCESSING').map((v) => ({ value: v, label: t(`expense.type.${v}`) }))} />
+                </Form.Item>
+              )}
             </Col>
             <Col xs={12} md={8}>
               <DateItem name="date" label="f.date" required />
@@ -210,6 +252,7 @@ function ExpenseForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
             options={[
               { value: 'shipment', label: t('expense.byShipment') },
               { value: 'order', label: t('expense.byOrder') },
+              ...(can('bom.cost') ? [{ value: 'processing' as const, label: t('expense.byProcessing') }] : []),
               { value: 'none', label: t('expense.company') },
             ]}
           />
@@ -221,6 +264,15 @@ function ExpenseForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
           {target === 'order' && (
             <Form.Item name="orderId" label={t('f.orderCode')} required>
               <TargetSelect kind="orders" />
+            </Form.Item>
+          )}
+          {target === 'processing' && (
+            <Form.Item name="operationId" label={t('expense.byProcessing')} required extra={picked && <ProcessingNote o={picked} />}>
+              <RemoteSelect<Processing>
+                url="/finance/expenses/options/processing"
+                label={(o) => [o.code, o.name, o.supplierName, localName(locale, o)]}
+                onPick={charge}
+              />
             </Form.Item>
           )}
           {target === 'none' && <p className="muted">{t('expense.companyHint')}</p>}

@@ -8,6 +8,7 @@ import { D, dayOf, toDate } from '../decimal.js';
 import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { nextCode } from '../numbering.js';
+import { countOperations } from '../production/progress.js';
 import { findRate } from '../rates.js';
 import { checkOpenDate } from '../stock/ledger.js';
 import { lockBaseCurrency } from '../system/company.js';
@@ -22,6 +23,7 @@ const listQuery = z.object({
   status: z.enum(['VOID', 'all']).optional(),
   type: z.enum(EXPENSE_TYPES).optional(),
   shipmentId: idField().optional(),
+  operationId: idField().optional(),
   from: day().optional(),
   to: day().optional(),
 });
@@ -46,6 +48,7 @@ const serialize = (e: Full) => ({
   reference: e.reference,
   shipmentId: e.shipmentId,
   orderId: e.orderId,
+  operationId: e.operationId,
   targetCode: e.targetCode,
   remark: e.remark,
   paid: e.payments.reduce((s, p) => s.plus(p.amount), new D(0)).toFixed(),
@@ -62,12 +65,13 @@ export class ExpensesService {
   constructor(private readonly db: Db) {}
 
   async list(query: unknown) {
-    const { page, pageSize, q, status, type, shipmentId, from, to } = parse(listQuery, query);
+    const { page, pageSize, q, status, type, shipmentId, operationId, from, to } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.ExpenseWhereInput = {
       ...(status === 'all' ? {} : { status: status ?? 'VALID' }),
       type,
       shipmentId,
+      operationId,
       ...((from || to) && { date: { ...(from && { gte: toDate(from) }), ...(to && { lte: toDate(to) }) } }),
       ...(q && { OR: [{ code: contains }, { payeeName: contains }, { reference: contains }, { remark: contains }, { targetCode: contains }] }),
     };
@@ -100,6 +104,51 @@ export class ExpensesService {
         ? await this.db.shipment.findMany({ where: id ? { id } : { status: { in: ['READY', 'SHIPPED'] }, ...search }, ...args })
         : await this.db.salesDocument.findMany({ where: { kind: 'ORDER', ...(id ? { id } : { status: { in: ['EFFECTIVE', 'DONE'] }, ...search }) }, ...args });
     return rows.map(({ status, ...r }) => ({ ...r, active: status !== 'VOID' }));
+  }
+
+  /** 等着结的外加工费:收回来了、还没登记过加工费的工序。带出发出、收回和报废的数量,对得上再结 */
+  async processing(query: unknown) {
+    const { q, id } = parse(optionQuery, query);
+    const contains = { contains: q, mode: 'insensitive' as const };
+    const rows = await this.db.productionOperation.findMany({
+      where: id
+        ? { id }
+        : {
+            type: 'OUTSOURCED',
+            order: { status: { in: ['EFFECTIVE', 'DONE'] } },
+            reports: { some: { kind: 'RECEIVE', status: 'VALID' } },
+            expenses: { none: { status: 'VALID' } },
+            OR: [{ name: contains }, { supplierName: contains }, { order: { OR: [{ code: contains }, { productCode: contains }, { nameZh: contains }] } }],
+          },
+      include: { order: true, reports: true },
+      orderBy: { order: { code: 'asc' } },
+      take: 50,
+    });
+    const currencies = await this.db.currency.findMany({ select: { code: true, decimals: true } });
+    return rows.map((o) => {
+      const c = countOperations(o.order.quantity, [o], o.reports).get(o.id)!;
+      const decimals = currencies.find((x) => x.code === o.currencyCode)?.decimals ?? 2;
+      return {
+        id: o.id,
+        name: o.name,
+        active: o.order.status !== 'VOID',
+        orderId: o.orderId,
+        code: o.order.code,
+        productCode: o.order.productCode,
+        nameZh: o.order.nameZh,
+        nameEn: o.order.nameEn,
+        unitCode: o.order.unitCode,
+        supplierId: o.supplierId,
+        supplierName: o.supplierName,
+        sent: c.sent.toFixed(),
+        good: c.good.toFixed(),
+        scrap: c.scrap.toFixed(),
+        outside: c.sent.minus(c.good).minus(c.scrap).toFixed(),
+        unitFee: o.unitFee?.toFixed() ?? null,
+        currencyCode: o.currencyCode,
+        amount: o.unitFee ? new D(o.unitFee).times(c.good).toDecimalPlaces(decimals).toFixed() : null,
+      };
+    });
   }
 
   /** 收款方。只给编号和名称 */
@@ -139,13 +188,16 @@ export class ExpensesService {
         if (input.shipmentId && !['READY', 'SHIPPED'].includes(shipment?.status ?? '')) throw fieldError('shipmentId', 'reference');
         const order = input.orderId ? await tx.salesDocument.findFirst({ where: { id: input.orderId, kind: 'ORDER' } }) : null;
         if (input.orderId && !['EFFECTIVE', 'DONE'].includes(order?.status ?? '')) throw fieldError('orderId', 'reference');
+        const operation = input.operationId ? await tx.productionOperation.findFirst({ where: { id: input.operationId, type: 'OUTSOURCED' }, include: { order: true } }) : null;
+        if (input.operationId && !['EFFECTIVE', 'DONE'].includes(operation?.order.status ?? '')) throw fieldError('operationId', 'reference');
+        if (operation?.supplierId && operation.supplierId !== input.supplierId) throw fieldError('supplierId', 'expenseSupplier');
         const rate = input.currencyCode === company.baseCurrencyCode ? '1' : (input.rate ?? (await findRate(tx, input.currencyCode, company.baseCurrencyCode, input.date)).rate);
         if (rate === null) throw fieldError('rate', 'rateMissing');
         const baseAmount = new D(input.amount).times(rate).toDecimalPlaces(company.baseCurrency.decimals);
         if (!fitsAmount(baseAmount.toFixed())) throw new AppError(422, 'salesTooLarge');
         const code = await nextCode(tx, 'EX', input.date);
         const payeeName = supplier?.name ?? input.payeeName;
-        const targetCode = shipment?.code ?? order?.code ?? '';
+        const targetCode = shipment?.code ?? order?.code ?? operation?.order.code ?? '';
         const row = await tx.expense.create({
           data: {
             ...input,
@@ -235,6 +287,12 @@ export class ExpensesController {
   @Get('options/suppliers')
   suppliers(@Query() query: unknown) {
     return this.expenses.suppliers(query);
+  }
+
+  @Need('expense.edit', 'bom.cost')
+  @Get('options/processing')
+  processing(@Query() query: unknown) {
+    return this.expenses.processing(query);
   }
 
   @Need('expense.edit')

@@ -3,7 +3,7 @@ import { compareDecimal, currencyCode, day, decimal, isZero, optionalDecimal, op
 
 // 供应商付款、费用和锁账的字段,规则见 docs/finance.md
 
-export const EXPENSE_TYPES = ['FREIGHT', 'CUSTOMS', 'INSURANCE', 'COMMISSION', 'INSPECTION', 'EXPRESS', 'TRAVEL', 'OTHER'] as const;
+export const EXPENSE_TYPES = ['PROCESSING', 'FREIGHT', 'CUSTOMS', 'INSURANCE', 'COMMISSION', 'INSPECTION', 'EXPRESS', 'TRAVEL', 'OTHER'] as const;
 export type ExpenseType = (typeof EXPENSE_TYPES)[number];
 
 const amount = () => decimal(18, 4).refine((v) => !isZero(v), 'positive');
@@ -48,10 +48,14 @@ export const expenseSchema = z
     /** 算到哪张发货单或哪张订单的利润里。都不填就是公司日常费用 */
     shipmentId: optionalRef(),
     orderId: optionalRef(),
+    /** 外加工费:生产单的哪道外加工工序 */
+    operationId: optionalRef(),
     remark: optionalText(500),
   })
   .refine((v) => v.supplierId !== null || v.payeeName !== '', { path: ['payeeName'], error: 'required' })
-  .refine((v) => v.shipmentId === null || v.orderId === null, { path: ['orderId'], error: 'expenseOneTarget' })
+  .refine((v) => [v.shipmentId, v.orderId, v.operationId].filter(Boolean).length <= 1, { path: ['orderId'], error: 'expenseOneTarget' })
+  // 加工费要对上工序,才能算进产品成本
+  .refine((v) => (v.type === 'PROCESSING') === (v.operationId !== null), { path: ['operationId'], error: 'required' })
   .refine((v) => v.dueDate === null || v.dueDate >= v.date, { path: ['dueDate'], error: 'beforeDate' });
 export type ExpenseInput = z.output<typeof expenseSchema>;
 

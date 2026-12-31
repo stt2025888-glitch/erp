@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, useCan, type Row } from '../api';
 import { useAction } from '../forms';
 import { errorText, localName, useI18n } from '../i18n';
+import { DueDate, FinishProgress, ProductionStatusTag } from '../production/common';
 import { TitleCell } from '../ui';
 import { Quantity } from './common';
 
@@ -16,7 +17,7 @@ export function OrderProgress({ id, canReserve }: { id: string; canReserve: bool
   const found = useQuery({ queryKey: ['stock', 'order', id], queryFn: () => api('GET', `/stock/orders/${id}`) });
   if (found.error) return <Result status="warning" title={errorText(t, found.error.message)} />;
   if (!found.data) return <Skeleton active />;
-  const { lines, status }: { lines: Row[]; status: string } = found.data as never;
+  const { lines, status, production }: { lines: Row[]; status: string; production: Row[] } = found.data as never;
   const editable = status === 'EFFECTIVE' && (canReserve || canStock);
   const reserve = (salesLineId: string, quantity: string) => api('POST', '/stock/reservations', { salesLineId, quantity });
   /** 还缺多少、能补多少。只决定按钮要不要显示和默认填多少,够不够由后端判断 */
@@ -69,6 +70,22 @@ export function OrderProgress({ id, canReserve }: { id: string; canReserve: bool
           ]}
         />
       </div>
+      {production.length > 0 && (
+        <div className="panel" style={{ marginTop: 16 }}>
+          <Table<Row>
+            size="small"
+            rowKey="id"
+            pagination={false}
+            dataSource={production}
+            columns={[
+              { title: t('production-orders'), render: (_, p) => <TitleCell title={localName(locale, p)} sub={`${p.code} · ${p.productCode}`} /> },
+              { title: t('production.finished'), width: 200, render: (_, p) => <FinishProgress row={p} /> },
+              { title: t('f.finishBy'), width: 180, render: (_, p) => <DueDate row={p} /> },
+              { title: t('ui.status'), width: 110, render: (_, p) => <ProductionStatusTag status={p.status} /> },
+            ]}
+          />
+        </div>
+      )}
     </>
   );
 }

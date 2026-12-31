@@ -67,6 +67,10 @@ export const PERMISSION_MODULES = {
     'bom.view': {},
     'bom.edit': { needs: ['bom.view'] },
     'bom.cost': { needs: ['bom.view'], sensitive: true }, // 查看和设置加工费
+    'production.view': {}, // 生产单,看不到成本
+    'production.edit': { needs: ['production.view', 'bom.view'] }, // 开生产单、下达和完成
+    'production.report': { needs: ['production.view'] }, // 报工,外加工发出和收回
+    'production.stock': { needs: ['production.view', 'stock.view'] }, // 仓库发料、退料和完工入库
   },
   settings: {
     'rate.view': {},

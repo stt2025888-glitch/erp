@@ -22,6 +22,9 @@ import { ExpensesPage } from './finance/ExpensesPage';
 import { PayablesPage } from './finance/PayablesPage';
 import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
+import { ProductionPage } from './production/ProductionPage';
+import { ProductionPrint } from './production/ProductionPrint';
+import { TracePage } from './production/TracePage';
 import { BomPage } from './bom/BomPage';
 import { MasterPage } from './master/MasterPage';
 import { ChangePassword, Login, Setup } from './pages/gate';
@@ -95,6 +98,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'stock-documents', permission: 'stock.view', element: <DocumentsPage /> },
       { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
       { key: 'deliveries', permission: 'shipment.ship', element: <DeliveryPage /> },
+      { key: 'trace', permission: 'stock.view', element: <TracePage /> },
       master('products'),
       master('warehouses'),
       master('locations'),
@@ -103,7 +107,11 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
   {
     group: 'nav.production',
     icon: <ApartmentOutlined />,
-    pages: [{ key: 'boms', permission: 'bom.view', element: <BomPage /> }],
+    pages: [
+      { key: 'production-orders', permission: 'production.view', element: <ProductionPage /> },
+      { key: 'production-needs', permission: 'production.edit', element: <NeedsPage key="making" making /> },
+      { key: 'boms', permission: 'bom.view', element: <BomPage /> },
+    ],
   },
   {
     group: 'nav.finance',
@@ -181,6 +189,7 @@ export function Root() {
   return (
     <Routes>
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
+      <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
       <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />
       <Route path="/print/:kind/:id" element={<SalesPrint />} />
       <Route path="*" element={<Shell />} />

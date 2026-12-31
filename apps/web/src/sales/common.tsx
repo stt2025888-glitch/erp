@@ -51,17 +51,30 @@ export function CustomerSelect({ kind, ...props }: RemoteSelectProps<CustomerOpt
 }
 
 /** 表单里的日期一律是 YYYY-MM-DD 字符串 */
-export function DateItem({ name, label, required, disabled }: { name: string; label: Key; required?: boolean; disabled?: boolean }) {
+export function DateItem({
+  name,
+  label,
+  required,
+  disabled,
+  bare,
+}: {
+  name: string | (string | number)[];
+  label: Key;
+  required?: boolean;
+  disabled?: boolean;
+  /** 放在表格里时不显示标题 */
+  bare?: boolean;
+}) {
   const { t } = useI18n();
   return (
     <Form.Item
       name={name}
-      label={t(label)}
+      label={bare ? undefined : t(label)}
       required={required}
       getValueProps={(v?: string) => ({ value: v ? dayjs(v) : undefined })}
       normalize={(v: dayjs.Dayjs | null) => v?.format('YYYY-MM-DD') ?? null}
     >
-      <DatePicker style={{ width: '100%' }} disabled={disabled} />
+      <DatePicker style={{ width: '100%' }} disabled={disabled} aria-label={bare ? t(label) : undefined} />
     </Form.Item>
   );
 }

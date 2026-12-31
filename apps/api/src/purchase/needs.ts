@@ -3,10 +3,11 @@ import { requiredQuantity } from '@erp/shared';
 import { Db } from '../db.js';
 import { D, dayOf } from '../decimal.js';
 import { shippedByLine } from '../sales/follow.js';
+import { makingByProduct, openMaterials } from '../production/progress.js';
 import { stockTotals } from '../stock/ledger.js';
 import { incomingByProduct, lastPrices } from './progress.js';
 
-// 缺料:还没出货的订单要多少,减去库存和在途,还差多少。规则见 docs/purchase.md
+// 缺料:还没出货的订单和已经下达的生产单要多少,减去库存、在途和在做的,还差多少。规则见 docs/purchase.md
 
 interface Need {
   gross: D;
@@ -19,7 +20,7 @@ export class NeedsService {
   constructor(private readonly db: Db) {}
 
   async list() {
-    const [lines, boms, totals, pendingRows, incoming] = await Promise.all([
+    const [lines, boms, totals, pendingRows, incoming, making, materials] = await Promise.all([
       this.db.salesLine.findMany({
         where: { document: { kind: 'ORDER', status: 'EFFECTIVE' } },
         select: { id: true, productId: true, quantity: true, document: { select: { code: true, deliveryDate: true } } },
@@ -34,6 +35,8 @@ export class NeedsService {
         JOIN "Location" l ON l.id = b."locationId" JOIN "Warehouse" w ON w.id = l."warehouseId" AND w.type = 'OWN'
         WHERE b.quantity > 0 GROUP BY 1`,
       incomingByProduct(this.db),
+      makingByProduct(this.db),
+      openMaterials(this.db),
     ]);
     const shipped = await shippedByLine(this.db, lines.map((l) => l.id));
     const bomOf = new Map(boms.map((b) => [b.productId, b]));
@@ -51,6 +54,8 @@ export class NeedsService {
       const left = new D(l.quantity).minus(shipped.get(l.id) ?? 0);
       if (left.greaterThan(0)) add(l.productId, left, dayOf(l.document.deliveryDate), [l.document.code]);
     }
+    // 已经下达的生产单还没领的料。这些产品算“在做”,不再按 BOM 往下重复算
+    for (const m of materials) add(m.productId, m.quantity, dayOf(m.dueDate), [m.salesOrderCode || m.code]);
 
     const productIds = new Set([...needs.keys(), ...boms.flatMap((b) => [b.productId, ...b.lines.map((l) => l.productId)])]);
     const products = new Map(
@@ -81,7 +86,8 @@ export class NeedsService {
       const stock = new D(totals.get(id)?.usable ?? 0);
       const waiting = pending.get(id) ?? new D(0);
       const onOrder = incoming.get(id) ?? new D(0);
-      const shortage = D.max(need.gross.minus(stock).minus(waiting).minus(onOrder), 0);
+      const inWork = making.get(id) ?? new D(0);
+      const shortage = D.max(need.gross.minus(stock).minus(waiting).minus(onOrder).minus(inWork), 0);
       const bom = bomOf.get(id);
       if (!shortage.isZero() && bom) {
         for (const l of bom.lines) {
@@ -103,6 +109,7 @@ export class NeedsService {
         stock: stock.toFixed(),
         pending: waiting.toFixed(),
         incoming: onOrder.toFixed(),
+        making: inWork.toFixed(),
         shortage: shortage.toFixed(),
         /** 有生效 BOM 的自己做,其他的要买 */
         make: Boolean(bom),
