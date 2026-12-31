@@ -1,6 +1,6 @@
 import type { Db, Tx } from '../db.js';
 import { D } from '../decimal.js';
-import { fieldError } from '../errors.js';
+import { AppError, fieldError } from '../errors.js';
 import { stockTotals } from '../stock/ledger.js';
 
 // 销售订单后面的执行情况:出了多少、留了多少。订单变更、作废和完成时也在这里检查和收尾。
@@ -24,8 +24,19 @@ export interface OrderDemand {
 }
 
 /** 已经出货的数量,按订单明细 */
-export async function shippedByLine(_client: Db | Tx, _lineIds: string[]): Promise<Map<string, D>> {
-  return new Map();
+export async function shippedByLine(client: Db | Tx, lineIds: string[]): Promise<Map<string, D>> {
+  const rows = await client.shipmentLine.groupBy({
+    by: ['salesLineId'],
+    where: { salesLineId: { in: lineIds }, shipment: { status: 'SHIPPED' } },
+    _sum: { quantity: true },
+  });
+  return new Map(rows.map((r) => [r.salesLineId, new D(r._sum.quantity ?? 0)]));
+}
+
+/** 已经出货,或者已经通知仓库准备出货的订单不能作废 */
+export async function checkNotShipped(tx: Tx, orderId: string) {
+  const line = await tx.shipmentLine.findFirst({ where: { orderId, shipment: { status: { in: ['READY', 'SHIPPED'] } } } });
+  if (line) throw new AppError(422, 'orderShipped');
 }
 
 export async function orderDemand(client: Db | Tx, orderId: string, lineIds?: string[]): Promise<OrderDemand[]> {
@@ -58,13 +69,17 @@ export async function orderDemand(client: Db | Tx, orderId: string, lineIds?: st
 
 /**
  * 订单变更生效前调用:已经出货的行不能去掉、换产品或改得比出货数量还少;
- * 预留跟着变少,换了产品的行预留清掉。
+ * 已经在出货的行不能改价格(发票是按原来的价格开的);预留跟着变少,换了产品的行预留清掉。
  */
 export async function beforeOrderChange(
   tx: Tx,
   orderId: string,
-  next: { id: string; productId: string; quantity: string }[],
+  next: { id: string; productId: string; quantity: string; unitPrice: string }[],
 ) {
+  const billed = await tx.salesLine.findMany({
+    where: { documentId: orderId, shipmentLines: { some: { shipment: { status: { in: ['READY', 'SHIPPED'] } } } } },
+    select: { id: true, unitPrice: true },
+  });
   for (const old of await orderDemand(tx, orderId)) {
     const at = next.findIndex((l) => l.id === old.salesLineId);
     const line = next[at];
@@ -72,9 +87,12 @@ export async function beforeOrderChange(
     if (new D(old.shipped).greaterThan(same ? line!.quantity : 0)) {
       throw fieldError(at < 0 ? 'lines' : `lines.${at}.${same ? 'quantity' : 'productId'}`, 'lineShipped');
     }
+    const price = billed.find((l) => l.id === old.salesLineId)?.unitPrice;
+    if (same && price && !price.equals(line!.unitPrice)) throw fieldError(`lines.${at}.unitPrice`, 'lineShipped');
+    const left = new D(same ? line!.quantity : 0).minus(old.shipped);
     if (!same) await tx.stockReservation.deleteMany({ where: { salesLineId: old.salesLineId } });
-    else if (new D(old.reserved).greaterThan(line!.quantity)) {
-      await tx.stockReservation.update({ where: { salesLineId: old.salesLineId }, data: { quantity: line!.quantity } });
+    else if (new D(old.reserved).greaterThan(left)) {
+      await tx.stockReservation.update({ where: { salesLineId: old.salesLineId }, data: { quantity: left } });
     }
   }
 }

@@ -31,7 +31,7 @@ import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { lockBaseCurrency } from '../system/company.js';
-import { beforeOrderChange, releaseReservations } from './follow.js';
+import { beforeOrderChange, checkNotShipped, releaseReservations } from './follow.js';
 
 // 报价单和销售订单。业务规则见 docs/sales.md,字段和金额算法在 @erp/shared 的 sales.ts
 
@@ -613,6 +613,7 @@ export class SalesService {
         // 否则先标完成、再下新单、再重新打开,就能绕过额度审批
         if ((await this.creditUse(tx, id, contentOf(doc)))?.over) throw new AppError(422, 'reopenOverCredit');
       }
+      if (status === 'VOID' && doc.status === 'EFFECTIVE') await checkNotShipped(tx, id);
       await this.bump(tx, doc, { status, statusNote: note });
       if (status === 'VOID' || status === 'DONE') await releaseReservations(tx, id);
       const row = await this.find(tx, actor, kind, id);

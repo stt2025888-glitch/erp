@@ -20,6 +20,8 @@ import { ReceivingController, ReceivingService } from './purchase/receiving.js';
 import { QualityController, QualityService } from './quality/quality.js';
 import { CostsController, CostsService } from './sales/costs.js';
 import { SalesController, SalesService } from './sales/sales.js';
+import { DeliveryController, DeliveryService } from './shipping/delivery.js';
+import { ShippingController, ShippingService } from './shipping/shipping.js';
 import { StockController, StockService } from './stock/stock.js';
 import { AccessService, RolesController, UsersController } from './system/access.js';
 import { CompanyController, CompanyService } from './system/company.js';
@@ -40,6 +42,8 @@ import { QueriesController } from './system/queries.js';
     StockController,
     ReceivingController,
     PurchaseController,
+    ShippingController,
+    DeliveryController,
   ],
   providers: [
     Db,
@@ -55,6 +59,8 @@ import { QueriesController } from './system/queries.js';
     PurchaseService,
     ReceivingService,
     NeedsService,
+    ShippingService,
+    DeliveryService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
   ],

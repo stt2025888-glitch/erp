@@ -57,7 +57,11 @@ export function PickFields({
           loading={found.isFetching}
           disabled={!product}
           popupMatchSelectWidth={false}
-          onChange={() => form.setFieldsValue(nest(path, { batchNo: '', serials: [] }))}
+          onChange={() => {
+            // 只动这一行的两格:整份 setFieldsValue 会把其他行清掉
+            form.setFieldValue([...path, 'batchNo'], '');
+            form.setFieldValue([...path, 'serials'], []);
+          }}
           options={places.map((l) => ({
             value: l.id,
             label: `${l.warehouse.code} / ${l.code} · ${grouped(String(Number(total(l.id).toFixed(4))))}`,
@@ -110,14 +114,4 @@ function SerialSummary({ path }: { path: (string | number)[] }) {
   const serials: string[] = Form.useWatch([...path, 'serials']) ?? [];
   if (!Array.isArray(serials) || serials.length === 0) return null;
   return <span title={shortSerials(serials).join(', ')}>{t('stock.serialCount', { n: serials.length })}</span>;
-}
-
-/** ['lines', 0] + { a: 1 } → { lines: [{ a: 1 }] },只改这几格,其他不动 */
-export function nest(path: (string | number)[], values: Record<string, unknown>): Record<string, unknown> {
-  return path.reduceRight<unknown>((inner, key) => {
-    if (typeof key === 'string') return { [key]: inner };
-    const list: unknown[] = [];
-    list[key] = inner;
-    return list;
-  }, values) as Record<string, unknown>;
 }

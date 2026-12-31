@@ -143,5 +143,4 @@ export const stockTexts = {
   'err.costPermission': ['你没有填写成本的权限', 'You are not allowed to enter costs'],
   'err.periodLocked': ['这个月份已经锁账，请用之后的日期', 'This period is locked. Use a later date'],
   'err.overOrdered': ['超过订单还没出的数量', 'More than the order still needs'],
-  'err.lineShipped': ['这一行已经出过货，数量不能少于已出的，也不能去掉或换产品', 'This line has shipped, so it cannot go below the shipped quantity, be removed or change product'],
 } as const;

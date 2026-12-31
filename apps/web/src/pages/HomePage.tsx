@@ -1,4 +1,4 @@
-import { ApartmentOutlined, DatabaseOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, ShoppingCartOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, DatabaseOutlined, ExportOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, ShoppingCartOutlined, TeamOutlined } from '@ant-design/icons';
 import { Progress, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -13,6 +13,7 @@ import { QuickSearch } from './QuickSearch';
 const ENTRIES = [
   { key: 'quotations', permission: 'quotation', path: '/sales/quotations', icon: <FileTextOutlined />, tone: 3 },
   { key: 'orders', permission: 'order', path: '/sales/orders', icon: <FileDoneOutlined />, tone: 5 },
+  { key: 'shipments', permission: 'shipment', path: '/shipments', icon: <ExportOutlined />, tone: 0 },
   { key: 'quality-cases', permission: 'quality', path: '/quality/cases', icon: <SafetyCertificateOutlined />, tone: 4 },
   { key: 'purchase-orders', permission: 'purchase', path: '/purchase/orders', icon: <ShoppingCartOutlined />, tone: 2 },
   { key: 'stock', permission: 'stock', path: '/stock/products', icon: <DatabaseOutlined />, tone: 1, to: '/stock-documents?open=new-IN' },
@@ -44,6 +45,7 @@ export function HomePage() {
         <div className="home-side">
           <Approvals />
           <PurchaseTodo />
+          <WarehouseTodo />
           <QualityTodo />
           <Drafts />
           <Rates />
@@ -284,6 +286,36 @@ function PurchaseTodo() {
         {data.items.map((r) => (
           <Link className="news" key={r.id} to={`/purchase-orders?open=${r.id}`}>
             <TitleCell mark title={r.supplierName} sub={`${r.code} · ${status === 'LATE' ? r.deliveryDate : `${grouped(r.total)} ${r.currencyCode}`}`} />
+          </Link>
+        ))}
+      </section>
+    );
+  });
+}
+
+/** 仓库等着收的货和等着出的货,最急的在前 */
+function WarehouseTodo() {
+  const { t } = useI18n();
+  const can = useCan();
+  const kinds = [
+    ...(can('shipment.ship') ? ([{ key: 'deliveries', path: '/deliveries', title: 'delivery.open' }] as const) : []),
+    ...(can('purchase.receive') ? ([{ key: 'receiving', path: '/purchase/receiving', title: 'receiving.open' }] as const) : []),
+  ];
+  const lists = useQueries({
+    queries: kinds.map((k) => ({
+      queryKey: ['list', k.path, 'home'],
+      queryFn: () => api<{ items: Row[]; total: number }>('GET', `${k.path}?pageSize=3`),
+    })),
+  });
+  return kinds.map((k, i) => {
+    const data = lists[i]?.data;
+    if (!data?.total) return null;
+    return (
+      <section className="panel panel-pad" key={k.key}>
+        <Head title={`${t(k.title)} (${data.total})`} to={`/${k.key}`} />
+        {data.items.map((r) => (
+          <Link className="news" key={r.id} to={`/${k.key}?open=${r.id}`}>
+            <TitleCell mark title={r.customerName ?? r.supplierName} sub={`${r.code} · ${r.date ?? r.deliveryDate}`} />
           </Link>
         ))}
       </section>

@@ -51,6 +51,11 @@ export const PERMISSION_MODULES = {
     'purchase.approve': { needs: ['purchase.view'], sensitive: true }, // 审批采购单,设置多少金额要审批
     'purchase.receive': { needs: ['stock.view'] }, // 收货和退货,看不到采购价
   },
+  shipping: {
+    'shipment.view': {}, // 发货单,范围跟客户一样,看得到售价
+    'shipment.edit': { needs: ['shipment.view', 'order.view'] },
+    'shipment.ship': { needs: ['stock.view'] }, // 仓库按发货单配货出库,看不到售价
+  },
   production: {
     'bom.view': {},
     'bom.edit': { needs: ['bom.view'] },

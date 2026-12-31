@@ -7,4 +7,5 @@ export * from './sales.js';
 export * from './quality.js';
 export * from './stock.js';
 export * from './purchase.js';
+export * from './shipping.js';
 export * from './audit.js';

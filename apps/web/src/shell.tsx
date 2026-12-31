@@ -34,6 +34,9 @@ import { ReceivingPage } from './purchase/ReceivingPage';
 import { CostsPage } from './sales/CostsPage';
 import { SalesPage } from './sales/SalesPage';
 import { SalesPrint } from './sales/SalesPrint';
+import { DeliveryPage } from './shipping/DeliveryPage';
+import { ShipmentPage } from './shipping/ShipmentPage';
+import { ShipmentPrint } from './shipping/ShipmentPrint';
 import { DocumentsPage } from './stock/DocumentsPage';
 import { StockPage } from './stock/StockPage';
 import { Monogram } from './ui';
@@ -58,6 +61,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     pages: [
       { key: 'quotations', permission: 'quotation.view', element: <SalesPage key="quotations" kind="quotations" /> },
       { key: 'orders', permission: 'order.view', element: <SalesPage key="orders" kind="orders" /> },
+      { key: 'shipments', permission: 'shipment.view', element: <ShipmentPage /> },
       { key: 'sales-costs', permission: 'sales.margin', element: <CostsPage /> },
     ],
   },
@@ -85,6 +89,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'stock', permission: 'stock.view', element: <StockPage /> },
       { key: 'stock-documents', permission: 'stock.view', element: <DocumentsPage /> },
       { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
+      { key: 'deliveries', permission: 'shipment.ship', element: <DeliveryPage /> },
       master('products'),
       master('warehouses'),
       master('locations'),
@@ -161,6 +166,7 @@ export function Root() {
   return (
     <Routes>
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
+      <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />
       <Route path="/print/:kind/:id" element={<SalesPrint />} />
       <Route path="*" element={<Shell />} />
     </Routes>
