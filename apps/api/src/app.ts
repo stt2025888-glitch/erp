@@ -12,6 +12,7 @@ import { BomController, BomService } from './bom/bom.js';
 import { config } from './config.js';
 import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
+import { SimilarCustomersController, SimilarCustomersService } from './master/similar.js';
 import { ProductImagesController, ProductImagesService } from './master/product-images.js';
 import { FollowUpsController, FollowUpsService } from './master/follow-ups.js';
 import { MasterController } from './master/master.controller.js';
@@ -34,6 +35,7 @@ import { QueriesController } from './system/queries.js';
     AuthController,
     CompanyController,
     CompanyImagesController,
+    SimilarCustomersController,
     UsersController,
     RolesController,
     QueriesController,
@@ -55,6 +57,7 @@ import { QueriesController } from './system/queries.js';
     AuthService,
     CompanyService,
     CompanyImagesService,
+    SimilarCustomersService,
     AccessService,
     MasterService,
     FollowUpsService,

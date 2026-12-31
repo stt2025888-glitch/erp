@@ -396,3 +396,26 @@ describe('客户跟进', () => {
     await expect(app.db.customerFollowUp.delete({ where: { id } })).rejects.toThrow(/locked/);
   });
 });
+
+describe('防止撞单', () => {
+  it('名称、网站、邮箱像的提醒;看不到的客户不说是哪一家', async () => {
+    const [mine, other] = [await app.as('SALES'), await app.as('SALES')];
+    const contact = (email: string) => [{ id: randomUUID(), name: 'A', email }];
+    const c = await mine.make('customers', customer(mine.userId, {
+      name: 'Möller & Söhne Handels GmbH', website: 'https://www.moeller-shop.example/en', contacts: contact('kai@moeller.example'),
+    }));
+    const p = await mine.make('customers', customer(mine.userId, { contacts: contact('someone.x@gmail.com') }));
+    const find = async (who: Client, q: Record<string, string>) => (await who.get(`/similar-customers?${new URLSearchParams(q)}`)).body as Json[];
+    const hit = (by: string, name = c.name, id = c.id) => [{ by, active: true, owner: expect.any(String), customer: { id, name } }];
+    expect(await find(mine, { name: 'MOLLER & SOHNE HANDELS LTD.' })).toEqual(hit('name'));
+    expect(await find(mine, { website: 'moeller-shop.example' })).toEqual(hit('site'));
+    expect(await find(mine, { emails: 'new@moeller.example' })).toEqual(hit('site'));
+    expect(await find(mine, { emails: 'x@y.example,KAI@moeller.example' })).toEqual(hit('email'));
+    expect(await find(mine, { emails: 'another@gmail.com' })).toEqual([]);
+    expect(await find(mine, { emails: 'someone.x@gmail.com' })).toEqual(hit('email', p.name, p.id));
+    expect(await find(mine, { name: c.name, id: c.id })).toEqual([]);
+    expect(await find(mine, { name: 'Co., Ltd.' })).toEqual([]);
+    expect(await find(other, { name: c.name })).toEqual([{ by: 'name', active: true, owner: expect.any(String), customer: null }]);
+    expect((await (await app.as('WAREHOUSE')).get('/similar-customers?name=x')).status).toBe(403);
+  });
+});

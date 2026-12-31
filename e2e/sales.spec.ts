@@ -359,6 +359,15 @@ test('客户和产品资料里看到往来', async () => {
   await expect(boss).toHaveURL(/\/orders\?open=/);
 });
 
+test('新建客户时提醒可能撞单', async () => {
+  await sales.goto('/customers?open=new');
+  await drawer(sales).getByLabel('名称', { exact: true }).first().fill('NORDWIND HANDELS');
+  await expect(drawer(sales).getByText('可能已经有这个客户了')).toBeVisible();
+  await expect(drawer(sales).getByRole('link', { name: 'Nordwind Handels GmbH' })).toBeVisible();
+  await shot(sales, '防止撞单');
+  await sales.goto('/');
+});
+
 test('报价没成交:记下原因,汇总里看得到', async () => {
   await sales.goto('/quotations');
   await sales.getByRole('row', { name: /Nordwind/ }).first().click();

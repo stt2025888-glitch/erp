@@ -13,6 +13,7 @@ import { EmptyList, PageHead, StatusTag } from '../ui';
 import { Fields, RecordView, SourceSelect } from './fields';
 import { FollowUps } from './FollowUps';
 import { ImportDrawer } from './ImportDrawer';
+import { SimilarCustomers } from './SimilarCustomers';
 import { ProductPhoto } from './ProductPhoto';
 import { Related } from './Related';
 import { isImportable } from './table';
@@ -371,6 +372,7 @@ function RecordDrawer({
           clearErrors(changed);
         }}
       >
+        {resource === 'customers' && <SimilarCustomers form={form} id={id} />}
         {page.sections.map((s) => (
           <section key={s.title} className="form-card">
             {page.sections.length > 1 && <h2>{t(s.title)}</h2>}
