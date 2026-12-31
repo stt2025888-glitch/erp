@@ -206,7 +206,11 @@ test('业务员新建报价单:选客户带出条件,实时算合计', async () 
   await drawer(sales).getByLabel('金额').fill('300');
   await expect(drawer(sales).locator('.totals .grand')).toContainText('23,150 USD'); // 15500 + 7350 + 300
   await expect(drawer(sales).locator('.totals')).toContainText(/CNY/);
+  // 一起跑的别的测试可能录了今天的汇率,所以换成三月的日期来看提醒
+  const today = await drawer(sales).getByLabel('单据日期').inputValue();
+  await date(sales, '单据日期', '2026-03-15');
   await expect(drawer(sales).getByText(/这个汇率比单据日期早 \d+ 天/)).toBeVisible();
+  await date(sales, '单据日期', today);
   await expect(drawer(sales).getByText('必填')).toHaveCount(0); // 填好的格子不再标红
   await shot(sales, '新建报价单');
   await button(sales, '保存').click();
