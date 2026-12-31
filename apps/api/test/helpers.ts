@@ -21,7 +21,12 @@ export class Client {
     const set = res.headers.getSetCookie()[0];
     if (set) this.cookie = set.split(';')[0] ?? '';
     const text = await res.text();
-    return { status: res.status, body: (text ? JSON.parse(text) : null) as Json };
+    return { status: res.status, body: (text && res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : null) as Json };
+  }
+  /** 直接上传一个文件 */
+  async raw(path: string, content: Buffer, type = 'application/pdf') {
+    const res = await fetch(`${this.base}/api${path}`, { method: 'POST', headers: { 'content-type': type, cookie: this.cookie }, body: new Uint8Array(content) });
+    return { status: res.status, body: (await res.json()) as Json };
   }
   get = (path: string) => this.call('GET', path);
   post = (path: string, body: unknown = {}) => this.call('POST', path, body);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { QUALITY_FILE_TYPES } from './quality.js';
 import {
   compareDecimal,
   currencyCode,
@@ -88,6 +89,14 @@ export function missingForSubmit(kind: SalesKind, v: SalesInput) {
   else if (v[until]! < v.date) missing.push({ path: until, code: 'beforeDate' });
   return missing;
 }
+
+/** 报价单和订单的附件:图片、PDF、Excel(xlsx)和 Word(docx)。每个最多 10 MB */
+export const SALES_FILE_TYPES = [
+  ...QUALITY_FILE_TYPES,
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+] as const;
+export const SALES_FILE_COUNT = 30;
 
 /** 登记一笔收款,币种和订单一样。amount 是客户付的,bankFee 是银行从里面扣掉的 */
 export const receiptSchema = z

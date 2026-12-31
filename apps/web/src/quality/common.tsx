@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CloseOutlined, FilePdfOutlined, PaperClipOutlined } from '@ant-design/icons';
+import { CloseOutlined, FileExcelOutlined, FilePdfOutlined, FileWordOutlined, PaperClipOutlined } from '@ant-design/icons';
 import { App, Image, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -124,7 +124,9 @@ export async function uploadFile(caseId: string, stage: QualityFileStage, file: 
 
 /** 照片墙:可以选文件、拖进来,也可以截图后直接粘贴。onAdd 不传就是只看 */
 export function Photos({
-  caseId,
+  base,
+  types = QUALITY_FILE_TYPES,
+  typeError = 'fileType',
   files = [],
   pending = [],
   paste,
@@ -132,7 +134,11 @@ export function Photos({
   onAdd,
   onRemove,
 }: {
-  caseId?: string;
+  /** 已上传文件的网址前缀 */
+  base?: string;
+  /** 收哪些格式,以及格式不对时的错误代码 */
+  types?: readonly string[];
+  typeError?: string;
   files?: Row[];
   pending?: PendingFile[];
   /** 接收粘贴。同一时间只让一处接收 */
@@ -147,8 +153,8 @@ export function Photos({
   const [over, setOver] = useState(false);
 
   const add = async (list: File[], pasted = false) => {
-    const good = list.filter((f) => (QUALITY_FILE_TYPES as readonly string[]).includes(f.type));
-    if (good.length < list.length) void message.error(errorText(t, 'fileType'));
+    const good = list.filter((f) => types.includes(f.type));
+    if (good.length < list.length) void message.error(errorText(t, typeError));
     if (!onAdd || good.length === 0 || busy) return;
     setBusy(true);
     try {
@@ -195,7 +201,7 @@ export function Photos({
   });
 
   const items = [
-    ...files.map((f) => ({ id: f.id as string, name: f.name as string, url: `/api/quality/cases/${caseId}/files/${f.id}`, image: f.mime !== 'application/pdf' })),
+    ...files.map((f) => ({ id: f.id as string, name: f.name as string, url: `/api${base}/${f.id}`, image: f.mime.startsWith('image/') })),
     ...pending.map((f) => ({ id: f.id, name: f.name, url: f.preview ?? undefined, image: f.preview !== null })),
   ];
   if (items.length === 0 && !onAdd) return null;
@@ -208,7 +214,7 @@ export function Photos({
               <Image src={f.url} alt={f.name} width={148} height={148} />
             ) : (
               <a className="photo-file" href={f.url} title={f.name}>
-                <FilePdfOutlined />
+                {/\.xlsx$/i.test(f.name) ? <FileExcelOutlined /> : /\.docx$/i.test(f.name) ? <FileWordOutlined /> : <FilePdfOutlined />}
                 <span>{f.name}</span>
               </a>
             )}
@@ -241,7 +247,7 @@ export function Photos({
           <input
             type="file"
             multiple
-            accept={QUALITY_FILE_TYPES.join(',')}
+            accept={types.join(',')}
             onChange={(e) => {
               void add([...(e.target.files ?? [])]);
               e.target.value = '';
@@ -260,7 +266,7 @@ export function CasePhotos({ row, stage, editable, paste }: { row: Row; stage: Q
   const act = useAction();
   return (
     <Photos
-      caseId={row.id}
+      base={`/quality/cases/${row.id}/files`}
       files={row.files.filter((f: Row) => f.stage === stage)}
       paste={paste}
       onAdd={

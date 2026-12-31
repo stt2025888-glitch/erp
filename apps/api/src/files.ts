@@ -1,4 +1,4 @@
-import type { QUALITY_FILE_TYPES } from '@erp/shared';
+import type { QUALITY_FILE_TYPES, SALES_FILE_TYPES } from '@erp/shared';
 
 /** 只按文件内容判断格式,不相信文件名和浏览器说的类型 */
 export function sniff(b: Buffer): (typeof QUALITY_FILE_TYPES)[number] | null {
@@ -10,3 +10,17 @@ export function sniff(b: Buffer): (typeof QUALITY_FILE_TYPES)[number] | null {
   if (ascii(0, 5) === '%PDF-') return 'application/pdf';
   return null;
 }
+
+/** 再加上 Excel 和 Word 的新格式。它们都是 ZIP,看里面有没有固定的文件名;带宏的不收 */
+export function sniffDocument(b: Buffer): (typeof SALES_FILE_TYPES)[number] | null {
+  const known = sniff(b);
+  if (known) return known;
+  if (b.toString('latin1', 0, 4) !== 'PK\x03\x04' || !b.includes('[Content_Types].xml') || b.includes('vbaProject.bin')) return null;
+  if (b.includes('xl/workbook')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (b.includes('word/document')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  return null;
+}
+
+/** 图片直接显示,其他的下载 */
+export const disposition = (file: { mime: string; name: string }) =>
+  `${file.mime.startsWith('image/') ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16)}`)}`;

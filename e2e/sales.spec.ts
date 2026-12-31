@@ -311,6 +311,22 @@ test('老板登记定金,业务员看得到还差多少', async () => {
   await sales.getByRole('tab', { name: '内容' }).click();
 });
 
+test('订单附件:上传客户订单 PDF 和图片', async () => {
+  await sales.goto('/orders');
+  await sales.getByRole('row', { name: /Nordwind/ }).first().click();
+  await sales.getByRole('tab', { name: '附件' }).click();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await drawer(sales).locator('input[type=file]').setInputFiles([
+    { name: 'PO-7788.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') },
+    { name: '唛头.png', mimeType: 'image/png', buffer: png },
+  ]);
+  await expect(drawer(sales).getByText('PO-7788.pdf')).toBeVisible();
+  await expect(drawer(sales).getByRole('img', { name: '唛头.png' })).toBeVisible();
+  await shot(sales, '订单附件');
+  const [file] = await Promise.all([sales.waitForEvent('download'), drawer(sales).getByText('PO-7788.pdf').click()]);
+  expect(file.suggestedFilename()).toBe('PO-7788.pdf');
+});
+
 test('复制订单,上次的价格点一下填进来', async () => {
   await button(sales, '复制').click();
   await shot(sales, '复制订单');

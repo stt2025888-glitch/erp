@@ -671,6 +671,37 @@ describe('样品单', () => {
   });
 });
 
+describe('附件', () => {
+  it('按内容判断格式;能看单据就能看,能改才能加;移除后看不到,内容不能删', async () => {
+    const doc = await effective('orders');
+    const pdf = Buffer.from('%PDF-1.4 test');
+    const send = (who: Client, name: string, content: Buffer, id = randomUUID(), kind = 'orders') =>
+      who.raw(`/sales-files/${kind}/${doc.id}?${new URLSearchParams({ id, name })}`, content);
+    const id = randomUUID();
+    expect((await Promise.all([send(sales, '客户订单.pdf', pdf, id), send(sales, '客户订单.pdf', pdf, id)])).map((r) => r.status)).toEqual([201, 201]);
+    const office = (inside: string) => Buffer.from(`PK\x03\x04 [Content_Types].xml ${inside}`, 'latin1');
+    ok(await send(sales, '唛头.xlsx', office('xl/workbook.xml')));
+    for (const bad of [Buffer.from('<html>'), office('xl/workbook.xml vbaProject.bin'), office('a.txt')]) {
+      expect((await send(sales, 'x.pdf', bad)).body.code).toBe('salesFileType');
+    }
+    const list = ok(await finance.get(`/sales-files/orders/${doc.id}`));
+    expect(list.map((f: Json) => f.name)).toEqual(['客户订单.pdf', '唛头.xlsx']);
+    expect(JSON.stringify(list)).not.toContain('content');
+    expect((await send(finance, 'a.pdf', pdf)).status).toBe(403);
+    expect([(await other.get(`/sales-files/orders/${doc.id}`)).status, (await other.get(`/sales-files/orders/${doc.id}/${id}`)).status, (await send(other, 'a.pdf', pdf)).status]).toEqual([404, 404, 404]);
+    expect([(await sales.get(`/sales-files/quotations/${doc.id}`)).status, (await sales.get(`/sales-files/x/${doc.id}`)).status]).toEqual([404, 404]);
+    expect((await sales.get(`/sales-files/orders/${doc.id}/${id}`)).status).toBe(200);
+
+    ok(await sales.post(`/sales-files/orders/${doc.id}/${id}/remove`, {}));
+    expect((await sales.get(`/sales-files/orders/${doc.id}/${id}`)).status).toBe(404);
+    expect((await sales.post(`/sales-files/orders/${doc.id}/${id}/remove`, {})).status).toBe(404);
+    await expect(app.db.salesFile.delete({ where: { id } })).rejects.toThrow(/locked/);
+    expect(ok(await sales.get(`/sales/orders/${doc.id}/history`)).slice(0, 3).map((h: Json) => h.action)).toEqual(['FILE_REMOVE', 'FILE_ADD', 'FILE_ADD']);
+    ok(await act('orders', doc, 'VOID', sales, '取消'));
+    expect((await send(sales, 'a.pdf', pdf)).body.code).toBe('salesStatus');
+  });
+});
+
 describe('询盘', () => {
   const inquiry = (extra: Json = {}) => ({ id: randomUUID(), date: '2026-01-05', replyBy: '2026-01-06', companyName: `Neu ${randomUUID().slice(0, 6)}`, contact: 'a@b.example', need: '保温杯 5000 个', ...extra });
 
