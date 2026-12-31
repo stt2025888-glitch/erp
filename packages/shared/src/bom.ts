@@ -136,3 +136,18 @@ export interface BomExplosion {
   tree: BomNode[];
   totals: BomTotal[];
 }
+
+/** 按 BOM 估算的单位成本,本位币。missing 或 missingRates 不为空时,cost 是偏低的 */
+export interface BomCost {
+  revision: number;
+  unitCode: string;
+  baseCurrencyCode: string;
+  cost: string;
+  lines: { product: BomProduct; quantity: string; unitCode: string; unitCost: string | null; amount: string; fromBom: boolean }[];
+  operations: { id: string; name: string; amount: string | null }[];
+  /** 没有参考成本的料 */
+  missing: BomProduct[];
+  missingRates: string[];
+  /** 没填加工费的工序。自己做的可以不填,所以只提醒 */
+  noFee: string[];
+}

@@ -2,6 +2,7 @@ import { Body, Controller, Get, Injectable, Param, Patch, Query } from '@nestjs/
 import { id as idField, productCostSchema, salesSettingSchema } from '@erp/shared';
 import { z } from 'zod';
 import { diff, writeAudit, type Actor } from '../audit.js';
+import { BomService } from '../bom/bom.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { Db } from '../db.js';
 import { conflict, isUniqueViolation, notFound, parse } from '../errors.js';
@@ -36,7 +37,7 @@ export class CostsService {
     const [rows, total] = await Promise.all([
       this.db.product.findMany({
         where,
-        select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, cost: true },
+        select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, cost: true, _count: { select: { boms: { where: { status: 'ACTIVE' } } } } },
         orderBy: { code: 'asc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -44,8 +45,9 @@ export class CostsService {
       this.db.product.count({ where }),
     ]);
     return {
-      items: rows.map(({ cost, ...p }) => ({
+      items: rows.map(({ cost, _count, ...p }) => ({
         ...p,
+        hasBom: _count.boms > 0,
         cost: cost?.baseCurrencyCode === baseCurrencyCode ? (cost.cost?.toFixed() ?? null) : null,
         version: cost?.version ?? 0,
       })),
@@ -123,7 +125,10 @@ export class CostsService {
 
 @Controller('sales-costs')
 export class CostsController {
-  constructor(private readonly costs: CostsService) {}
+  constructor(
+    private readonly costs: CostsService,
+    private readonly boms: BomService,
+  ) {}
 
   @Need('sales.margin')
   @Get()
@@ -141,6 +146,13 @@ export class CostsController {
   @Patch('setting')
   setSetting(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.costs.setSetting(actor, body);
+  }
+
+  /** 结果里有加工费,所以两个权限都要有 */
+  @Need('sales.margin', 'bom.cost')
+  @Get(':productId/estimate')
+  estimate(@Param('productId') productId: string) {
+    return this.boms.estimate(productId);
   }
 
   @Need('sales.margin')
