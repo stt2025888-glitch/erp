@@ -42,7 +42,11 @@ export function QuickSearch() {
   });
   if (sources.length === 0) return null;
 
-  const hint = t('home.search', { names: sources.map((s) => t(s.key)).join(locale === 'zh' ? '、' : ', ') });
+  const names = sources.map((s) => t(s.key));
+  const hintOf = (list: string[]) => t('home.search', { names: list.join(locale === 'zh' ? '、' : ', ') });
+  const hint = hintOf(names);
+  // 框里放不下全部,只写前几种;鼠标停上去看得到全部
+  const shortHint = names.length > 4 ? hintOf(names.slice(0, 4)) + (locale === 'zh' ? '等' : '…') : hint;
   const title = (key: string, r: Row) => {
     const product = key === 'boms' ? r.product : key === 'products' ? r : null;
     if (key === 'quotations' || key === 'orders' || key === 'samples') return <TitleCell mark title={r.customerName} sub={r.code} />;
@@ -84,7 +88,8 @@ export function QuickSearch() {
         size="large"
         allowClear
         aria-label={hint}
-        placeholder={hint}
+        title={hint}
+        placeholder={shortHint}
         prefix={<SearchOutlined style={{ color: '#66788c' }} />}
       />
     </AutoComplete>

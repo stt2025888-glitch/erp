@@ -520,6 +520,12 @@ test('样品单:登记、寄出、客户反馈、再寄一次', async () => {
   await modal.getByRole('button', { name: '保存' }).click();
   await expect(drawer(sales).getByText('杯盖太松，请改紧一点')).toBeVisible();
   await shot(sales, '样品单');
+  const [slip] = await Promise.all([sales.context().waitForEvent('page'), drawer(sales).getByRole('link', { name: /打印$/ }).click()]);
+  await expect(slip.getByText('SAMPLE DELIVERY NOTE')).toBeVisible();
+  await expect(slip.getByText('1234567890')).toBeVisible();
+  await expect(slip.getByText('这些样品没有英文名称：新款杯盖')).toBeVisible();
+  await shot(slip, '寄样单');
+  await slip.close();
   await button(sales, '再寄一次').click();
   await expect(drawer(sales).getByLabel('名称', { exact: true }).nth(1)).toHaveValue('新款杯盖');
   await button(sales, '保存').click();

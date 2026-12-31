@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
 import { App, AutoComplete, Button, Col, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Row as GridRow, Skeleton, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { SAMPLE_PAYERS, SAMPLE_RESULTS, sampleFeedbackSchema, sampleSchema, sampleSentSchema, type AuditEntry, type BomProduct } from '@erp/shared';
@@ -115,6 +115,11 @@ export function SampleDrawer({
                 )}
                 {canEdit && ['SENT', 'CLOSED'].includes(row.status) && <Button onClick={() => onAgain(row.id)}>{t('sample.again')}</Button>}
               </div>
+              {row.status !== 'VOID' && (
+                <Button icon={<PrinterOutlined />} href={`/print/sample/${row.id}`} target="_blank">
+                  {t('sales.print')}
+                </Button>
+              )}
               <Button onClick={onClose}>{t('act.close')}</Button>
               {canEdit && row.status === 'PREPARING' && <Button onClick={() => setEditing(true)}>{t('act.edit')}</Button>}
               {canEdit && ['PREPARING', 'SENT'].includes(row.status) && (

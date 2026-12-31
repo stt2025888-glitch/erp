@@ -134,11 +134,16 @@ export class SamplesService {
 
   async get(actor: Actor, id: string) {
     const row = await this.find(this.db, actor, id);
-    const [previous, next] = await Promise.all([
+    const [previous, next, company] = await Promise.all([
       row.previousId ? this.db.sample.findUnique({ where: { id: row.previousId }, select: { id: true, code: true } }) : null,
       this.db.sample.findMany({ where: { previousId: id, status: { not: 'VOID' } }, select: { id: true, code: true }, orderBy: { code: 'asc' } }),
+      // 打印寄样单的抬头。寄样单不是正式单据,用公司现在的
+      this.db.company.findUniqueOrThrow({
+        where: { id: 1 },
+        select: { nameZh: true, nameEn: true, addressZh: true, addressEn: true, phone: true, email: true, logoId: true },
+      }),
     ]);
-    return { ...serialize(row), previous, next };
+    return { ...serialize(row), previous, next, seller: { ...company, logoId: company.logoId ?? '' } };
   }
 
   async history(actor: Actor, id: string) {
