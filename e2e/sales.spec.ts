@@ -323,8 +323,19 @@ test('客户跟进:写一条并约好日期,到了在首页提醒', async () => 
   await expect(drawer(sales).getByText(/^下次联系 /)).toBeVisible();
 });
 
+test('老板导出订单到 Excel,业务员没有这个按钮', async () => {
+  await boss.goto('/orders');
+  const [file] = await Promise.all([boss.waitForEvent('download'), boss.getByRole('button', { name: /导出$/ }).click()]);
+  await expect(boss.getByText(/^已导出 \d+ 条$/)).toBeVisible();
+  await file.saveAs(`${SHOTS ?? 'test-results'}/orders.xlsx`);
+  await boss.goto('/customers');
+  const [customers] = await Promise.all([boss.waitForEvent('download'), boss.getByRole('button', { name: /导出$/ }).click()]);
+  await customers.saveAs(`${SHOTS ?? 'test-results'}/customers.xlsx`);
+});
+
 test('列表和首页搜索', async () => {
   await sales.goto('/orders');
+  await expect(sales.getByRole('button', { name: /导出$/ })).toHaveCount(0);
   await expect(sales.getByRole('row', { name: /Nordwind.*V2.*24,400 USD/ })).toBeVisible();
   await shot(sales, '订单列表');
   await sales.goto('/quotations');

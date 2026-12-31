@@ -2,9 +2,10 @@ import { RESOURCES, type Locale, type Permission, type ResourceKey } from '@erp/
 import type { LookupName, Option, Row } from '../api';
 import { countryName, countryOptions } from '../countries';
 import { translator, type Key } from '../i18n';
+import type { Cell, Sheet } from '../xlsx';
 import { PAGES, type Field } from './pages';
 
-// 从 Excel 粘贴的表格变成要保存的资料。只做转换,不发请求,所以单独一个文件方便测试。
+// 从 Excel 粘贴的表格变成要保存的资料,以及反过来导出。只做转换,不发请求,所以单独一个文件方便测试。
 
 /** 从 Excel 复制出来的文字:Tab 分列,换行分行;格子里有换行、Tab 或引号时外面包一层引号 */
 export function parseTable(text: string): string[][] {
@@ -173,4 +174,43 @@ export function readTable(resource: Importable, text: string, { locale, lookups,
     return { cells: own, values, errors, others };
   });
   return { columns, headers, rows, missing, repeated };
+}
+
+/** 要保存的值写成表格里的文字,写法和导入认得的一样 */
+function display(field: Field, value: unknown, locale: Locale, lookups: Lookups): Cell {
+  const t = translator(locale);
+  if (value === null || value === undefined || value === '') return null;
+  if (field.kind === 'check') return t(value ? 'ui.yes' : 'ui.no');
+  if (field.kind === 'decimal' || field.kind === 'int') return { number: String(value) };
+  const { source } = field;
+  const text = String(value);
+  if (!source) return text;
+  if (source === 'countries') return countryName(locale, text);
+  if ('enum' in source) return source.prefix ? t(`${source.prefix}.${text}` as Key) : text;
+  const option = lookups[source.lookup].find((o) => o[source.by] === value);
+  return option ? (option.code || option.name || text) : text;
+}
+
+/** 导出的列和导入的一样,改好可以再贴回来;第二个以后的联系人和地址合在最后两列,导入时会跳过 */
+export function toSheet(resource: Importable, rows: Row[], { locale, lookups, allowed }: Pick<ImportContext, 'locale' | 'lookups' | 'allowed'>): Sheet {
+  const t = translator(locale);
+  const columns = importColumns(resource, allowed);
+  const others = (row: Row, list: 'contacts' | 'addresses', fields: string[]) =>
+    ((row[list] ?? []) as Row[])
+      .slice(1)
+      .map((c) => fields.map((f) => c[f]).filter(Boolean).join(', '))
+      .join('\n');
+  const extra = [
+    { title: t('export.moreContacts'), of: (r: Row) => others(r, 'contacts', ['name', 'title', 'email', 'phone']) },
+    { title: t('export.moreAddresses'), of: (r: Row) => others(r, 'addresses', ['label', 'address']) },
+    { title: t('ui.status'), of: (r: Row) => t(r.active ? 'ui.active' : 'ui.inactive') },
+  ].filter((x, i) => i === 2 || rows.some(x.of));
+  return {
+    name: t(resource),
+    header: [...columns.map((c) => c.label(locale)), ...extra.map((x) => x.title)],
+    rows: rows.map((r) => [
+      ...columns.map((c) => display(c.field, c.list ? r[c.list]?.[0]?.[c.field.name] : r[c.field.name], locale, lookups)),
+      ...extra.map((x) => x.of(r)),
+    ]),
+  };
 }

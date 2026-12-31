@@ -45,6 +45,7 @@ describe('权限清单', () => {
       'bom.cost',
       'user.edit',
       'role.edit',
+      'data.export',
     ]);
     expect(isSensitive('*')).toBe(true);
   });

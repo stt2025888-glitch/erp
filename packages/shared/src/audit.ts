@@ -10,6 +10,7 @@ export const AUDIT_ACCESS = {
   customers: ['customer.view', 'customer.viewAll'],
   quotations: ['quotation.view', 'customer.viewAll'],
   orders: ['order.view', 'customer.viewAll'],
+  receivables: ['order.view', 'customer.viewAll'],
   'product-costs': ['sales.margin'],
   'sales-settings': ['sales.margin'],
   'quality-cases': ['quality.view', 'quality.viewAll'],

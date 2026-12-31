@@ -23,6 +23,7 @@ import { SalesController, SalesService } from './sales/sales.js';
 import { SalesStatsController, SalesStatsService } from './sales/stats.js';
 import { AccessService, RolesController, UsersController } from './system/access.js';
 import { CompanyController, CompanyService } from './system/company.js';
+import { ExportsController, ExportsService } from './system/exports.js';
 import { QueriesController } from './system/queries.js';
 
 @Module({
@@ -32,6 +33,7 @@ import { QueriesController } from './system/queries.js';
     UsersController,
     RolesController,
     QueriesController,
+    ExportsController,
     MasterController,
     FollowUpsController,
     ProductImagesController,
@@ -56,6 +58,7 @@ import { QueriesController } from './system/queries.js';
     SalesStatsService,
     ReceiptsService,
     QualityService,
+    ExportsService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
   ],

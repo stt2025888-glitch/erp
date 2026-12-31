@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router';
 import { can, differencePercent, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
+import { ExportButton } from '../ExportButton';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { EmptyList, PageHead, StatusTag } from '../ui';
@@ -84,6 +85,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   return (
     <>
       <PageHead title={t(resource)} note={list.data && t('ui.total', { n: list.data.total })}>
+        {isImportable(resource) && <ExportButton name={resource} query={query} />}
         {canEdit && isImportable(resource) && (
           <Button icon={<ImportOutlined />} onClick={() => setImporting(true)}>
             {t('import.open')}

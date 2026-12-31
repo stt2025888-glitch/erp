@@ -62,6 +62,7 @@ export const PERMISSION_MODULES = {
     'user.edit': { needs: ['user.view'], sensitive: true },
     'role.view': {},
     'role.edit': { needs: ['role.view'], sensitive: true },
+    'data.export': { sensitive: true }, // 把看得到的列表导出成 Excel。默认只有老板有
     'audit.view': {}, // 只看得到自己有权限看的那些资料的记录
   },
 } as const satisfies Record<string, Record<`${string}.${string}`, Rule>>;

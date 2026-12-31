@@ -37,7 +37,8 @@ const toDatabase = (input: Row): Row =>
 export class MasterService {
   constructor(private readonly db: Db) {}
 
-  async list(resource: ResourceKey, actor: Actor, query: Row) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(resource: ResourceKey, actor: Actor, query: Row, take?: number) {
     const rules = this.authorize(resource, actor, 'view');
     const { page, pageSize, q, active } = parse(listQuery, query);
 
@@ -57,8 +58,8 @@ export class MasterService {
         where,
         include: rules.include,
         orderBy: [...rules.orderBy, { id: 'asc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       model.count({ where }),
     ]);

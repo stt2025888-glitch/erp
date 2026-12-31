@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseTable, readTable, toTable, type Importable, type ImportContext } from '../src/master/table';
+import { workbook } from '../src/xlsx';
+import { parseTable, readTable, toSheet, toTable, type Importable, type ImportContext } from '../src/master/table';
 
 const option = (code: string, nameZh: string, more = {}) => ({ id: `00000000-0000-4000-8000-0000000000${code.length}${nameZh.length}`, code, nameZh, nameEn: code, active: true, ...more });
 const context = (more: Partial<ImportContext> = {}): ImportContext => ({
@@ -58,5 +59,35 @@ describe('从 Excel 粘贴', () => {
     expect(table.missing.map((c) => c.label('zh'))).toEqual(['国家或地区', '币种']);
     expect(table.columns[1]).toBeNull();
     expect(table.repeated).toEqual(['名称']);
+  });
+});
+
+describe('导出到 Excel', () => {
+  it('导出的内容再贴回来,得到一样的资料', () => {
+    const { lookups, allowed } = context();
+    const row = {
+      name: 'Nordwind', code: 'C1', country: 'DE', currencyCode: 'USD', ownerId: '22222222-2222-4222-8222-222222222222', creditLimit: '12345678901.25', active: true,
+      contacts: [{ id: '1', name: 'Anna', email: 'anna@example.com' }, { id: '2', name: 'Bob', phone: '+49 1' }],
+      addresses: [{ id: '3', label: '仓库', address: '第一行\n第二行' }],
+    };
+    const sheet = toSheet('customers', [row], { locale: 'zh', lookups, allowed });
+    expect(sheet.rows[0]).toContainEqual({ number: '12345678901.25' });
+    expect(sheet.header.slice(-2)).toEqual(['其他联系人', '状态']);
+    expect(sheet.rows[0]!.slice(-2)).toEqual(['Bob, +49 1', '启用']);
+    const table = read('customers', [sheet.header, ...sheet.rows.map((r) => r.map((c) => (typeof c === 'string' ? c : (c?.number ?? ''))))]);
+    expect(table.rows[0]).toMatchObject({
+      errors: {},
+      others: [],
+      values: { name: 'Nordwind', country: 'DE', currencyCode: 'USD', ownerId: row.ownerId, creditLimit: '12345678901.25', contacts: [{ name: 'Anna' }], addresses: [{ address: '第一行\n第二行' }] },
+    });
+  });
+
+  it('文字不会变成公式,太长的数字按文字写,特殊字符不会弄坏文件', () => {
+    const text = new TextDecoder().decode(workbook([{ name: 'a/b', header: ['H'], rows: [['=1+1'], [{ number: '0.10' }], [{ number: '1234567890123456' }], ['<&"\u0001']] }]));
+    expect(text).toContain('<sheet name="a b"');
+    expect(text).toContain('<c t="inlineStr"><is><t xml:space="preserve">=1+1</t></is></c>');
+    expect(text).toContain('<c><v>0.10</v></c>');
+    expect(text).toContain('<t xml:space="preserve">1234567890123456</t>');
+    expect(text).toContain('<t xml:space="preserve">&lt;&amp;&quot;</t>');
   });
 });

@@ -312,7 +312,8 @@ type Mode = 'draft' | 'submit' | 'change';
 export class SalesService {
   constructor(private readonly db: Db) {}
 
-  async list(actor: Actor, kind: SalesKind, query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(actor: Actor, kind: SalesKind, query: unknown, take?: number) {
     this.authorize(actor, kind, 'view');
     const { page, pageSize, q, status, today, customerId, productId, from, to } = parse(listQuery, query);
     const soon = new Date(toDate(today)!.getTime() + DUE_DAYS * 86_400_000);
@@ -383,8 +384,8 @@ export class SalesService {
           { date: 'desc' as const },
           { code: 'desc' as const },
         ],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       this.db.salesDocument.count({ where }),
     ]);

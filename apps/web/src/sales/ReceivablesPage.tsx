@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router';
 import { compareDecimal, RECEIVABLE_FILTERS } from '@erp/shared';
 import { api, type Row } from '../api';
+import { ExportButton } from '../ExportButton';
 import { errorText, useI18n } from '../i18n';
 import { EmptyList, grouped, PageHead, TitleCell } from '../ui';
 import { CustomerSelect, SalesStatusTag } from './common';
@@ -55,7 +56,9 @@ export function ReceivablesPage() {
             </span>
           )
         }
-      />
+      >
+        <ExportButton name="receivables" query={query} />
+      </PageHead>
       <div className="panel">
         <div className="panel-tools">
           <Input

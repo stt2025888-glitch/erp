@@ -713,3 +713,28 @@ describe('权限', () => {
     expect(ok(await finance.get(`/sales-costs?missing=true&q=${p.code}`)).total).toBe(1);
   });
 });
+
+describe('导出', () => {
+  it('只有老板给了权限的人能导出,范围和列表一样,没有成本,每次都有记录', async () => {
+    const mine = await app.as('SALES');
+    const c = await app.boss.make('customers', customer(mine.userId));
+    const o = await effective('orders', { customerId: c.id }, mine);
+    const run = (client: Client, name: string, query: Json = {}) => client.post(`/exports/${name}`, { query });
+    expect((await run(mine, 'orders')).status).toBe(403);
+    expect((await run(finance, 'orders')).status).toBe(403);
+
+    const role = { id: randomUUID(), code: 'EXPORTER', nameZh: '导出', nameEn: 'Export', permissions: ['data.export'] };
+    ok(await app.boss.post('/roles', role));
+    await app.db.userRole.create({ data: { userId: mine.userId, roleId: role.id } });
+    const out = ok(await run(mine, 'orders', { pageSize: '1', page: '3', status: 'all' }));
+    expect(out.items.map((d: Json) => d.id)).toEqual([o.id]);
+    expect(out.lines).toHaveLength(1);
+    expect(JSON.stringify(out)).not.toMatch(/cost|margin/i);
+    expect(ok(await run(mine, 'customers')).items.map((r: Json) => r.id)).toEqual([c.id]);
+    expect(ok(await run(mine, 'receivables', { status: 'ALL' })).items.map((r: Json) => r.id)).toEqual([o.id]);
+    expect((await run(mine, 'suppliers')).status).toBe(403); // 不能看就不能导出
+    expect((await run(mine, 'users')).status).toBe(404);
+    const log = ok(await app.boss.get('/audit?entity=orders')).items.find((e: Json) => e.action === 'EXPORT');
+    expect(log.changes).toEqual({ rows: [null, 1], filters: [null, { status: 'all' }] });
+  });
+});

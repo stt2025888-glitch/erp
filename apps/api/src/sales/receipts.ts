@@ -164,7 +164,8 @@ export class ReceiptsService {
   }
 
   /** 应收款:每张生效或完成的订单应收、已收、未收,以及各币种合计 */
-  async receivables(actor: Actor, query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async receivables(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, q, status, customerId } = parse(listQuery, query);
     const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
     const rows = Prisma.sql`
@@ -192,7 +193,7 @@ export class ReceiptsService {
         SELECT id, code, status, date::text, "deliveryDate"::text, "customerName", "ownerName", "currencyCode", "lastDate"::text,
                trim_scale(total)::text AS total, trim_scale(deposit)::text AS deposit,
                trim_scale(received)::text AS received, trim_scale(outstanding)::text AS outstanding
-        FROM (${rows}) y ORDER BY "deliveryDate" NULLS LAST, code LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+        FROM (${rows}) y ORDER BY "deliveryDate" NULLS LAST, code LIMIT ${take ?? pageSize} OFFSET ${take ? 0 : (page - 1) * pageSize}`,
       this.db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM (${rows}) y`,
       this.db.$queryRaw<{ currencyCode: string; outstanding: string }[]>`
         SELECT "currencyCode", trim_scale(sum(greatest(outstanding, 0)))::text AS outstanding FROM (${rows}) y GROUP BY 1 ORDER BY sum(outstanding * rate) DESC`,
