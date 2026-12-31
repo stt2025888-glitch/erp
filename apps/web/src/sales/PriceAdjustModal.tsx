@@ -104,7 +104,7 @@ export function PriceAdjustModal({ onClose }: { onClose: () => void }) {
             { title: t('f.product'), render: (_, r) => <TitleCell mark={<ProductMark type={r.product.type} imageId={r.product.imageId} />} title={localName(locale, r.product)} sub={r.product.code} /> },
             {
               title: `${t('price.oldNew')} (${currencyCode})`,
-              width: 300,
+              width: '52%',
               render: (_, r) => {
                 const prices = next(r);
                 return (r.tiers as PriceTier[]).map((x, i) => (

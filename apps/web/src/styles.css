@@ -504,6 +504,8 @@ small.rate-stale { color: #96660f; }
   .describe { grid-template-columns: minmax(0, 1fr); }
   .stat-hero { padding: 18px 16px; gap: 14px; }
   .stats { flex-basis: 100%; }
+  .page-head { flex-wrap: wrap; justify-content: flex-start; gap: 10px; }
+  .page-head > div:first-child { flex-basis: 100%; }
   .page-head .muted { white-space: normal; }
   .progress { gap: 0; padding: 14px 8px; }
   .progress li, .progress li:last-child { position: relative; flex: 1; flex-direction: column; gap: 6px; text-align: center; }
