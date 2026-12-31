@@ -11,7 +11,7 @@ import { localToday } from '../sales/common';
 import { grouped, Info, ProductMark, TitleCell } from '../ui';
 import { BatchStatusTag, groupBalances, Quantity, StockKindTag } from './common';
 
-const SHOW = ['short', 'hold', 'all'] as const;
+const SHOW = ['low', 'short', 'hold', 'all'] as const;
 
 /** 现存量:每个产品有多少、能用多少、留了多少。成本只有有权限的人看得到 */
 export function StockPage() {
@@ -154,6 +154,11 @@ function StockDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               <Info label={t('stock.incoming')}>
                 <Quantity value={row.incoming} />
               </Info>
+              {row.minStock && (
+                <Info label={t('f.minStock')}>
+                  <Quantity value={row.minStock} />
+                </Info>
+              )}
               {row.value !== undefined && (
                 <>
                   <Info label={`${t('stock.value')} (${base})`}>

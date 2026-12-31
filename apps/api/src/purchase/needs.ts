@@ -7,10 +7,12 @@ import { makingByProduct, openMaterials } from '../production/progress.js';
 import { stockTotals } from '../stock/ledger.js';
 import { incomingByProduct, lastPrices } from './progress.js';
 
-// 缺料:还没出货的订单和已经下达的生产单要多少,减去库存、在途和在做的,还差多少。规则见 docs/purchase.md
+// 缺料:还没出货的订单、已经下达的生产单和安全库存要多少,减去库存、在途和在做的,还差多少。规则见 docs/purchase.md
 
 interface Need {
   gross: D;
+  /** 其中为了保持安全库存的 */
+  minimum: D;
   date: string | null;
   orders: Set<string>;
 }
@@ -20,7 +22,7 @@ export class NeedsService {
   constructor(private readonly db: Db) {}
 
   async list() {
-    const [lines, boms, totals, pendingRows, incoming, making, materials] = await Promise.all([
+    const [lines, boms, totals, pendingRows, incoming, making, materials, minimums] = await Promise.all([
       this.db.salesLine.findMany({
         where: { document: { kind: 'ORDER', status: 'EFFECTIVE' } },
         select: { id: true, productId: true, quantity: true, document: { select: { code: true, deliveryDate: true } } },
@@ -37,6 +39,7 @@ export class NeedsService {
       incomingByProduct(this.db),
       makingByProduct(this.db),
       openMaterials(this.db),
+      this.db.product.findMany({ where: { active: true, minStock: { gt: 0 } }, select: { id: true, minStock: true } }),
     ]);
     const shipped = await shippedByLine(this.db, lines.map((l) => l.id));
     const bomOf = new Map(boms.map((b) => [b.productId, b]));
@@ -44,11 +47,12 @@ export class NeedsService {
 
     const needs = new Map<string, Need>();
     const add = (productId: string, quantity: D, date: string | null, orders: Iterable<string>) => {
-      const need = needs.get(productId) ?? { gross: new D(0), date: null, orders: new Set<string>() };
+      const need = needs.get(productId) ?? { gross: new D(0), minimum: new D(0), date: null, orders: new Set<string>() };
       need.gross = need.gross.plus(quantity);
       if (date && (!need.date || date < need.date)) need.date = date;
       for (const o of orders) need.orders.add(o);
       needs.set(productId, need);
+      return need;
     };
     for (const l of lines) {
       const left = new D(l.quantity).minus(shipped.get(l.id) ?? 0);
@@ -56,6 +60,8 @@ export class NeedsService {
     }
     // 已经下达的生产单还没领的料。这些产品算“在做”,不再按 BOM 往下重复算
     for (const m of materials) add(m.productId, m.quantity, dayOf(m.dueDate), [m.salesOrderCode || m.code]);
+    // 出完这些单以后,仓库里还要留下安全库存
+    for (const p of minimums) add(p.id, p.minStock!, null, []).minimum = p.minStock!;
 
     const productIds = new Set([...needs.keys(), ...boms.flatMap((b) => [b.productId, ...b.lines.map((l) => l.productId)])]);
     const products = new Map(
@@ -106,6 +112,7 @@ export class NeedsService {
       items.push({
         ...product,
         needed: need.gross.toFixed(),
+        minimum: need.minimum.toFixed(),
         stock: stock.toFixed(),
         pending: waiting.toFixed(),
         incoming: onOrder.toFixed(),

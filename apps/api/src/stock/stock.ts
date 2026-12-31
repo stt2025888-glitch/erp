@@ -38,7 +38,7 @@ const productQuery = z.object({
   type: z.enum(PRODUCT_TYPES).optional(),
   warehouseId: idField().optional(),
   /** in 有库存或有预留的;short 预留超过可用的;hold 有待检或不合格的;all 全部产品 */
-  show: z.enum(['in', 'short', 'hold', 'all']).default('in'),
+  show: z.enum(['in', 'low', 'short', 'hold', 'all']).default('in'),
 });
 const moveQuery = z.object({
   ...paging,
@@ -110,14 +110,17 @@ export class StockService {
 
   async products(actor: Actor, query: unknown) {
     const { page, pageSize, q, type, warehouseId, show } = parse(productQuery, query);
-    const totals = await stockTotals(this.db);
+    const [totals, low] = await Promise.all([stockTotals(this.db), show === 'low' ? this.belowMinimum() : []]);
     const contains = { contains: q, mode: 'insensitive' as const };
-    const chosen = [...totals.values()].filter((t) =>
-      show === 'short' ? new D(t.reserved).greaterThan(t.usable) : show === 'hold' ? !new D(t.hold).isZero() : true,
-    );
+    const chosen =
+      show === 'low'
+        ? low
+        : [...totals.values()]
+            .filter((t) => (show === 'short' ? new D(t.reserved).greaterThan(t.usable) : show === 'hold' ? !new D(t.hold).isZero() : true))
+            .map((t) => t.productId);
     const where: Prisma.ProductWhereInput = {
       type,
-      ...(show === 'all' ? { active: true } : { id: { in: chosen.map((t) => t.productId) } }),
+      ...(show === 'all' ? { active: true } : { id: { in: chosen } }),
       ...(warehouseId && { stockBalances: { some: { quantity: { gt: 0 }, location: { warehouseId } } } }),
       ...(q && {
         OR: [
@@ -134,7 +137,7 @@ export class StockService {
     const [rows, total] = await Promise.all([
       this.db.product.findMany({
         where,
-        select: { ...productOption, stockValue: true },
+        select: { ...productOption, minStock: true, stockValue: true },
         orderBy: { code: 'asc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -156,9 +159,16 @@ export class StockService {
     };
   }
 
+  /** 能用的比安全库存少的产品 */
+  private async belowMinimum(): Promise<string[]> {
+    const products = await this.db.product.findMany({ where: { active: true, minStock: { gt: 0 } }, select: { id: true, minStock: true } });
+    const totals = await stockTotals(this.db, products.map((p) => p.id));
+    return products.filter((p) => p.minStock!.greaterThan(totals.get(p.id)?.usable ?? 0)).map((p) => p.id);
+  }
+
   async product(actor: Actor, id: string) {
     if (!idField().safeParse(id).success) throw notFound();
-    const product = await this.db.product.findUnique({ where: { id }, select: { ...productOption, stockValue: true } });
+    const product = await this.db.product.findUnique({ where: { id }, select: { ...productOption, minStock: true, stockValue: true } });
     if (!product) throw notFound();
     const [totals, balances, batches, reservations, incoming] = await Promise.all([
       stockTotals(this.db, [id]),

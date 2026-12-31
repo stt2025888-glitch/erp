@@ -12,6 +12,7 @@ export const stockTexts = {
 
   'stock.search': ['搜索编号、名称、批次号、序列号', 'Search code, name, batch or serial number'],
   'stock.show.in': ['有库存的', 'In stock'],
+  'stock.show.low': ['低于安全库存的', 'Below minimum stock'],
   'stock.show.short': ['预留不够的', 'Short for reservations'],
   'stock.show.hold': ['有待检或不合格的', 'On hold'],
   'stock.show.all': ['全部产品', 'All products'],

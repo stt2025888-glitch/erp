@@ -212,6 +212,20 @@ describe('缺料', () => {
     expect(of(lid!)).toMatchObject({ needed: '80', shortage: '50', make: true });
     expect(of(steel!)).toMatchObject({ needed: '45', incoming: '15', shortage: '30', make: false }); // 80×0.5 + 50×0.1
     expect(of(steel!).last).toMatchObject({ supplierId: vendor.id, unitPrice: '10' });
-    expect(of(box!)).toMatchObject({ shortage: '80', last: null });
+    expect(of(box!)).toMatchObject({ shortage: '80', minimum: '0', last: null });
+
+    // 安全库存:出完单还要留下这么多;没有订单要用的也列出来
+    const foam = await ctx.boss.make('products', product({ code: 'NEED-FOAM', type: 'MATERIAL', minStock: '40' }));
+    await ok(ctx.boss.patch(`/master/products/${steel!.id}`, { version: 1, minStock: '25' }));
+    await stockIn(foam.id, '10');
+    const again = (await buyer.get('/purchase/needs')).body as unknown as Json[];
+    expect(again.find((n) => n.id === steel!.id)).toMatchObject({ needed: '70', minimum: '25', shortage: '55' });
+    expect(again.find((n) => n.id === foam.id)).toMatchObject({ needed: '40', minimum: '40', stock: '10', shortage: '30', date: null, orders: [] });
+    // 现存量能单独筛出低于安全库存的;补够了就不再列
+    const low = async () => ((await ok(keeper.get('/stock/products?show=low'))).items as Json[]).map((p) => p.id).sort();
+    expect(await low()).toEqual([steel!.id, foam.id].sort());
+    await stockIn(foam.id, '30');
+    expect(await low()).toEqual([steel!.id]);
+    expect((await ctx.boss.post('/master/products', { id: randomUUID(), ...product({ code: 'NEED-BAD', minStock: '-1' }) })).status).toBe(422);
   });
 });

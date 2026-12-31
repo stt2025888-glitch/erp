@@ -281,6 +281,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'unitCode', kind: 'select', source: byCode('units'), required: true },
           { name: 'hsCode' },
           { name: 'barcode' },
+          { name: 'minStock', kind: 'decimal' },
         ],
       },
       {

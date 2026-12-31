@@ -119,7 +119,18 @@ export function NeedsPage({ making }: { making?: boolean }) {
                   </span>
                 ),
               },
-              { title: t('needs.needed'), align: 'right', render: (_, n) => <Quantity value={n.needed} /> },
+              {
+                title: t('needs.needed'),
+                align: 'right',
+                render: (_, n) => (
+                  <>
+                    <Quantity value={n.needed} />
+                    {n.minimum !== '0' && (
+                      <small className="muted num nowrap" style={{ display: 'block' }}>{t('needs.minimum', { n: grouped(n.minimum) })}</small>
+                    )}
+                  </>
+                ),
+              },
               {
                 title: t('needs.stock'),
                 align: 'right',

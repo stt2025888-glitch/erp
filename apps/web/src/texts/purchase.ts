@@ -54,13 +54,14 @@ export const purchaseTexts = {
   'receiving.line': ['退哪一行', 'Which item'],
 
   'needs.hint': [
-    '还没出货的订单，按 BOM 展开后，减去库存、待检和采购在途，还差多少。',
-    'What open orders still need after exploding BOMs and deducting stock, goods on inspection and goods on order.',
+    '还没出货的订单按 BOM 展开，加上安全库存，减去库存、待检和采购在途，还差多少。',
+    'What open orders (with BOMs exploded) and minimum stock still need after deducting stock, goods on inspection and goods on order.',
   ],
   'needs.buy': ['要采购的', 'To buy'],
   'needs.make': ['要生产的', 'To make'],
   'needs.all': ['全部', 'All'],
   'needs.needed': ['需要', 'Needed'],
+  'needs.minimum': ['含安全库存 {n}', '{n} minimum stock'],
   'needs.stock': ['库存', 'Stock'],
   'needs.pending': ['待检', 'On inspection'],
   'needs.shortage': ['还差', 'Short'],

@@ -8,7 +8,8 @@ export const SHOTS = process.env.SHOTS; // 设了目录就顺便截图
 export const button = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`${name}$`) });
 export const drawer = (page: Page) => page.locator('.ant-drawer');
 export const modal = (page: Page) => page.locator('.ant-modal');
-export const confirm = (page: Page, name: string) => modal(page).getByRole('button', { name, exact: true }).click();
+// 按钮转圈的图标收起来时偶尔还留在页面里(看不见),名称会变成“loading 作废”
+export const confirm = (page: Page, name: string) => modal(page).getByRole('button', { name: new RegExp(`^(loading )?${name}$`) }).click();
 
 /** 在下拉框里搜索并选中 */
 export async function pick(page: Page, label: string, search: string, nth = 0, within = drawer(page)) {

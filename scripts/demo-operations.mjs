@@ -57,6 +57,9 @@ const C = Object.fromEntries(
     exemple: 'Exemple Maison SARL', sampleuk: 'Sample & Sons Ltd', siam: 'Siam Demo Trading Co., Ltd.', lion: 'Lion City Sample Pte. Ltd.',
   }).map(([key, name]) => [key, pick(customers, 'name', name)]),
 );
+// 常备的辅料:填了安全库存,低于这个数量就列进缺料
+await add('products', { type: 'PACKAGING', nameZh: '珍珠棉护角', nameEn: 'EPE corner protector', spec: '50 × 50 × 5 mm', unitCode: 'PCS', minStock: '5000' }, boss);
+await add('products', { type: 'PACKAGING', nameZh: '封箱胶带', nameEn: 'Packing tape', spec: '60 mm × 100 m', unitCode: 'PCS', minStock: '200' }, boss);
 const sellerOf = (key) => as[['north', 'harbor', 'sampleuk', 'siam'].includes(key) ? 'sales1' : 'sales2'];
 const S = Object.fromEntries(
   Object.entries({ steel: '示例不锈钢材料行', plastic: '示例塑胶制品厂', carton: '示例纸箱包装厂', textile: '示例纺织厂', coating: '示例喷涂加工厂', printing: '示例印刷加工厂' })
