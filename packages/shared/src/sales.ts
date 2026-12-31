@@ -22,6 +22,9 @@ export const SALES_KINDS = ['quotations', 'orders'] as const;
 export const SALES_STATUSES = ['DRAFT', 'PENDING', 'EFFECTIVE', 'DONE', 'VOID'] as const;
 export const SALES_ACTIONS = ['SUBMIT', 'APPROVE', 'REJECT', 'WITHDRAW', 'VOID', 'COMPLETE', 'REOPEN'] as const;
 /** 要审批的原因。MARGIN 只给能看成本的人看 */
+/** 报价没成交的原因 */
+export const LOSS_REASONS = ['PRICE', 'TERMS', 'DELIVERY', 'PRODUCT', 'COMPETITOR', 'CANCELLED', 'SILENT', 'OTHER'] as const;
+export type LossReason = (typeof LOSS_REASONS)[number];
 export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT'] as const;
 export type SalesKind = (typeof SALES_KINDS)[number];
 export type SalesStatus = (typeof SALES_STATUSES)[number];
@@ -39,6 +42,8 @@ const salesLine = z.object({
   productId: ref(),
   quantity: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
   unitPrice: decimal(18, 6),
+  /** 客户自己的货号 */
+  customerItemNo: optionalText(100),
   remark: optionalText(500),
 });
 const charge = z.object({
@@ -84,7 +89,43 @@ export function missingForSubmit(kind: SalesKind, v: SalesInput) {
   return missing;
 }
 
+/** 登记一笔收款,币种和订单一样。amount 是客户付的,bankFee 是银行从里面扣掉的 */
+export const receiptSchema = z
+  .object({
+    date: day(),
+    amount: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
+    bankFee: zeroIfBlank(18, 4),
+    bankAccountId: optionalRef(),
+    reference: optionalText(100),
+    remark: optionalText(500),
+  })
+  .refine((v) => compareDecimal(v.bankFee, v.amount) <= 0, { path: ['bankFee'], error: 'receiptFee' });
+/** 应收款的筛选:还没收齐、定金没到、已收齐、全部 */
+export const RECEIVABLE_FILTERS = ['OPEN', 'DEPOSIT', 'PAID', 'ALL'] as const;
+
+/** 标准售价的一档:数量达到 minQuantity 时的单价 */
+export interface PriceTier {
+  minQuantity: string;
+  unitPrice: string;
+}
+export const priceSchema = z.object({
+  tiers: z
+    .array(
+      z.object({
+        minQuantity: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
+        unitPrice: decimal(18, 6).refine((v) => !isZero(v), 'positive'),
+      }),
+    )
+    .max(10, 'range')
+    .transform((list) => list.toSorted((a, b) => compareDecimal(a.minQuantity, b.minQuantity)))
+    .refine((list) => list.every((p, i) => i === 0 || compareDecimal(p.minQuantity, list[i - 1]!.minQuantity) > 0), 'duplicate'),
+});
+/** 这个数量对应的标准价。不到最低一档时没有 */
+export const standardPrice = (tiers: PriceTier[], quantity: string) =>
+  tiers.findLast((p) => compareDecimal(p.minQuantity, quantity) <= 0)?.unitPrice ?? null;
+
 export const productCostSchema = z.object({ cost: optionalDecimal(18, 6) });
+export const salesTargetSchema = z.object({ amount: optionalDecimal(18, 2).refine((v) => v === null || !isZero(v), 'positive') });
 export const salesSettingSchema = z.object({
   minMarginPercent: z.preprocess(
     (v) => (v === '' || v === undefined ? null : v),
@@ -179,3 +220,7 @@ export function amountInWords(amount: string, currencyName: string, decimals: nu
   const tail = /[1-9]/.test(cents) ? ` AND ${cents}/1${'0'.repeat(decimals)}` : '';
   return `SAY ${currencyName.toUpperCase()} ${parts.join(' ') || 'ZERO'}${tail} ONLY`;
 }
+
+export const lossSchema = z
+  .object({ reason: z.enum(LOSS_REASONS, { error: 'required' }), note: optionalText(500) })
+  .refine((v) => v.reason !== 'OTHER' || v.note !== '', { path: ['note'], error: 'required' });

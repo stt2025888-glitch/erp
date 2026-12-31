@@ -5,7 +5,8 @@ import { Link } from 'react-router';
 import { compareDecimal, RESOURCES, SALES_KINDS, SALES_PERMISSION, type AuditEntry, type Locale, type ResourceKey } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
 import { isKey, localName, useI18n, type Key } from '../i18n';
-import { grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
+import { TargetBar, useTargets } from '../sales/TargetsPage';
+import { DaysLeft, grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
 import { DueDate, localToday } from '../quality/common';
 import { QuickSearch } from './QuickSearch';
 
@@ -49,6 +50,10 @@ export function HomePage() {
           <WarehouseTodo />
           <LateProduction />
           <OverduePayables />
+          <Target />
+          <ToContact />
+          <Deposits />
+          <SalesDue />
           <QualityTodo />
           <Drafts />
           <Rates />
@@ -172,6 +177,7 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'stock-batches') return `/stock?open=${e.entityId.split('|')[0]}`;
   if (e.entity === 'quotations' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
+  if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
   return `/${e.entity}`;
 };
@@ -233,6 +239,108 @@ function Approvals() {
         {data.items.map((r) => (
           <Link className="news" key={r.id} to={`/${k}?open=${r.id}`}>
             <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+          </Link>
+        ))}
+      </section>
+    );
+  });
+}
+
+/** 这个月的销售目标完成了多少。没人设过目标就不显示 */
+function Target() {
+  const { t } = useI18n();
+  const me = useMe().data!;
+  const { data } = useTargets(localToday().slice(0, 7), useCan()('order.view'));
+  if (!data || data.percent === null) return null;
+  const own = data.rows.find((r) => r.id === me.id && r.target !== null);
+  const shown = data.rows.filter((r) => r.target !== null);
+  const line = (name: string, r: { done: string; target: string | null; percent: string | null }) => (
+    <div className="home-target" key={name}>
+      <span>{name}</span>
+      <TargetBar percent={r.percent} />
+      <small className="muted num">{`${grouped(r.done)} / ${grouped(r.target!)} ${data.baseCurrencyCode}`}</small>
+    </div>
+  );
+  return (
+    <section className="panel panel-pad">
+      <Head title={t('target.home')} to="/sales-targets" />
+      {shown.length === 1 ? line(shown[0]!.name, shown[0]!) : (own ? [own] : shown.slice(0, 5)).map((r) => line(r.name, r))}
+    </section>
+  );
+}
+
+/** 约好的联系日期到了的客户 */
+function ToContact() {
+  const { t } = useI18n();
+  const allowed = useCan()('customer.view');
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['follow-ups', 'due', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/follow-ups/due?pageSize=5&today=${today}`),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('follow.due')} (${list.data.total})`} to="/follow-ups?view=due" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/customers?open=${r.customerId}&tab=follow`}>
+          <TitleCell mark title={r.name} sub={r.content} />
+          <span className="push">
+            <DaysLeft date={r.nextDate} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 定金还没到的订单。定金没到一般不开工,所以放在交期前面 */
+function Deposits() {
+  const { t } = useI18n();
+  const allowed = useCan()('order.view');
+  const list = useQuery({
+    queryKey: ['sales', 'receivables', 'home'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/sales-receipts?status=DEPOSIT&pageSize=4'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('receipt.depositDue')} (${list.data.total})`} to="/receivables?status=DEPOSIT" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/orders?open=${r.id}&tab=receipts`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${t('receipt.fillDeposit')} ${grouped(r.deposit)} ${r.currencyCode}`} />
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 快过有效期还没成交的报价、快到交期还没完成的订单。只有能处理的人和看得到的客户 */
+function SalesDue() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const kinds = SALES_KINDS.filter((k) => can(`${SALES_PERMISSION[k]}.view`));
+  const lists = useQueries({
+    queries: kinds.map((k) => ({
+      queryKey: ['sales', k, 'list', 'home-due', today],
+      queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales/${k}?status=DUE&pageSize=4&today=${today}`),
+    })),
+  });
+  return kinds.map((k, i) => {
+    const data = lists[i]?.data;
+    if (!data?.total) return null;
+    return (
+      <section className="panel panel-pad" key={k}>
+        <Head title={`${t(`sales.due.${k}`)} (${data.total})`} to={`/${k}?status=DUE`} />
+        {data.items.map((r) => (
+          <Link className="news" key={r.id} to={`/${k}?open=${r.id}`}>
+            <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+            <span className="push">
+              <DaysLeft date={k === 'quotations' ? r.validUntil : r.deliveryDate} />
+            </span>
           </Link>
         ))}
       </section>
@@ -386,7 +494,7 @@ function Drafts() {
       {list.data.items.map((r) => (
         <Link className="news" key={r.id} to={`/boms?open=${r.id}`}>
           <TitleCell
-            mark={<ProductMark type={r.product.type} />}
+            mark={<ProductMark type={r.product.type} imageId={r.product.imageId} />}
             title={localName(locale, r.product)}
             sub={`${r.product.code} V${r.revision}`}
           />
@@ -396,40 +504,42 @@ function Drafts() {
   );
 }
 
+/** 超过这么多天没更新的汇率要提醒:单据自动用最新的一条,太旧了金额就不准 */
+const STALE_DAYS = 30;
+
 /** 每种外币只显示最新的一条,并和上一条比较 */
 function Rates() {
   const { t } = useI18n();
   const me = useMe().data!;
   const allowed = useCan()(`${RESOURCES['exchange-rates'].permission}.view`);
   const base = me.company.baseCurrencyCode;
-  const list = useQuery({
+  const rates = useQuery({
     queryKey: ['master', 'exchange-rates', 'home', base],
-    queryFn: () => api<{ items: Row[] }>('GET', `/master/exchange-rates?pageSize=100&baseCurrencyCode=${base}`),
+    queryFn: () => api<{ currencyCode: string; date: string; rate: string; previous: string | null }[]>('GET', '/current-rates'),
     enabled: allowed,
-  });
+  }).data;
   if (!allowed) return null;
-  const byCurrency = new Map<string, Row[]>();
-  for (const r of list.data?.items ?? []) byCurrency.set(r.currencyCode, [...(byCurrency.get(r.currencyCode) ?? []), r]);
   return (
     <section className="panel panel-pad">
       <Head title={t('home.rates')} to="/exchange-rates" />
-      {!list.data && <Skeleton active />}
-      {list.data?.items.length === 0 && <p className="muted">{t('home.ratesEmpty')}</p>}
-      {[...byCurrency].map(([code, [latest, previous]]) => {
-        const change = previous ? compareDecimal(latest!.rate, previous.rate) : 0;
+      {!rates && <Skeleton active />}
+      {rates?.length === 0 && <p className="muted">{t('home.ratesEmpty')}</p>}
+      {rates?.map(({ currencyCode: code, date, rate, previous }) => {
+        const change = previous ? compareDecimal(rate, previous) : 0;
+        const days = Math.round((Date.parse(localToday()) - Date.parse(date)) / 86_400_000);
         return (
           <Link className="news num" key={code} to={`/exchange-rates?currencyCode=${code}`}>
             <span className="code-chip">{code}</span>
             <span className="news-text">
               <small>{t('home.perUnit', { code, base })}</small>
-              <small>{latest!.date}</small>
+              {days > STALE_DAYS ? <small className="rate-stale">{t('home.ratesStale', { n: days })}</small> : <small>{date}</small>}
             </span>
             <span className="rate-now">
               <b>
                 {change !== 0 && <i aria-hidden>{change > 0 ? '▲' : '▼'}</i>}
-                {latest!.rate}
+                {rate}
               </b>
-              {previous && <small>{t('home.previous', { rate: previous.rate })}</small>}
+              {previous && <small>{t('home.previous', { rate: previous })}</small>}
             </span>
           </Link>
         );

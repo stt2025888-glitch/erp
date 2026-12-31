@@ -1,7 +1,8 @@
+import { useEffect } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
-import { useQuery } from '@tanstack/react-query';
-import { INCOTERMS, multiply, salesTotals, type BomProduct, type SalesKind } from '@erp/shared';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { INCOTERMS, multiply, salesTotals, standardPrice, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
 import { api, newId, useLookups, useMe, type Row } from '../api';
 import { ProductSelect } from '../bom/ProductSelect';
 import { useI18n } from '../i18n';
@@ -19,12 +20,15 @@ export function SalesForm({
   doc,
   known,
   onKnown,
+  onTouched,
 }: {
   kind: SalesKind;
   fixed: boolean;
   doc?: Row;
   known: Record<string, BomProduct>;
   onKnown: (p: BomProduct) => void;
+  /** 用按钮填进表单时不会触发 onValuesChange,要自己说有改动,否则没保存就能提交 */
+  onTouched: () => void;
 }) {
   const { t } = useI18n();
   const form = Form.useFormInstance();
@@ -97,7 +101,7 @@ export function SalesForm({
                   <>
                     {t('sales.pickAddress')}
                     {customer.addresses.map((a) => (
-                      <Button key={a.id} type="link" size="small" onClick={() => form.setFieldValue('shipTo', address(a))}>
+                      <Button key={a.id} type="link" size="small" onClick={() => { form.setFieldValue('shipTo', address(a)); onTouched(); }}>
                         {a.label}
                       </Button>
                     ))}
@@ -165,7 +169,7 @@ export function SalesForm({
 
       <section className="form-card">
         <h2>{t('sales.lines')}</h2>
-        <Lines kind={kind} known={known} onKnown={onKnown} />
+        <Lines kind={kind} known={known} onKnown={onKnown} docId={doc?.id} onTouched={onTouched} />
         <Money kind={kind} fixedRate={fixed ? doc : undefined} />
       </section>
 
@@ -206,16 +210,105 @@ function Amount({ index }: { index: number }) {
   return <b className="cell-text num">{grouped(multiply(line.quantity, line.unitPrice, decimals))}</b>;
 }
 
+interface LastPrice {
+  productId: string;
+  unitPrice: string;
+  quantity: string;
+  code: string;
+  date: string;
+}
+interface PriceHints {
+  last: LastPrice[];
+  itemNos: { productId: string; customerItemNo: string }[];
+  standard: { productId: string; tiers: PriceTier[] }[];
+}
+
+/** 客户自己的货号。换了产品而且还没填时,带出上次写的 */
+function CustomerItemNo({ index, hints }: { index: number; hints?: PriceHints }) {
+  const { t } = useI18n();
+  const form = Form.useFormInstance();
+  const productId = Form.useWatch(['lines', index, 'productId']);
+  const before = hints?.itemNos.find((x) => x.productId === productId)?.customerItemNo;
+  useEffect(() => {
+    // 已经保存过的行是空字串,不会再自动填
+    if (before && form.getFieldValue(['lines', index, 'customerItemNo']) === undefined) form.setFieldValue(['lines', index, 'customerItemNo'], before);
+  }, [before, form, index]);
+  return (
+    <Form.Item name={[index, 'customerItemNo']}>
+      <Input size="small" aria-label={t('f.customerItemNo')} placeholder={t('f.customerItemNo')} />
+    </Form.Item>
+  );
+}
+
+/** 上次给这个客户的单价和标准价,点一下填进来 */
+function PriceHint({ index, hints, onTouched }: { index: number; hints?: PriceHints; onTouched: () => void }) {
+  const { t } = useI18n();
+  const form = Form.useFormInstance();
+  const productId = Form.useWatch(['lines', index, 'productId']);
+  const current = Form.useWatch(['lines', index, 'unitPrice']);
+  const quantity = Form.useWatch(['lines', index, 'quantity']);
+  const last = hints?.last.find((p) => p.productId === productId);
+  const tiers = hints?.standard.find((p) => p.productId === productId)?.tiers ?? [];
+  const standard = tiers.length && isNumber(quantity) ? standardPrice(tiers, quantity) : null;
+  const fill = (unitPrice: string) => {
+    const lines: Row[] = form.getFieldValue('lines');
+    // 整个 lines 一起设,金额和合计才会跟着更新;和手动输入一样算作有改动
+    form.setFieldValue('lines', lines.map((l, i) => (i === index ? { ...l, unitPrice } : l)));
+    onTouched();
+  };
+  return (
+    <>
+      {standard && standard !== current && (
+        <Button
+          type="link"
+          size="small"
+          className="last-price num"
+          title={tiers.map((p) => `≥ ${grouped(p.minQuantity)}: ${grouped(p.unitPrice)}`).join('\n')}
+          onClick={() => fill(standard)}
+        >
+          {t('price.standard', { price: grouped(standard) })}
+        </Button>
+      )}
+      {last && last.unitPrice !== current && (
+        <Button
+          type="link"
+          size="small"
+          className="last-price num"
+          title={t('sales.lastPriceFrom', { date: last.date, code: last.code, quantity: grouped(last.quantity) })}
+          onClick={() => fill(last.unitPrice)}
+        >
+          {t('sales.lastPrice', { price: grouped(last.unitPrice) })}
+        </Button>
+      )}
+    </>
+  );
+}
+
 function Lines({
   kind,
+  docId,
   known,
   onKnown,
+  onTouched,
 }: {
   kind: SalesKind;
+  docId?: string;
   known: Record<string, BomProduct>;
   onKnown: (p: BomProduct) => void;
+  onTouched: () => void;
 }) {
   const { t } = useI18n();
+  const form = Form.useFormInstance();
+  const customerId: string | undefined = Form.useWatch('customerId');
+  const currencyCode: string | undefined = Form.useWatch('currencyCode');
+  const lines: Row[] = Form.useWatch('lines') ?? [];
+  const productIds = [...new Set(lines.map((l) => l?.productId).filter(Boolean))].sort();
+  const hints = useQuery({
+    queryKey: ['options', 'prices', kind, customerId, currencyCode, docId, productIds],
+    queryFn: () => api<PriceHints>('POST', `/sales/${kind}/options/prices`, { customerId, currencyCode, productIds, exceptId: docId }),
+    enabled: Boolean(customerId && currencyCode && productIds.length),
+    placeholderData: keepPreviousData,
+  }).data;
   return (
     <Form.List name="lines">
       {(rows, { add, remove }, { errors }) => (
@@ -242,9 +335,14 @@ function Lines({
                         url={`/sales/${kind}/options/products`}
                         aria-label={t('f.product')}
                         known={known}
-                        onPick={onKnown}
+                        onPick={(p) => {
+                          onKnown(p);
+                          // 货号是原来那个产品的,换了产品就清掉,再带出新产品的
+                          form.setFieldValue(['lines', r.name, 'customerItemNo'], undefined);
+                        }}
                       />
                     </Form.Item>
+                    <CustomerItemNo index={r.name} hints={hints} />
                   </>
                 ),
               },
@@ -266,9 +364,12 @@ function Lines({
                 title: t('f.unitPrice'),
                 width: 130,
                 render: (_, r) => (
-                  <Form.Item name={[r.name, 'unitPrice']}>
-                    <InputNumber aria-label={t('f.unitPrice')} stringMode controls={false} />
-                  </Form.Item>
+                  <>
+                    <Form.Item name={[r.name, 'unitPrice']}>
+                      <InputNumber aria-label={t('f.unitPrice')} stringMode controls={false} />
+                    </Form.Item>
+                    <PriceHint index={r.name} hints={hints} onTouched={onTouched} />
+                  </>
                 ),
               },
               { title: t('f.amount'), width: 130, align: 'right', render: (_, r) => <Amount index={r.name} /> },

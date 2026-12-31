@@ -4,9 +4,11 @@ import { App, Image, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { QUALITY_FILE_MAX, QUALITY_FILE_TYPES, type QualityFileStage, type QualityStatus, type Severity } from '@erp/shared';
-import { api, ApiFailure, newId, type Row } from '../api';
+import { api, newId, upload, type Row } from '../api';
 import { useAction } from '../forms';
 import { errorText, localName, useI18n } from '../i18n';
+import { readAsUrl, shrink } from '../images';
+import { DaysLeft } from '../ui';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 
 export const localToday = () => dayjs().format('YYYY-MM-DD');
@@ -29,13 +31,7 @@ export function DueDate({ row }: { row: Row }) {
     return <span className="due num nowrap muted">{t('quality.closedOn', { date: dayjs(row.closedAt).format('MM-DD') })}</span>;
   }
   if (!row.dueDate || !['OPEN', 'PROCESSING'].includes(row.status)) return null;
-  const left = dayjs(row.dueDate).diff(localToday(), 'day');
-  const text = left < 0 ? t('quality.overdue', { n: -left }) : left === 0 ? t('quality.dueToday') : t('quality.daysLeft', { n: left });
-  return (
-    <span className={`due num nowrap${left < 0 ? ' late' : left <= 2 ? ' soon' : ''}`} title={row.dueDate}>
-      {text}
-    </span>
-  );
+  return <DaysLeft date={row.dueDate} />;
 }
 
 export interface CustomerOption {
@@ -121,49 +117,9 @@ export interface PendingFile {
   preview: string | null;
 }
 
-const readAsUrl = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('read'));
-    reader.readAsDataURL(blob);
-  });
-
-/** 手机照片很大,先缩到最长边 1800 像素再传。浏览器打不开的格式原样交给后端判断 */
-async function shrink(file: File): Promise<Blob> {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 400_000) return file;
-  try {
-    const image = await createImageBitmap(file);
-    const scale = Math.min(1, 1800 / Math.max(image.width, image.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(image.width * scale);
-    canvas.height = Math.round(image.height * scale);
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = '#fff'; // JPEG 没有透明,底色用白的
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const small = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
-    return small && small.size < file.size ? small : file;
-  } catch {
-    return file;
-  }
-}
-
 export async function uploadFile(caseId: string, stage: QualityFileStage, file: PendingFile) {
   const params = new URLSearchParams({ id: file.id, name: file.name, stage });
-  let res: Response;
-  try {
-    res = await fetch(`/api/quality/cases/${caseId}/files?${params}`, {
-      method: 'POST',
-      headers: { 'content-type': file.blob.type },
-      body: file.blob,
-    });
-  } catch {
-    throw new ApiFailure(0, { code: 'network' });
-  }
-  if (res.ok) return;
-  const body = await res.json().catch(() => null);
-  throw new ApiFailure(res.status, body?.code ? body : { code: res.status === 413 ? 'tooLarge' : 'server' });
+  await upload(`/quality/cases/${caseId}/files?${params}`, file.blob);
 }
 
 /** 照片墙:可以选文件、拖进来,也可以截图后直接粘贴。onAdd 不传就是只看 */

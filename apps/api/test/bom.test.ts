@@ -300,3 +300,33 @@ describe('权限和加工费', () => {
     expect((await send({ unitFee: '', currencyCode: 'CNY' })).body.version).toBe(1);
   });
 });
+
+describe('按 BOM 估算成本', () => {
+  it('一层一层往下算,损耗、每批产量和外币加工费都算进去;缺成本的列出来', async () => {
+    await app.boss.make('exchange-rates', { currencyCode: 'USD', date: '2026-01-01', rate: '7' });
+    const setCost = async (p: Json, cost: string) =>
+      expect((await finance.patch(`/sales-costs/${p.id}`, { version: 0, cost })).status).toBe(200);
+    const [cup, body, steel, box] = [await make('FINISHED'), await make('SEMI'), await make('MATERIAL'), await make('PACKAGING')];
+    await setCost(steel, '20');
+    await setCost(body, '999'); // 有生效的 BOM,不用这个
+    const [press, pack] = [operation('冲压'), operation('包装')];
+    const inner = await active({ productId: body.id, lines: [line(steel.id, '0.35', { scrapPercent: '3' })], operations: [press] });
+    const outer = await active({ productId: cup.id, outputQty: '24', lines: [line(body.id, '24'), line(box.id, '1')], operations: [pack] });
+    const fee = async (b: Json, o: Json, unitFee: string, currencyCode: string) =>
+      expect((await finance.post(`/boms/${b.id}/fees`, { version: b.version, fees: [{ id: o.id, unitFee, currencyCode }] })).status).toBe(200);
+    await fee(inner, press, '0.5', 'USD');
+
+    const at = `/sales-costs/${cup.id}/estimate`;
+    // 0.35 × 1.03 × 20 + 0.5 × 7 = 10.71
+    expect((await finance.get(at)).body).toMatchObject({
+      cost: '10.71', missing: [{ id: box.id }], missingRates: [], noFee: [`${cup.code} 包装`],
+      lines: [{ quantity: '1', unitCost: '10.71', fromBom: true }, { unitCost: null }],
+    });
+    await setCost(box, '4.8');
+    await fee(outer, pack, '0.1', 'CNY');
+    expect((await finance.get(at)).body).toMatchObject({ cost: '11.01', missing: [], noFee: [] }); // + 4.8 ÷ 24 + 0.1
+    expect((await finance.get(`/sales-costs/${steel.id}/estimate`)).body.code).toBe('noActiveBom');
+    expect((await production.get(at)).status).toBe(403);
+    expect((await finance.get(`/sales-costs?q=${cup.code}`)).body.items[0].hasBom).toBe(true);
+  });
+});

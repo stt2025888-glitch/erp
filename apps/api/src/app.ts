@@ -15,6 +15,10 @@ import { ErrorFilter } from './errors.js';
 import { ExpensesController, ExpensesService } from './finance/expenses.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
+import { PricesController, PricesService } from './sales/prices.js';
+import { SimilarCustomersController, SimilarCustomersService } from './master/similar.js';
+import { ProductImagesController, ProductImagesService } from './master/product-images.js';
+import { FollowUpsController, FollowUpsService } from './master/follow-ups.js';
 import { MasterController } from './master/master.controller.js';
 import { MasterService } from './master/master.service.js';
 import { FloorController, FloorService } from './production/floor.js';
@@ -25,25 +29,41 @@ import { PurchaseController, PurchaseService } from './purchase/purchase.js';
 import { ReceivingController, ReceivingService } from './purchase/receiving.js';
 import { QualityController, QualityService } from './quality/quality.js';
 import { CostsController, CostsService } from './sales/costs.js';
+import { LossController, LossService } from './sales/loss.js';
+import { ReceiptsController, ReceiptsService } from './sales/receipts.js';
 import { SalesController, SalesService } from './sales/sales.js';
 import { DeliveryController, DeliveryService } from './shipping/delivery.js';
 import { ShippingController, ShippingService } from './shipping/shipping.js';
 import { StockController, StockService } from './stock/stock.js';
+import { TargetsController, TargetsService } from './sales/targets.js';
+import { SalesStatsController, SalesStatsService } from './sales/stats.js';
 import { AccessService, RolesController, UsersController } from './system/access.js';
+import { CompanyImagesController, CompanyImagesService } from './system/company-images.js';
 import { CompanyController, CompanyService } from './system/company.js';
+import { ExportsController, ExportsService } from './system/exports.js';
 import { QueriesController } from './system/queries.js';
 
 @Module({
   controllers: [
     AuthController,
     CompanyController,
+    CompanyImagesController,
+    SimilarCustomersController,
+    PricesController,
     UsersController,
     RolesController,
     QueriesController,
+    ExportsController,
     MasterController,
+    FollowUpsController,
+    ProductImagesController,
     BomController,
     SalesController,
     CostsController,
+    SalesStatsController,
+    TargetsController,
+    ReceiptsController,
+    LossController,
     QualityController,
     StockController,
     ReceivingController,
@@ -62,11 +82,20 @@ import { QueriesController } from './system/queries.js';
     Db,
     AuthService,
     CompanyService,
+    CompanyImagesService,
+    SimilarCustomersService,
+    PricesService,
     AccessService,
     MasterService,
+    FollowUpsService,
+    ProductImagesService,
     BomService,
     SalesService,
     CostsService,
+    SalesStatsService,
+    TargetsService,
+    ReceiptsService,
+    LossService,
     QualityService,
     StockService,
     PurchaseService,
@@ -80,6 +109,7 @@ import { QueriesController } from './system/queries.js';
     ExpensesService,
     PaymentsService,
     ProfitService,
+    ExportsService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
   ],
@@ -93,7 +123,7 @@ export async function createApp() {
   });
   app.setGlobalPrefix('api');
   app.useBodyParser('json', { limit: '1mb' }); // 明细多的单据会超过默认的 100 KB
-  app.useBodyParser('raw', { type: [...QUALITY_FILE_TYPES], limit: QUALITY_FILE_MAX }); // 质量反馈的照片和 PDF
+  app.useBodyParser('raw', { type: [...QUALITY_FILE_TYPES], limit: QUALITY_FILE_MAX }); // 产品图片、质量反馈的照片和 PDF
   app.use(
     helmet({
       contentSecurityPolicy: {

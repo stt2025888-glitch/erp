@@ -21,7 +21,6 @@ import {
   QUALITY_ACTIONS,
   QUALITY_FILE_COUNT,
   QUALITY_FILE_STAGES,
-  QUALITY_FILE_TYPES,
   QUALITY_FLOW,
   QUALITY_STATUSES,
   qualityAssignSchema,
@@ -40,6 +39,7 @@ import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { ownerScope } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
+import { sniff } from '../files.js';
 import { Prisma } from '../generated/prisma/client.js';
 
 // 客户质量反馈。业务规则见 docs/quality.md,字段和状态流程在 @erp/shared 的 quality.ts
@@ -145,17 +145,6 @@ const customerScope = (actor: Actor): Prisma.CustomerWhereInput =>
   can(actor.permissions, 'quality.viewAll') ? {} : ownerScope(actor, 'customer');
 const scope = (actor: Actor): Prisma.QualityCaseWhereInput =>
   can(actor.permissions, 'quality.viewAll') ? {} : { OR: [{ customer: customerScope(actor) }, { assigneeId: actor.id }] };
-
-/** 只按文件内容判断格式,不相信文件名和浏览器说的类型 */
-function sniff(b: Buffer): (typeof QUALITY_FILE_TYPES)[number] | null {
-  const ascii = (from: number, to: number) => b.toString('latin1', from, to);
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
-  if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return 'image/png';
-  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
-  if (['GIF87a', 'GIF89a'].includes(ascii(0, 6))) return 'image/gif';
-  if (ascii(0, 5) === '%PDF-') return 'application/pdf';
-  return null;
-}
 
 @Injectable()
 export class QualityService {
@@ -387,7 +376,7 @@ export class QualityService {
               : { active: true }),
             OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }],
           },
-      select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, active: true },
+      select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, active: true, imageId: true },
       orderBy: { code: 'asc' },
       take: 30,
     });

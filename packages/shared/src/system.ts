@@ -43,7 +43,12 @@ export const companySchema = z.object({
   email: email(),
   taxNo: optionalText(50),
   baseCurrencyCode: currencyCode(),
+  /** 新报价单和新订单自动带出的备注 */
+  quotationRemark: optionalText(2000),
+  orderRemark: optionalText(2000),
 });
+/** 打印单据用的公司标志和印章 */
+export const COMPANY_IMAGES = ['LOGO', 'SEAL'] as const;
 
 export const userSchema = z.object({
   username: username(),
@@ -76,7 +81,7 @@ export interface Me {
   permissions: string[];
   isBoss: boolean;
   departmentId: string | null;
-  company: { nameZh: string; nameEn: string; baseCurrencyCode: string };
+  company: { nameZh: string; nameEn: string; baseCurrencyCode: string; quotationRemark: string; orderRemark: string };
 }
 
 export interface AuditEntry {

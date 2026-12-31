@@ -137,6 +137,9 @@ test('生效后建立新版本,旧版本变成历史', async () => {
   await button(boss, '生效').click();
   await confirm('生效');
   await expect(drawer().getByText('用料和工序已锁定')).toBeVisible();
+  await boss.getByRole('tab', { name: '版本对比' }).click();
+  await expect(drawer().locator('.diff-new', { hasText: '48' })).toBeVisible();
+  if (process.env.SHOTS) await boss.screenshot({ path: `${process.env.SHOTS}/BOM版本对比.png` });
 
   await boss.goto('/boms?status=RETIRED');
   await expect(boss.getByRole('row', { name: /BC-500.*V1.*历史版本/ })).toBeVisible();
@@ -150,4 +153,28 @@ test('按用到的料反查', async () => {
   await boss.locator('.ant-select-item-option').filter({ hasText: 'ST-304' }).first().click();
   await expect(boss.getByRole('row', { name: /BT-500/ })).toBeVisible();
   await expect(boss.getByRole('row', { name: /BC-500/ })).toHaveCount(0);
+});
+
+test('按 BOM 估算成本,采用后保存', async () => {
+  const { request } = boss.context();
+  for (const [code, cost] of [['ST-304', '18.5'], ['GX-01', '0.12']]) {
+    const { items } = await (await request.get(`/api/sales-costs?q=${code}`)).json();
+    expect((await request.patch(`/api/sales-costs/${items[0].id}`, { data: { version: items[0].version, cost } })).ok()).toBeTruthy();
+  }
+  const row = (code: string) => boss.getByRole('row').filter({ hasText: code });
+  const modal = boss.locator('.ant-modal');
+  await boss.goto('/sales-costs');
+  await expect(row('ST-304').getByRole('button', { name: '按 BOM 算' })).toHaveCount(0);
+  await row('BC-500').getByRole('button', { name: '按 BOM 算' }).click();
+  await expect(modal.getByText(/还没有参考成本，算出来偏低：ZX-24/)).toBeVisible();
+  await expect(modal.getByRole('button', { name: '用这个成本' })).toBeDisabled();
+  if (process.env.SHOTS) await boss.screenshot({ path: `${process.env.SHOTS}/按BOM估算成本.png`, animations: 'disabled' });
+  await modal.getByRole('button', { name: '取 消' }).or(modal.getByRole('button', { name: '取消' })).click();
+  await row('ZX-24').getByRole('textbox').or(row('ZX-24').getByRole('spinbutton')).fill('6');
+  await row('ZX-24').getByRole('button', { name: '保存' }).click();
+  await saved(boss);
+  await row('BC-500').getByRole('button', { name: '按 BOM 算' }).click();
+  await modal.getByRole('button', { name: '用这个成本' }).click();
+  await row('BC-500').getByRole('button', { name: '保存' }).click();
+  await expect(row('BC-500').getByRole('button', { name: '按 BOM 算' })).toBeVisible();
 });

@@ -6,6 +6,7 @@ import { writeAudit, type Actor } from '../audit.js';
 import { config } from '../config.js';
 import { Db } from '../db.js';
 import { AppError, fieldError } from '../errors.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { DUMMY_HASH, hashPassword, verifyPassword } from './password.js';
 
 const COOKIE = 'erp_session';
@@ -72,24 +73,7 @@ export class AuthService {
 
     const attempt = { ip: request.ip ?? '', userAgent: (request.headers['user-agent'] ?? '').slice(0, 300) };
     if (!valid) {
-      const { failedLogins } = await this.db.user.update({
-        where: { id: user.id },
-        data: { failedLogins: { increment: 1 }, logins: { create: { ...attempt, success: false } } },
-      });
-      if (failedLogins >= MAX_FAILURES) {
-        await this.db.$transaction(async (tx) => {
-          await tx.user.update({
-            where: { id: user.id },
-            data: { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) },
-          });
-          await writeAudit(tx, user, {
-            entity: 'users',
-            entityId: user.id,
-            label: user.username,
-            action: 'LOCKED',
-          });
-        });
-      }
+      await this.countFailure(user, { logins: { create: { ...attempt, success: false } } });
       throw new AppError(401, 'badCredentials');
     }
 
@@ -103,6 +87,20 @@ export class AuthService {
       },
     });
     await this.startSession(user.id, response);
+  }
+
+  /** 记一次密码错误,连错太多次就锁住。返回有没有锁 */
+  private async countFailure(user: { id: string; name: string; username: string }, more: Prisma.UserUpdateInput = {}) {
+    const { failedLogins } = await this.db.user.update({ where: { id: user.id }, data: { failedLogins: { increment: 1 }, ...more } });
+    if (failedLogins < MAX_FAILURES) return false;
+    await this.db.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) },
+      });
+      await writeAudit(tx, user, { entity: 'users', entityId: user.id, label: user.username, action: 'LOCKED' });
+    });
+    return true;
   }
 
   async startSession(userId: string, response: Response) {
@@ -124,12 +122,17 @@ export class AuthService {
   async changePassword(actor: Actor, current: string, next: string, response: Response) {
     const user = await this.db.user.findUniqueOrThrow({ where: { id: actor.id } });
     if (!(await verifyPassword(current, user.passwordHash))) {
+      // 有人用没锁屏的电脑来猜密码时,和登录一样会锁,并且马上退出
+      if (await this.countFailure(user)) {
+        await this.db.session.deleteMany({ where: { userId: user.id } });
+        throw new AppError(429, 'locked');
+      }
       throw fieldError('currentPassword', 'wrongPassword');
     }
     if (current === next) throw fieldError('newPassword', 'samePassword');
     const passwordHash = await hashPassword(next);
     await this.db.$transaction(async (tx) => {
-      await tx.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: false } });
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: false, failedLogins: 0 } });
       await tx.session.deleteMany({ where: { userId: user.id } }); // 其他设备上的登录一并失效
       await writeAudit(tx, actor, {
         entity: 'users',
@@ -159,6 +162,8 @@ export class AuthService {
         nameZh: company.nameZh,
         nameEn: company.nameEn,
         baseCurrencyCode: company.baseCurrencyCode,
+        quotationRemark: company.quotationRemark,
+        orderRemark: company.orderRemark,
       },
     };
   }

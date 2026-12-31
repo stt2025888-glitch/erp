@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
 import { PrinterOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Drawer, Form, Input, Modal, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
+import { Alert, App, Button, Drawer, Form, Input, Modal, Radio, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router';
-import { salesSchema, text, type AuditEntry, type BomProduct, type SalesAction, type SalesKind } from '@erp/shared';
-import { api, newId, useCan, type Row } from '../api';
+import { compareDecimal, salesSchema, text, type AuditEntry, type BomProduct, type SalesAction, type SalesKind } from '@erp/shared';
+import { api, newId, useCan, useMe, type Row } from '../api';
 import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { OrderProgress } from '../stock/OrderProgress';
+import { grouped } from '../ui';
 import { CreditLine, localToday, Reasons, SalesStatusTag } from './common';
+import { LossModal } from './LossModal';
+import { Receipts } from './Receipts';
 import { SalesForm } from './SalesForm';
-import { MarginLine, SalesView } from './SalesView';
+import { MarginLine, PackingLine, SalesView } from './SalesView';
 
 const changeSchema = salesSchema.extend({ reason: text(500) });
 /** 要写原因的操作 */
@@ -26,12 +29,15 @@ interface NoteRequest {
 export function SalesDrawer({
   kind,
   id,
+  tab,
   canEdit,
   onOpen,
   onClose,
 }: {
   kind: SalesKind;
   id: string | null;
+  /** 一打开就显示哪一页,例如从收款页面点进来 */
+  tab?: string;
   canEdit: boolean;
   onOpen: (id: string) => void;
   onClose: () => void;
@@ -40,14 +46,18 @@ export function SalesDrawer({
   const { modal } = App.useApp();
   const navigate = useNavigate();
   const can = useCan();
+  const { company } = useMe().data!;
   const canApprove = can('sales.approve');
+  const canComplete = kind === 'orders' && (can('order.complete') || canApprove);
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [losing, setLosing] = useState(false);
   const [note, setNote] = useState<NoteRequest | null>(null);
   const [showing, setShowing] = useState<'now' | 'after'>('after');
   const [newDocId] = useState(newId);
   const [orderId] = useState(newId);
+  const [copyId] = useState(newId);
   const [changeId, setChangeId] = useState(newId);
   const [known, setKnown] = useState<Record<string, BomProduct>>({});
   const { submit, busy, failure, clearFailure, clearErrors } = useSubmit(form);
@@ -126,21 +136,51 @@ export function SalesDrawer({
   const confirm = (action: SalesAction, name: 'submit' | 'approve' | 'withdraw' | 'complete' | 'reopen') =>
     modal.confirm({
       title: t(`sales.${name}Title` as Key, { name: row!.code }),
-      content: t(`sales.${name}Text` as Key),
+      content: (
+        <>
+          <p>{t(`sales.${name}Text` as Key)}</p>
+          {action === 'SUBMIT' && <SameRef rows={row!.sameRef} />}
+          {action === 'COMPLETE' && <Unpaid id={row!.id} />}
+        </>
+      ),
       okText: t(`sales.${name}` as Key),
       // 提交时没填好的格子要标红,所以走表单的提交流程
       onOk: () => (action === 'SUBMIT' ? submit(null, {}, () => setStatus(action)) : act(() => setStatus(action))),
     });
+  const copy = () =>
+    modal.confirm({
+      title: t('sales.copyTitle', { name: row!.code }),
+      content: t('sales.copyText'),
+      okText: t('sales.copy'),
+      onOk: async () => {
+        if (await act(() => api('POST', `${path}/copy`, { id: copyId, date: localToday() }))) onOpen(copyId);
+      },
+    });
   const convert = () => {
     const orders: Row[] = row!.orders.filter((o: Row) => o.status !== 'VOID');
+    const left = row!.lines.some((l: Row) => compareDecimal(l.quantity, row!.ordered?.[l.id] ?? '0') > 0);
+    let mode = left ? 'rest' : 'all';
     modal.confirm({
       title: t('sales.convertTitle', { name: row!.code }),
-      content: orders.length
-        ? t('sales.convertAgain', { n: orders.length, codes: orders.map((o) => o.code).join(', ') })
-        : t('sales.convertText'),
+      content: orders.length ? (
+        <>
+          <p>{t('sales.convertAgain', { n: orders.length, codes: orders.map((o) => o.code).join(', ') })}</p>
+          <Radio.Group
+            defaultValue={mode}
+            onChange={(e) => (mode = e.target.value)}
+            vertical
+            options={[
+              { value: 'rest', label: t(left ? 'sales.convertRest' : 'sales.convertNoRest'), disabled: !left },
+              { value: 'all', label: t('sales.convertAll') },
+            ]}
+          />
+        </>
+      ) : (
+        t('sales.convertText')
+      ),
       okText: t('sales.convert'),
       onOk: async () => {
-        if (await act(() => api('POST', `${path}/order`, { id: orderId, date: localToday() }))) {
+        if (await act(() => api('POST', `${path}/order`, { id: orderId, date: localToday(), mode }))) {
           void navigate(`/orders?open=${orderId}`);
         }
       },
@@ -149,11 +189,28 @@ export function SalesDrawer({
 
   const notices = row && !editing && (
     <>
+      <SameRef rows={row.sameRef} />
       {row.status === 'PENDING' && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('sales.pendingInfo')} description={<><Reasons reasons={row.approvalReasons} /><CreditLine credit={row.credit} /></>} />
       )}
       {row.status === 'VOID' && row.statusNote && (
         <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('sales.voidNote', { note: row.statusNote })} />
+      )}
+      {row.loss && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          title={t('loss.info', { reason: t(`loss.${row.loss.reason}` as Key), name: row.loss.name })}
+          description={row.loss.note}
+          action={
+            canEdit && (
+              <Button size="small" onClick={() => act(() => api('POST', `/quotation-loss/${id}/undo`))}>
+                {t('loss.undo')}
+              </Button>
+            )
+          }
+        />
       )}
       {pending && (
         <>
@@ -187,12 +244,14 @@ export function SalesDrawer({
         margin={pending && showing === 'after' ? pending.margin : row.margin}
         base={row.baseCurrencyCode}
       />
+      {!(pending && showing === 'after') && <PackingLine packing={row.packing} lines={row.lines.length} />}
     </>
   );
 
   const details = editing ? (
     <>
       <FailureAlert code={failure} onReload={() => void reload()} />
+      {!dirty && <SameRef rows={row?.sameRef} />}
       {row?.status === 'DRAFT' && row.statusNote && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('sales.returned', { note: row.statusNote })} />
       )}
@@ -200,7 +259,7 @@ export function SalesDrawer({
         form={form}
         layout="vertical"
         initialValues={
-          id === null ? { date: localToday(), discount: '0', tolerancePercent: '0', lines: [{ id: newId() }], charges: [] } : undefined
+          id === null ? { date: localToday(), discount: '0', tolerancePercent: '0', lines: [{ id: newId() }], charges: [], remark: company[kind === 'orders' ? 'orderRemark' : 'quotationRemark'] } : undefined
         }
         onFinish={save}
         onValuesChange={(changed: Row) => {
@@ -222,23 +281,25 @@ export function SalesDrawer({
           doc={row}
           known={known}
           onKnown={(p) => setKnown((k) => ({ ...k, [p.id]: p }))}
+          onTouched={() => setDirty(true)}
         />
       </Form>
+      {row && !dirty && !changing && <PackingLine packing={row.packing} lines={row.lines.length} />}
       {row?.status === 'DRAFT' && !dirty && <MarginLine margin={row.margin} base={row.baseCurrencyCode} />}
     </>
   ) : (
     row && (
       <>
         {notices}
-        <SalesView kind={kind} doc={pending && showing === 'after' ? pending.content : row} />
+        <SalesView kind={kind} doc={pending && showing === 'after' ? pending.content : row} ordered={row.ordered} />
       </>
     )
   );
 
   const waiting = row && (row.status === 'PENDING' || pending);
-  const first = row && !dirty && !changing && canEdit && !waiting && (
+  const first = row && !dirty && !changing && !waiting && (
     <>
-      {['DRAFT', 'EFFECTIVE'].includes(row.status) && (
+      {canEdit && ['DRAFT', 'EFFECTIVE'].includes(row.status) && (
         <Button
           danger
           onClick={() =>
@@ -253,10 +314,14 @@ export function SalesDrawer({
           {t('act.void')}
         </Button>
       )}
-      {kind === 'orders' && row.status === 'EFFECTIVE' && (
+      {canComplete && row.status === 'EFFECTIVE' && (
         <Button onClick={() => confirm('COMPLETE', 'complete')}>{t('sales.complete')}</Button>
       )}
-      {row.status === 'DONE' && <Button onClick={() => confirm('REOPEN', 'reopen')}>{t('sales.reopen')}</Button>}
+      {canEdit && kind === 'quotations' && row.status === 'EFFECTIVE' && !row.loss && !row.orders.some((o: Row) => o.status !== 'VOID') && (
+        <Button onClick={() => setLosing(true)}>{t('loss.mark')}</Button>
+      )}
+      {canEdit && <Button onClick={copy}>{t('sales.copy')}</Button>}
+      {(canComplete || canEdit) && row.status === 'DONE' && <Button onClick={() => confirm('REOPEN', 'reopen')}>{t('sales.reopen')}</Button>}
     </>
   );
   const main = (
@@ -295,7 +360,7 @@ export function SalesDrawer({
           {t('sales.change')}
         </Button>
       )}
-      {kind === 'quotations' && row?.status === 'EFFECTIVE' && !pending && !changing && can('order.edit') && (
+      {kind === 'quotations' && row?.status === 'EFFECTIVE' && !row.loss && !pending && !changing && can('order.edit') && (
         <Button type="primary" onClick={convert}>
           {t('sales.convert')}
         </Button>
@@ -339,6 +404,7 @@ export function SalesDrawer({
         details
       ) : (
         <Tabs
+          defaultActiveKey={tab}
           items={[
             { key: 'details', label: t('sales.content'), children: details, forceRender: true },
             ...(kind === 'orders' && ['EFFECTIVE', 'DONE'].includes(row!.status)
@@ -347,12 +413,38 @@ export function SalesDrawer({
             ...(row!.changes.length
               ? [{ key: 'versions', label: t('sales.versions'), children: <Versions kind={kind} row={row!} /> }]
               : []),
+            ...(kind === 'orders' && ['EFFECTIVE', 'DONE'].includes(row!.status)
+              ? [{ key: 'receipts', label: t('receipt.title'), children: <Receipts order={row!} /> }]
+              : []),
             { key: 'history', label: t('ui.history'), children: <History kind={kind} id={id} /> },
           ]}
         />
       )}
+      {losing && row && <LossModal doc={row} onClose={() => setLosing(false)} />}
       {note && <NoteModal request={note} onClose={() => setNote(null)} send={(text) => setStatus(note.action, text)} />}
     </Drawer>
+  );
+}
+
+/** 标为完成前提醒还有多少钱没收到,因为完成后不再占用信用额度 */
+function Unpaid({ id }: { id: string }) {
+  const { t } = useI18n();
+  const { data } = useQuery({ queryKey: ['sales', 'receipts', id], queryFn: () => api('GET', `/sales-receipts/order/${id}`) });
+  if (!data || compareDecimal(data.received, data.total) >= 0) return null;
+  return <Alert type="warning" showIcon title={t('sales.completeUnpaid', { amount: `${grouped(data.outstanding)} ${data.currencyCode}` })} />;
+}
+
+/** 同一个客户的订单号已经用在别的订单上 */
+function SameRef({ rows }: { rows?: { id: string; code: string }[] }) {
+  const { t } = useI18n();
+  if (!rows?.length) return null;
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      style={{ marginBottom: 16 }}
+      title={t('sales.sameRef', { codes: rows.map((r) => r.code).join(t('ui.comma')) })}
+    />
   );
 }
 

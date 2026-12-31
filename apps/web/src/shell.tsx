@@ -26,6 +26,7 @@ import { ProductionPage } from './production/ProductionPage';
 import { ProductionPrint } from './production/ProductionPrint';
 import { TracePage } from './production/TracePage';
 import { BomPage } from './bom/BomPage';
+import { FollowUpsPage } from './master/FollowUpsPage';
 import { MasterPage } from './master/MasterPage';
 import { ChangePassword, Login, Setup } from './pages/gate';
 import { AuditPage } from './pages/AuditPage';
@@ -40,13 +41,17 @@ import { PurchasePage } from './purchase/PurchasePage';
 import { PurchasePrint } from './purchase/PurchasePrint';
 import { ReceivingPage } from './purchase/ReceivingPage';
 import { CostsPage } from './sales/CostsPage';
+import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
+import { TargetsPage } from './sales/TargetsPage';
+import { SalesStatsPage } from './sales/SalesStatsPage';
 import { SalesPrint } from './sales/SalesPrint';
 import { DeliveryPage } from './shipping/DeliveryPage';
 import { ShipmentPage } from './shipping/ShipmentPage';
 import { ShipmentPrint } from './shipping/ShipmentPrint';
 import { DocumentsPage } from './stock/DocumentsPage';
 import { StockPage } from './stock/StockPage';
+import { StatementPrint } from './sales/StatementPrint';
 import { Monogram } from './ui';
 
 interface Page {
@@ -70,6 +75,9 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'quotations', permission: 'quotation.view', element: <SalesPage key="quotations" kind="quotations" /> },
       { key: 'orders', permission: 'order.view', element: <SalesPage key="orders" kind="orders" /> },
       { key: 'shipments', permission: 'shipment.view', element: <ShipmentPage /> },
+      { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
+      { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
+      { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },
       { key: 'sales-costs', permission: 'sales.margin', element: <CostsPage /> },
     ],
   },
@@ -89,7 +97,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'purchase-needs', permission: 'purchase.view', element: <NeedsPage /> },
     ],
   },
-  { group: 'nav.partners', icon: <TeamOutlined />, pages: [master('customers'), master('suppliers')] },
+  { group: 'nav.partners', icon: <TeamOutlined />, pages: [master('customers'), { key: 'follow-ups', permission: 'customer.view', element: <FollowUpsPage /> }, master('suppliers')] },
   {
     group: 'nav.goods',
     icon: <AppstoreOutlined />,
@@ -191,6 +199,7 @@ export function Root() {
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
       <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />
+      <Route path="/print/statement/:id" element={<StatementPrint />} />
       <Route path="/print/:kind/:id" element={<SalesPrint />} />
       <Route path="*" element={<Shell />} />
     </Routes>

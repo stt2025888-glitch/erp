@@ -201,10 +201,13 @@ describe('各资料的规则', () => {
     expect((await sales.patch(`/master/customers/${free.id}`, { version: 1, currencyCode: 'USD' })).status).toBe(200);
   });
 
-  it('负责人必须看得到客户;原来的负责人可以保留', async () => {
+  it('负责人必须是业务人员;原来的负责人可以保留', async () => {
     const [sales, warehouse] = [await app.as('SALES'), await app.as('WAREHOUSE')];
     const bad = await app.boss.post('/master/customers', { id: randomUUID(), ...customer(warehouse.userId) });
     expect(fieldCode(bad, 'ownerId')).toBe('ownerNoAccess');
+    // 财务看得到客户,但不做报价和订单
+    const finance = await app.as('FINANCE');
+    expect(fieldCode(await app.boss.post('/master/customers', { id: randomUUID(), ...customer(finance.userId) }), 'ownerId')).toBe('ownerNoAccess');
     const row = await app.boss.make('customers', customer(sales.userId));
     const move = await app.boss.patch(`/master/customers/${row.id}`, { version: 1, ownerId: warehouse.userId });
     expect(fieldCode(move, 'ownerId')).toBe('ownerNoAccess');
@@ -299,6 +302,18 @@ describe('币种汇率和本位币', () => {
     expect(fieldCode(restore, 'date')).toBe('duplicate');
   });
 
+  it('首页的当前汇率:每种外币最新的一条和上一条,作废的不算', async () => {
+    const make = (extra: Json) => app.boss.make('exchange-rates', { currencyCode: 'EUR', date: '2026-01-01', rate: '8', ...extra });
+    await make({});
+    await make({ date: '2026-02-01', rate: '8.10' });
+    const gone = await make({ date: '2026-03-01', rate: '80' });
+    await app.boss.post(`/master/exchange-rates/${gone.id}/active`, { version: 1, active: false });
+    const rows = (await app.boss.get('/current-rates')).body as unknown as Json[];
+    expect(rows.filter((r) => r.currencyCode === 'EUR')).toEqual([{ currencyCode: 'EUR', date: '2026-02-01', rate: '8.1', previous: '8' }]);
+    expect(rows.find((r) => r.currencyCode === 'USD')).toMatchObject({ rate: '7.1', previous: null });
+    expect((await (await app.as('WAREHOUSE')).get('/current-rates')).status).toBe(403);
+  });
+
   it('拦住本位币自己、0、未来日期、不存在的日期和过多小数', async () => {
     const post = (extra: Json) => app.boss.post('/master/exchange-rates', rate(extra));
     expect(fieldCode(await post({ currencyCode: 'CNY' }), 'currencyCode')).toBe('rateIsBase');
@@ -347,5 +362,71 @@ describe('操作记录', () => {
     const query = (day: string) => app.boss.get(`/audit?q=tz-test&from=${day}&to=${day}&tz=-420`);
     expect((await query('2020-01-02')).body.total).toBe(1);
     expect((await query('2020-01-01')).body.total).toBe(0);
+  });
+});
+
+describe('客户跟进', () => {
+  it('到了约好的日期提醒负责人,写了新的就不再提醒;只能作废自己的,别的业务员看不到', async () => {
+    const [mine, other] = await Promise.all([app.as('SALES'), app.as('SALES')]);
+    const c = await app.boss.make('customers', customer(mine.userId));
+    const add = (client: Client, extra: Json = {}) =>
+      client.post('/follow-ups', { id: randomUUID(), customerId: c.id, date: '2026-03-01', kind: 'EMAIL', content: '等样品确认', nextDate: '2026-03-10', ...extra });
+    const due = async (client: Client, today: string) => (await client.get(`/follow-ups/due?today=${today}`)).body.items.map((r: Json) => r.customerId);
+
+    const id = randomUUID();
+    const twice = await Promise.all([add(mine, { id }), add(mine, { id })]);
+    expect(twice.map((r) => r.status)).toEqual([201, 201]);
+    expect(await due(mine, '2026-03-09')).toEqual([]);
+    expect(await due(mine, '2026-03-10')).toEqual([c.id]);
+    expect(await due(app.boss, '2026-03-10')).toEqual([]); // 不是负责人,也没写过
+    expect((await add(other)).status).toBe(404);
+    expect((await other.get(`/follow-ups/customer/${c.id}`)).status).toBe(404);
+    expect(fieldCode(await add(mine, { nextDate: '2026-02-01' }), 'nextDate')).toBe('beforeDate');
+    expect(fieldCode(await add(mine, { content: ' ' }), 'content')).toBe('required');
+
+    const second = await add(mine, { date: '2026-03-10', nextDate: null, content: '已下单' });
+    expect(await due(mine, '2026-04-01')).toEqual([]);
+    const gone = await mine.post(`/follow-ups/${second.body.id}/void`, { version: 1 });
+    expect(gone.body).toMatchObject({ status: 'VOID', mine: true });
+    expect((await mine.post(`/follow-ups/${second.body.id}/void`, { version: 1 })).status).toBe(409);
+    expect(await due(mine, '2026-04-01')).toEqual([c.id]);
+    const bossOwn = await add(app.boss, { date: '2026-03-02', nextDate: '2026-03-03' });
+    expect((await mine.post(`/follow-ups/${bossOwn.body.id}/void`, { version: 1 })).status).toBe(404);
+    expect((await mine.get(`/follow-ups/customer/${c.id}`)).body).toHaveLength(3);
+    // 总表:作废的不列,老板看得到全部人该联系的,别的业务员看不到
+    const page = async (who: Client, query = '') => (await who.get(`/follow-ups?q=${c.code}${query}`)).body as Json;
+    const all = await page(app.boss, '&from=2026-03-01&to=2026-03-31');
+    expect(all.items.map((f: Json) => f.createdByName).length).toBe(2);
+    expect(all.people).toContainEqual({ id: mine.userId, name: expect.any(String), count: 1, customers: 1 });
+    expect((await page(app.boss, `&userId=${mine.userId}`)).total).toBe(1);
+    expect((await page(app.boss, '&from=2026-03-02')).total).toBe(1);
+    expect((await page(app.boss, '&dueOn=2026-03-10')).items).toMatchObject([{ customerId: c.id, nextDate: '2026-03-03' }]);
+    expect((await page(app.boss, '&dueOn=2026-03-02')).total).toBe(0);
+    expect(await page(other)).toMatchObject({ total: 0, people: [] });
+    expect((await (await app.as('PRODUCTION')).get('/follow-ups')).status).toBe(403);
+    await expect(app.db.customerFollowUp.delete({ where: { id } })).rejects.toThrow(/locked/);
+  });
+});
+
+describe('防止撞单', () => {
+  it('名称、网站、邮箱像的提醒;看不到的客户不说是哪一家', async () => {
+    const [mine, other] = [await app.as('SALES'), await app.as('SALES')];
+    const contact = (email: string) => [{ id: randomUUID(), name: 'A', email }];
+    const c = await mine.make('customers', customer(mine.userId, {
+      name: 'Möller & Söhne Handels GmbH', website: 'https://www.moeller-shop.example/en', contacts: contact('kai@moeller.example'),
+    }));
+    const p = await mine.make('customers', customer(mine.userId, { contacts: contact('someone.x@gmail.com') }));
+    const find = async (who: Client, q: Record<string, string>) => (await who.get(`/similar-customers?${new URLSearchParams(q)}`)).body as Json[];
+    const hit = (by: string, name = c.name, id = c.id) => [{ by, active: true, owner: expect.any(String), customer: { id, name } }];
+    expect(await find(mine, { name: 'MOLLER & SOHNE HANDELS LTD.' })).toEqual(hit('name'));
+    expect(await find(mine, { website: 'moeller-shop.example' })).toEqual(hit('site'));
+    expect(await find(mine, { emails: 'new@moeller.example' })).toEqual(hit('site'));
+    expect(await find(mine, { emails: 'x@y.example,KAI@moeller.example' })).toEqual(hit('email'));
+    expect(await find(mine, { emails: 'another@gmail.com' })).toEqual([]);
+    expect(await find(mine, { emails: 'someone.x@gmail.com' })).toEqual(hit('email', p.name, p.id));
+    expect(await find(mine, { name: c.name, id: c.id })).toEqual([]);
+    expect(await find(mine, { name: 'Co., Ltd.' })).toEqual([]);
+    expect(await find(other, { name: c.name })).toEqual([{ by: 'name', active: true, owner: expect.any(String), customer: null }]);
+    expect((await (await app.as('WAREHOUSE')).get('/similar-customers?name=x')).status).toBe(403);
   });
 });

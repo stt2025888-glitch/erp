@@ -20,6 +20,13 @@ import {
 } from './fields.js';
 
 export const INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'] as const;
+/** 客户从哪里来的 */
+export const CUSTOMER_SOURCES = ['FAIR', 'PLATFORM', 'WEBSITE', 'OUTREACH', 'REFERRAL', 'OTHER'] as const;
+export const CUSTOMER_LEVELS = ['A', 'B', 'C'] as const;
+/** 产品图片:浏览器先缩小再传 */
+export const PRODUCT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const PRODUCT_IMAGE_MAX = 2 * 1024 * 1024;
+
 export const PRODUCT_TYPES = ['FINISHED', 'SEMI', 'MATERIAL', 'PACKAGING'] as const;
 export const BALANCE_TRIGGERS = [
   'BEFORE_SHIPMENT',
@@ -76,6 +83,8 @@ export const RESOURCES = {
       destinationPortId: optionalRef(),
       creditLimit: optionalDecimal(18, 2),
       ownerId: ref(),
+      source: z.enum(CUSTOMER_SOURCES, { error: 'invalid' }).nullish().transform((v) => v ?? null),
+      level: z.enum(CUSTOMER_LEVELS, { error: 'invalid' }).nullish().transform((v) => v ?? null),
       taxNo: optionalText(50),
       website: optionalText(200),
       contacts: list(contact),

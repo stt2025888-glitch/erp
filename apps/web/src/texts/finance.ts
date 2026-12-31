@@ -103,8 +103,6 @@ export const financeTexts = {
   'f.payDate': ['付款日期', 'Payment date'],
   'f.payFrom': ['付款账户', 'Paid from'],
   'f.bankAccount': ['银行账户', 'Bank account'],
-  'f.bankFee': ['银行手续费', 'Bank charges'],
-  'f.reference': ['银行水单号', 'Bank reference'],
   'f.invoiceNo': ['发票号或账单号', 'Invoice no.'],
   'f.expenseType': ['费用类型', 'Expense type'],
   'f.expenseTarget': ['算到哪里', 'Charged to'],

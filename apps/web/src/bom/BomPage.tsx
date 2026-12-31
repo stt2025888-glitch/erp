@@ -148,7 +148,7 @@ export function BomPage() {
                     }}
                   >
                     <TitleCell
-                      mark={<ProductMark type={r.product.type} />}
+                      mark={<ProductMark type={r.product.type} imageId={r.product.imageId} />}
                       title={localName(locale, r.product)}
                       sub={r.product.code}
                     />

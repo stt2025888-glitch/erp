@@ -32,7 +32,7 @@ const setDepartment = async (userId: string, departmentId: string | null) =>
 describe('敏感权限只有老板能给', () => {
   it('管理员不能建立、分配或修改带敏感权限的角色', async () => {
     const admin = await app.as('ADMIN');
-    for (const p of ['bom.cost', 'sales.margin', 'sales.approve', 'customer.viewAll', 'customer.viewDept', 'customer.credit', 'user.edit', 'role.edit']) {
+    for (const p of ['bom.cost', 'sales.margin', 'sales.approve', 'order.complete', 'customer.viewAll', 'customer.viewDept', 'customer.credit', 'user.edit', 'role.edit']) {
       expect((await makeRole(admin, [p])).status, p).toBe(403);
     }
     const plain = await makeRole(admin, ['product.view']);

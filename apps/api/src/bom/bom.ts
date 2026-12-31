@@ -11,6 +11,7 @@ import {
   id as idField,
   isZero,
   requiredQuantity,
+  type BomCost,
   type BomExplosion,
   type BomNode,
   type BomProduct,
@@ -40,6 +41,8 @@ const listQuery = z.object({
   status: z.enum([...BOM_STATUSES, 'all']).optional(),
   /** 用到这种料的 BOM */
   componentId: idField().optional(),
+  /** 做这个产品的 BOM */
+  productId: idField().optional(),
 });
 const productQuery = z.object({
   q: z.string().trim().max(100).default(''),
@@ -56,6 +59,7 @@ const productFields = {
   nameEn: true,
   spec: true,
   type: true,
+  imageId: true,
   unitCode: true,
   active: true,
 } as const;
@@ -128,10 +132,11 @@ export class BomService {
   constructor(private readonly db: Db) {}
 
   async list(query: unknown) {
-    const { page, pageSize, q, status, componentId } = parse(listQuery, query);
+    const { page, pageSize, q, status, componentId, productId } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.BomWhereInput = {
       ...(status === undefined ? { status: { in: ['DRAFT', 'ACTIVE'] } } : status !== 'all' && { status }),
+      productId,
       ...(componentId && { lines: { some: { productId: componentId } } }),
       ...(q && { product: { OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }] } }),
     };
@@ -419,6 +424,79 @@ export class BomService {
       });
     const tree = expand(root, quantity, [root.productId], '');
     return { tree, totals: [...totals.values()].sort((a, b) => (a.product.code < b.product.code ? -1 : 1)) };
+  }
+
+  /**
+   * 按生效的 BOM 估算做一个产品的成本,本位币:每一层的用料加上加工费,损耗算进去。
+   * 半成品有生效的 BOM 就往下算,没有才用它自己的参考成本。这里不取整,因为算的是平均到每一个的成本。
+   */
+  async estimate(productId: string): Promise<BomCost> {
+    if (!idField().safeParse(productId).success) throw notFound();
+    const boms = await this.loadActive(this.db, [productId]);
+    const root = boms.get(productId);
+    if (!root) throw new AppError(422, 'noActiveBom');
+    const { baseCurrencyCode } = await this.db.company.findUniqueOrThrow({ where: { id: 1 } });
+    const parts = [...new Set([...boms.values()].flatMap((b) => b.lines.map((l) => l.productId)))];
+    const costs = new Map(
+      (await this.db.productCost.findMany({ where: { productId: { in: parts }, baseCurrencyCode, cost: { not: null } } })).map((c) => [c.productId, c.cost!]),
+    );
+    const rates = new Map<string, Prisma.Decimal | null>([[baseCurrencyCode, new Prisma.Decimal(1)]]);
+    for (const currencyCode of new Set([...boms.values()].flatMap((b) => b.operations.flatMap((o) => o.currencyCode ?? [])))) {
+      if (rates.has(currencyCode)) continue;
+      const row = await this.db.exchangeRate.findFirst({ where: { currencyCode, baseCurrencyCode, active: true }, orderBy: { date: 'desc' } });
+      rates.set(currencyCode, row?.rate ?? null);
+    }
+
+    const missing = new Map<string, BomProduct>();
+    const missingRates = new Set<string>();
+    const noFee = new Set<string>();
+    const known = new Map<string, Prisma.Decimal>();
+    const feeOf = (bom: FullBom, o: FullBom['operations'][number]) => {
+      if (o.unitFee === null) noFee.add(`${bom.product.code} ${o.name}`);
+      const rate = o.currencyCode === null ? null : rates.get(o.currencyCode);
+      if (o.unitFee !== null && !rate) missingRates.add(o.currencyCode!);
+      return o.unitFee === null || !rate ? null : o.unitFee.times(rate);
+    };
+    const each = (bom: FullBom, l: FullBom['lines'][number]) => l.quantity.times(l.scrapPercent.div(100).plus(1)).div(bom.outputQty);
+    const costOf = (product: BomProduct, path: string[]): Prisma.Decimal => {
+      const done = known.get(product.id);
+      if (done) return done;
+      if (path.includes(product.id)) throw new AppError(422, 'bomCycle');
+      const bom = boms.get(product.id);
+      let cost = new Prisma.Decimal(0);
+      if (!bom) {
+        const own = costs.get(product.id);
+        if (own) cost = own;
+        else missing.set(product.id, product);
+      } else {
+        for (const l of bom.lines) cost = cost.plus(each(bom, l).times(costOf(l.product, [...path, product.id])));
+        for (const o of bom.operations) cost = cost.plus(feeOf(bom, o) ?? 0);
+      }
+      known.set(product.id, cost);
+      return cost;
+    };
+    const cost = costOf(root.product, []);
+    return {
+      revision: root.revision,
+      unitCode: root.unitCode,
+      baseCurrencyCode,
+      cost: cost.toDecimalPlaces(4).toFixed(),
+      lines: root.lines.map((l) => {
+        const [quantity, unitCost] = [each(root, l), known.get(l.productId)!];
+        return {
+          product: l.product,
+          quantity: quantity.toDecimalPlaces(6).toFixed(),
+          unitCode: l.unitCode,
+          unitCost: missing.has(l.productId) ? null : unitCost.toDecimalPlaces(4).toFixed(),
+          amount: quantity.times(unitCost).toDecimalPlaces(4).toFixed(),
+          fromBom: boms.has(l.productId),
+        };
+      }),
+      operations: root.operations.map((o) => ({ id: o.id, name: o.name, amount: feeOf(root, o)?.toDecimalPlaces(4).toFixed() ?? null })),
+      missing: [...missing.values()],
+      missingRates: [...missingRates],
+      noFee: [...noFee],
+    };
   }
 
   // ───────────── 内部 ─────────────

@@ -1,0 +1,182 @@
+import { useEffect, useState } from 'react';
+import { FileTextOutlined, SearchOutlined } from '@ant-design/icons';
+import { Button, Input, Result, Segmented, Table } from 'antd';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router';
+import { compareDecimal, RECEIVABLE_FILTERS } from '@erp/shared';
+import { api, type Row } from '../api';
+import { ExportButton } from '../ExportButton';
+import { errorText, useI18n } from '../i18n';
+import { EmptyList, grouped, PageHead, TitleCell } from '../ui';
+import { CustomerSelect, SalesStatusTag } from './common';
+
+const PAGE_SIZE = 20;
+
+/** 每张订单应收、已收、还差多少。点一行打开订单的收款页 */
+export function ReceivablesPage() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const query = new URLSearchParams([...params, ['pageSize', String(PAGE_SIZE)]]).toString();
+  const list = useQuery({
+    queryKey: ['sales', 'receivables', query],
+    queryFn: () => api<{ items: Row[]; total: number; totals: { currencyCode: string; outstanding: string }[] }>('GET', `/sales-receipts?${query}`),
+    placeholderData: keepPreviousData,
+  });
+  const change = (values: Record<string, string | null>) =>
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete('page');
+      for (const [name, value] of Object.entries(values)) {
+        if (value) next.set(name, value);
+        else next.delete(name);
+      }
+      return next;
+    });
+  const [search, setSearch] = useState(params.get('q') ?? '');
+  useEffect(() => {
+    if (search.trim() === (params.get('q') ?? '')) return;
+    const timer = setTimeout(() => change({ q: search.trim() }), 300);
+    return () => clearTimeout(timer);
+    // 只在输入变化时重新计时
+  }, [search]);
+  const status = params.get('status') ?? 'OPEN';
+  const owed = (list.data?.totals ?? []).filter((x) => x.outstanding !== '0');
+  const to = (r: Row) => `/orders?open=${r.id}&tab=receipts`;
+
+  return (
+    <>
+      <PageHead
+        title={t('receivables')}
+        note={
+          list.data && (
+            <span className="num">
+              {t('ui.total', { n: list.data.total })}
+              {owed.length > 0 && ` · ${t('receipt.outstanding')} ${owed.map((x) => `${grouped(x.outstanding)} ${x.currencyCode}`).join(' + ')}`}
+            </span>
+          )
+        }
+      >
+        {params.get('customerId') && (
+          <Button icon={<FileTextOutlined />} href={`/print/statement/${params.get('customerId')}`} target="_blank">
+            {t('statement')}
+          </Button>
+        )}
+        <ExportButton name="receivables" query={query} />
+      </PageHead>
+      <div className="panel">
+        <div className="panel-tools">
+          <Input
+            allowClear
+            prefix={<SearchOutlined style={{ color: '#a3b0be' }} />}
+            placeholder={t('receipt.search')}
+            aria-label={t('ui.search')}
+            style={{ width: 280 }}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <CustomerSelect
+            kind="orders"
+            allowClear
+            aria-label={t('f.customer')}
+            placeholder={t('f.customer')}
+            style={{ width: 240 }}
+            value={params.get('customerId')}
+            onChange={(customerId) => change({ customerId })}
+          />
+          <Segmented
+            className="push"
+            aria-label={t('ui.status')}
+            value={status}
+            onChange={(v) => change({ status: v === 'OPEN' ? null : v })}
+            options={RECEIVABLE_FILTERS.map((v) => ({ value: v as string, label: t(`receipt.filter.${v}`) }))}
+          />
+        </div>
+        {list.error ? (
+          <Result
+            status="warning"
+            title={t('ui.loadFailed')}
+            subTitle={errorText(t, list.error.message)}
+            extra={<Button onClick={() => void list.refetch()}>{t('act.retry')}</Button>}
+          />
+        ) : (
+          <Table<Row>
+            className="clickable"
+            rowKey="id"
+            loading={list.isPending || list.isPlaceholderData}
+            sticky={{ offsetHeader: 60 }}
+            dataSource={list.data?.items}
+            scroll={{ x: 'max-content' }}
+            onRow={(r) => ({ onClick: () => void navigate(to(r)) })}
+            locale={{
+              emptyText: list.data && (
+                <EmptyList
+                  name={t('receivables')}
+                  filtered
+                  onClear={() => {
+                    setSearch('');
+                    setParams({ status: 'ALL' });
+                  }}
+                />
+              ),
+            }}
+            pagination={{
+              current: Number(params.get('page') ?? 1),
+              pageSize: PAGE_SIZE,
+              total: list.data?.total ?? 0,
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+              onChange: (p) => change({ page: String(p) }),
+            }}
+            columns={[
+              {
+                title: t('f.customer'),
+                render: (_, r) => (
+                  <a href={to(r)} onClick={(e) => (e.metaKey || e.ctrlKey ? e.stopPropagation() : e.preventDefault())}>
+                    <TitleCell mark title={r.customerName} sub={r.code} />
+                  </a>
+                ),
+              },
+              { title: t('f.deliveryDate'), width: 120, render: (_, r) => <span className="num nowrap">{r.deliveryDate}</span> },
+              { title: t('receipt.total'), align: 'right', render: (_, r) => <span className="num nowrap">{`${grouped(r.total)} ${r.currencyCode}`}</span> },
+              {
+                title: t('receipt.received'),
+                align: 'right',
+                render: (_, r) => (
+                  <span className="num nowrap">
+                    {grouped(r.received)}
+                    {r.lastDate && <small className="muted block">{r.lastDate}</small>}
+                  </span>
+                ),
+              },
+              {
+                title: t('receipt.outstanding'),
+                align: 'right',
+                render: (_, r) =>
+                  r.outstanding.startsWith('-') ? (
+                    <span className="num nowrap muted">{`${t('receipt.over')} ${grouped(r.outstanding.slice(1))}`}</span>
+                  ) : (
+                    <b className="num nowrap">{grouped(r.outstanding)}</b>
+                  ),
+              },
+              { title: t('f.owner'), width: 110, dataIndex: 'ownerName' },
+              {
+                title: t('ui.status'),
+                width: 200,
+                render: (_, r) => (
+                  <span className="tags">
+                    <SalesStatusTag status={r.status} />
+                    {compareDecimal(r.received, r.deposit) < 0 && <span className="code-chip warn">{t('receipt.depositDue')}</span>}
+                    {r.status === 'DONE' && !r.outstanding.startsWith('-') && r.outstanding !== '0' && (
+                      <span className="code-chip warn">{t('receipt.doneUnpaid')}</span>
+                    )}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        )}
+      </div>
+    </>
+  );
+}

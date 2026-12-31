@@ -8,6 +8,7 @@ import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, localName, useI18n, type Key } from '../i18n';
 import { BomStatusTag } from './BomPage';
+import { Compare } from './Compare';
 import { Explosion } from './Explosion';
 import { Fees } from './Fees';
 import { ProductSelect } from './ProductSelect';
@@ -48,6 +49,11 @@ export function BomDrawer({
     staleTime: 0,
   });
   const row = record.data;
+  const versions = useQuery({
+    queryKey: ['boms', 'versions', row?.productId],
+    queryFn: async () => (await api<{ items: Row[] }>('GET', `/boms?productId=${row!.productId}&status=all&pageSize=100`)).items.filter((v) => v.status !== 'VOID' || v.id === id),
+    enabled: Boolean(row),
+  });
   const editable = canEdit && (id === null || row?.status === 'DRAFT');
 
   const [loaded, setLoaded] = useState<Row | null>(null);
@@ -226,6 +232,16 @@ export function BomDrawer({
               disabled: dirty,
               children: <Explosion bom={row!} />,
             },
+            ...((versions.data?.length ?? 0) > 1
+              ? [
+                  {
+                    key: 'compare',
+                    label: <span title={dirty ? t('bom.saveFirst') : undefined}>{t('bom.compare')}</span>,
+                    disabled: dirty,
+                    children: <Compare bom={row!} versions={versions.data!} />,
+                  },
+                ]
+              : []),
             ...(canCost
               ? [
                   {

@@ -1,5 +1,6 @@
 import { BlockOutlined, ContainerOutlined, ExperimentOutlined, GiftOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
+import dayjs from 'dayjs';
 import { useI18n } from './i18n';
 
 // 各页面共用的小组件。新模块直接用这些,不要另写样式。
@@ -56,8 +57,9 @@ const PRODUCT_MARKS: Record<string, [number, React.ReactNode]> = {
   PACKAGING: [3, <ContainerOutlined />],
 };
 
-/** 产品的小图标:成品、半成品、原料、包装材料各一种颜色,到处都一样 */
-export function ProductMark({ type }: { type: string }) {
+/** 产品的小图标。有图片就用图片,没有时成品、半成品、原料、包装材料各一种颜色,到处都一样 */
+export function ProductMark({ type, imageId }: { type: string; imageId?: string | null }) {
+  if (imageId) return <img className="monogram" src={`/api/product-images/${imageId}`} alt="" loading="lazy" />;
   const [color, icon] = PRODUCT_MARKS[type] ?? PRODUCT_MARKS.MATERIAL!;
   return (
     <span className={`monogram tone-${color}`} aria-hidden>
@@ -180,5 +182,16 @@ export function RouteLines() {
         </g>
       ))}
     </svg>
+  );
+}
+
+/** 离期限还有几天:快到期用金色,超期用红色 */
+export function DaysLeft({ date }: { date: string }) {
+  const { t } = useI18n();
+  const left = dayjs(date).diff(dayjs().format('YYYY-MM-DD'), 'day');
+  return (
+    <span className={`due num nowrap${left < 0 ? ' late' : left <= 2 ? ' soon' : ''}`} title={date}>
+      {left < 0 ? t('quality.overdue', { n: -left }) : left === 0 ? t('quality.dueToday') : t('quality.daysLeft', { n: left })}
+    </span>
   );
 }

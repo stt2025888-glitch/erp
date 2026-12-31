@@ -52,6 +52,22 @@ export class QueriesController {
     return { currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, users, roles };
   }
 
+  /** 首页用:每种启用的外币最新的一条汇率和它的上一条 */
+  @Need('rate.view')
+  @Get('current-rates')
+  currentRates() {
+    return this.db.$queryRaw`
+      SELECT code AS "currencyCode", date::text, trim_scale(rate)::text AS rate, trim_scale(previous)::text AS previous FROM (
+        SELECT c.code, r.date, r.rate,
+               lead(r.rate) OVER w AS previous, row_number() OVER w AS n
+        FROM "ExchangeRate" r
+        JOIN "Currency" c ON c.code = r."currencyCode" AND c.active
+        JOIN "Company" b ON b."baseCurrencyCode" = r."baseCurrencyCode"
+        WHERE r.active
+        WINDOW w AS (PARTITION BY c.code ORDER BY r.date DESC)
+      ) latest WHERE n = 1 ORDER BY date DESC, code`;
+  }
+
   /** 只列出这个人有权限看的那些资料的记录,登记在 shared/audit.ts */
   @Need('audit.view')
   @Get('audit')

@@ -73,6 +73,42 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(() => expect(problems).toEqual([]));
 
+test('公司资料里放标志、印章和固定备注', async () => {
+  await boss.goto('/company');
+  // 现画两张图:方形标志和透明底的圆章
+  const draw = async (kind: string) => {
+    const url = await boss.evaluate((k) => {
+      const c = Object.assign(document.createElement('canvas'), { width: 360, height: k === 'logo' ? 120 : 360 });
+      const g = c.getContext('2d')!;
+      if (k === 'logo') {
+        g.fillStyle = 'navy';
+        g.fillRect(0, 0, 360, 120);
+        g.fillStyle = 'white';
+        g.font = 'bold 56px sans-serif';
+        g.fillText('YUANHANG', 20, 80);
+      } else {
+        g.strokeStyle = 'red';
+        g.lineWidth = 12;
+        g.arc(180, 180, 160, 0, 7);
+        g.stroke();
+      }
+      return c.toDataURL('image/png');
+    }, kind);
+    return { name: `${kind}.png`, mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64') };
+  };
+  await boss.getByLabel(/^报价单备注/).fill('Prices are valid for the quantities stated.');
+  for (const [label, kind] of [['公司标志', 'logo'], ['公司印章', 'seal']]) {
+    await boss.locator('input[type=file]').and(boss.getByLabel(label)).setInputFiles(await draw(kind));
+    await expect(boss.getByRole('img', { name: label })).toBeVisible();
+  }
+  // 换图不会冲掉还没保存的文字
+  await expect(boss.getByLabel(/^报价单备注/)).toHaveValue('Prices are valid for the quantities stated.');
+  await button(boss, '保存').click();
+  await expect(boss.getByText('已保存')).toBeVisible();
+  await shot(boss, '公司标志和印章');
+  await sales.reload();
+});
+
 test('老板设参考成本和最低利润率', async () => {
   await boss.goto('/sales-costs');
   await boss.getByLabel('最低利润率(%)').fill('20');
@@ -88,6 +124,33 @@ test('老板设参考成本和最低利润率', async () => {
   await shot(boss, '成本和利润率');
 });
 
+test('给产品加图片', async () => {
+  const art = await boss.context().newPage();
+  await art.setViewportSize({ width: 1200, height: 1200 });
+  await art.setContent(`<body style="margin:0;background:#f4f1ea"><svg viewBox="0 0 100 100"><rect x="34" y="24" width="32" height="62" rx="7" fill="#2f6f73"/><rect x="38" y="12" width="24" height="13" rx="3" fill="#c79a4b"/><rect x="39" y="30" width="4" height="48" rx="2" fill="#ffffff55"/></svg></body>`);
+  const buffer = await art.screenshot();
+  await art.close();
+  await boss.goto('/products?q=TB-750');
+  await boss.getByText('TB-750').first().click();
+  await drawer(boss).locator('input[type=file]').setInputFiles({ name: '水杯.png', mimeType: 'image/png', buffer });
+  await expect(drawer(boss).getByText('换一张')).toBeVisible();
+  await expect(drawer(boss).locator('.product-photo img')).toHaveJSProperty('complete', true);
+  await shot(boss, '产品图片');
+});
+
+test('老板设标准售价,按数量分两档', async () => {
+  await boss.getByRole('tab', { name: '售价' }).click();
+  await drawer(boss).getByRole('combobox', { name: '加一种币种' }).fill('USD');
+  await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'USD' }).click();
+  await drawer(boss).getByLabel('单价').fill('3.6');
+  await button(boss, '加一档数量').click();
+  await drawer(boss).getByLabel('起订数量').nth(1).fill('5000');
+  await drawer(boss).getByLabel('单价').nth(1).fill('3.35');
+  await button(boss, '保存').click();
+  await expect(drawer(boss).getByText(/^王总 改于/)).toBeVisible();
+  await shot(boss, '标准售价');
+});
+
 test('业务员新建报价单:选客户带出条件,实时算合计', async () => {
   await sales.goto('/quotations');
   await expect(sales.getByRole('link', { name: '成本和利润率' })).toHaveCount(0);
@@ -101,6 +164,8 @@ test('业务员新建报价单:选客户带出条件,实时算合计', async () 
   await date(sales, '有效期至', '2099-01-31');
   await pick(sales, '产品', 'TB-750');
   await drawer(sales).getByLabel('数量', { exact: true }).fill('5000');
+  await expect(drawer(sales).getByRole('button', { name: '标准价 3.35' })).toBeVisible();
+  await drawer(sales).getByLabel('客户货号').fill('NW-750');
   await drawer(sales).getByLabel('单价').fill('3.1');
   await button(sales, '添加产品').click();
   await pick(sales, '产品', 'TB-350', 1);
@@ -203,16 +268,185 @@ test('打印形式发票', async () => {
   await expect(print.getByText('PROFORMA INVOICE')).toBeVisible();
   await expect(print.getByText('SAY US DOLLAR TWENTY-FOUR THOUSAND FOUR HUNDRED ONLY')).toBeVisible(); // 16750 + 7350 + 300
   await expect(print.getByText('0000 1111 2222')).toBeVisible();
+  await expect(print.locator('.sheet td img')).not.toHaveCount(0);
+  await expect(print.getByText('TB-750 · Your item NW-750 · Matte black, gift box')).toBeVisible();
+  await expect(print.locator('.sheet header img, .sheet footer img')).toHaveCount(2);
   await expect(print.getByText(/打印前请补充/)).toHaveCount(0);
   if (SHOTS) {
     await print.pdf({ path: `${SHOTS}/PI.pdf`, preferCSSPageSize: true, printBackground: true });
     await print.locator('.sheet').screenshot({ path: `${SHOTS}/形式发票.png` });
   }
+  await button(print, '写邮件').click();
+  await expect(print.getByLabel('正文')).toHaveValue(/Dear Anna Keller,[^]*proforma invoice SO\d{6}-\d{3} \(revision 2\) for your order PO-7788[^]*Total: USD 24,400\.00, FOB Ningbo/);
+  await expect(print.locator('.ant-modal').getByRole('button', { name: /复制正文$/ })).toBeInViewport({ ratio: 1 });
+  await shot(print, '写邮件');
+  await print.keyboard.press('Escape');
   await print.close();
+});
+
+test('老板登记定金,业务员看得到还差多少', async () => {
+  await boss.goto('/');
+  await boss.locator('.panel', { hasText: '定金没到' }).getByText('Nordwind Handels GmbH').click();
+  await expect(drawer(boss).getByText('还没有收款记录。')).toBeVisible();
+  await button(boss, '登记收款').click();
+  const modal = boss.locator('.ant-modal');
+  await expect(modal.getByText(/BOC-USD-2/)).toBeVisible(); // 默认是订单上的账户
+  await modal.getByLabel('客户付款金额').fill('99999');
+  await modal.getByRole('button', { name: '保存' }).click();
+  await expect(modal.getByText(/超过了订单金额/)).toBeVisible();
+  await modal.getByRole('button', { name: /^定金/ }).click();
+  await modal.getByLabel('银行手续费').fill('20');
+  await modal.getByLabel('银行水单号').fill('TT-0001');
+  await shot(boss, '登记收款');
+  await modal.getByRole('button', { name: '保存' }).click();
+  await expect(drawer(boss).getByText('定金已到')).toBeVisible();
+  await expect(drawer(boss).getByText('17,080 USD')).toBeVisible(); // 24400 − 7320
+  await shot(boss, '订单收款');
+  await sales.goto('/receivables');
+  await expect(sales.getByText(/未收 17,080 USD/)).toBeVisible();
+  await shot(sales, '收款页面');
+  await sales.getByText('Nordwind Handels GmbH').click();
+  await expect(drawer(sales).getByText('TT-0001')).toBeVisible();
+  await expect(button(sales, '登记收款')).toHaveCount(0);
+  await sales.getByRole('tab', { name: '内容' }).click();
+});
+
+test('复制订单,上次的价格点一下填进来', async () => {
+  await button(sales, '复制').click();
+  await shot(sales, '复制订单');
+  await confirm(sales, '复制');
+  await expect(drawer(sales).locator('.ant-drawer-header').getByText('草稿')).toBeVisible();
+  await expect(drawer(sales).getByLabel('客户订单号')).toHaveValue('');
+  await drawer(sales).getByLabel('单价').first().fill('3.5');
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('25,150 USD');
+  await shot(sales, '上次的价格');
+  await button(sales, '上次 3.35').click();
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('24,400 USD');
+  await expect(button(sales, '提交')).toHaveCount(0); // 有没保存的改动
+  await button(sales, '保存').click();
+  await expect(button(sales, '提交')).toBeVisible();
+  await button(sales, '作废').click();
+  await sales.getByLabel('原因').fill('试一下复制');
+  await confirm(sales, '作废');
+  await expect(drawer(sales).locator('.ant-drawer-header').getByText('已作废')).toBeVisible();
+});
+
+test('销售汇总:老板看到利润,业务员只看到自己的业绩', async () => {
+  await sales.goto('/sales-stats');
+  await expect(sales.getByText(/报价 \d+ 张，其中 \d+ 张转成了订单/)).toBeVisible();
+  await expect(sales.getByText(/估计利润/)).toHaveCount(0);
+  await expect(sales.getByText('李雷').or(sales.getByText('业务员')).first()).toBeVisible();
+  await boss.goto('/sales-stats');
+  await expect(boss.getByText(/估计利润|没有参考成本/)).toBeVisible();
+  await shot(boss, '销售汇总');
+  await boss.locator('a.bar', { hasText: 'Nordwind Handels GmbH' }).click();
+  await expect(boss).toHaveURL(/\/orders\?status=CONFIRMED/);
+  await expect(boss.getByRole('row', { name: /Nordwind.*24,400 USD/ })).toBeVisible();
+  await shot(boss, '订单列表筛选');
+});
+
+test('老板设月目标,业务员在首页看到进度', async () => {
+  await boss.goto('/sales-targets');
+  await boss.getByLabel('目标 陈晓').fill('200000');
+  await button(boss, '保存').click();
+  await expect(boss.getByRole('row', { name: /陈晓/ }).getByText('86%')).toBeVisible(); // 24400 × 7.1 = 173240
+  await shot(boss, '销售目标');
+  await sales.goto('/');
+  await expect(sales.locator('.panel', { hasText: '本月销售目标' }).getByText('86%')).toBeVisible();
+});
+
+test('客户和产品资料里看到往来', async () => {
+  await sales.goto('/customers');
+  await sales.getByText('Nordwind Handels GmbH').first().click();
+  await sales.getByRole('tab', { name: '往来' }).click();
+  await expect(drawer(sales).getByText('24,400 USD').first()).toBeVisible();
+  await shot(sales, '客户往来');
+  const [statement] = await Promise.all([sales.context().waitForEvent('page'), drawer(sales).getByRole('link', { name: '对账单' }).click()]);
+  await expect(statement.getByText('STATEMENT OF ACCOUNT')).toBeVisible();
+  await expect(statement.getByRole('row', { name: /^BALANCE USD/ })).toBeVisible();
+  if (SHOTS) await statement.locator('.sheet').screenshot({ path: `${SHOTS}/对账单.png` });
+  await statement.close();
+  await boss.goto('/products?q=TB-750');
+  await boss.getByText('TB-750').first().click();
+  await boss.getByRole('tab', { name: '往来' }).click();
+  await expect(drawer(boss).getByText('5,000 PCS @ 3.35 USD').first()).toBeVisible();
+  await shot(boss, '产品往来');
+  await drawer(boss).getByText('5,000 PCS @ 3.35 USD').first().click();
+  await expect(boss).toHaveURL(/\/orders\?open=/);
+});
+
+test('新建客户时提醒可能撞单', async () => {
+  await sales.goto('/customers?open=new');
+  await drawer(sales).getByLabel('名称', { exact: true }).first().fill('NORDWIND HANDELS');
+  await expect(drawer(sales).getByText('可能已经有这个客户了')).toBeVisible();
+  await expect(drawer(sales).getByRole('link', { name: 'Nordwind Handels GmbH' })).toBeVisible();
+  await shot(sales, '防止撞单');
+  await sales.goto('/');
+});
+
+test('报价没成交:记下原因,汇总里看得到', async () => {
+  await sales.goto('/quotations');
+  await sales.getByRole('row', { name: /Nordwind/ }).first().click();
+  await button(sales, '复制').click();
+  await confirm(sales, '复制');
+  await expect(drawer(sales).locator('.ant-drawer-header').getByText('草稿')).toBeVisible();
+  await drawer(sales).getByLabel('有效期至').fill('2099-01-31');
+  await drawer(sales).getByLabel('有效期至').press('Tab');
+  await button(sales, '保存').click();
+  await button(sales, '提交').click();
+  await confirm(sales, '提交');
+  await drawer(sales).getByRole('button', { name: '没成交' }).click();
+  const box = sales.getByRole('dialog', { name: /没成交$/ });
+  await box.getByText('选了别的供应商').click();
+  await box.getByLabel('备注').fill('同款别家便宜 8%');
+  await shot(sales, '报价没成交');
+  await box.getByRole('button', { name: /保\s?存/ }).click();
+  await expect(drawer(sales).getByText('没成交：选了别的供应商（陈晓 记录）')).toBeVisible();
+  await shot(sales, '报价没成交记录');
+  await sales.goto('/sales-stats');
+  await sales.getByRole('link', { name: /选了别的供应商/ }).click();
+  await expect(sales.getByRole('row', { name: /Nordwind.*没成交 · 选了别的供应商/ })).toBeVisible();
+});
+
+test('客户跟进:写一条并约好日期,到了在首页提醒', async () => {
+  await sales.goto('/customers');
+  await sales.getByText('Nordwind Handels GmbH').first().click();
+  await sales.getByRole('tab', { name: '跟进' }).click();
+  await drawer(sales).getByText('电话', { exact: true }).click();
+  await drawer(sales).getByLabel('内容').fill('客户说下个月要补货，等样品确认后下单');
+  const next = drawer(sales).getByLabel('下次联系日期');
+  await next.fill(new Intl.DateTimeFormat('sv-SE').format(new Date()));
+  await next.press('Tab');
+  await drawer(sales).getByRole('button', { name: '记下来' }).click();
+  await expect(drawer(sales).getByText('客户说下个月要补货，等样品确认后下单', { exact: true }).last()).toBeVisible();
+  await expect(drawer(sales).getByText(/^下次联系 /)).toBeVisible();
+  await shot(sales, '客户跟进');
+  await sales.goto('/');
+  const block = sales.locator('.panel', { hasText: '该联系的客户' });
+  await expect(block.getByText('客户说下个月要补货')).toBeVisible();
+  await shot(sales, '首页跟进提醒');
+  await block.getByText('客户说下个月要补货').click();
+  await expect(drawer(sales).getByText(/^下次联系 /)).toBeVisible();
+  await sales.goto('/follow-ups');
+  await expect(sales.locator('.ant-table-row', { hasText: '客户说下个月要补货' })).toBeVisible();
+  await sales.getByRole('button', { name: /^该联系的/ }).click();
+  await expect(sales.getByText('共 1 条')).toBeVisible();
+  await shot(sales, '跟进记录');
+});
+
+test('老板导出订单到 Excel,业务员没有这个按钮', async () => {
+  await boss.goto('/orders');
+  const [file] = await Promise.all([boss.waitForEvent('download'), boss.getByRole('button', { name: /导出$/ }).click()]);
+  await expect(boss.getByText(/^已导出 \d+ 条$/)).toBeVisible();
+  await file.saveAs(`${SHOTS ?? 'test-results'}/orders.xlsx`);
+  await boss.goto('/customers');
+  const [customers] = await Promise.all([boss.waitForEvent('download'), boss.getByRole('button', { name: /导出$/ }).click()]);
+  await customers.saveAs(`${SHOTS ?? 'test-results'}/customers.xlsx`);
 });
 
 test('列表和首页搜索', async () => {
   await sales.goto('/orders');
+  await expect(sales.getByRole('button', { name: /导出$/ })).toHaveCount(0);
   await expect(sales.getByRole('row', { name: /Nordwind.*V2.*24,400 USD/ })).toBeVisible();
   await shot(sales, '订单列表');
   await sales.goto('/quotations');

@@ -91,16 +91,18 @@ const checkProductUse = async (tx: Tx, input: Row, existing: Row) => {
   }
 };
 
-/** 客户的负责人必须有“查看客户”权限,否则客户交给他之后,他自己打不开,别的业务员也看不到 */
-export const canOwnCustomers = (user: { roles: { role: { active: boolean; permissions: string[] } }[] }) =>
-  user.roles.some(({ role }) => role.active && can(role.permissions, 'customer.view'));
+/** 客户的负责人必须是业务人员:看得到客户,而且能做报价或订单。否则客户交给他之后没有人能跟进 */
+export const canOwnCustomers = (user: { roles: { role: { active: boolean; permissions: string[] } }[] }) => {
+  const permissions = user.roles.flatMap(({ role }) => (role.active ? role.permissions : []));
+  return can(permissions, 'customer.view') && (can(permissions, 'quotation.edit') || can(permissions, 'order.edit'));
+};
 export const ownerRoles = { roles: { select: { role: { select: { active: true, permissions: true } } } } } as const;
 
 export const RULES: Record<ResourceKey, ResourceRules> = {
   customers: {
     model: 'customer',
     search: ['code', 'name', 'shortName'],
-    filters: ['country', 'ownerId', 'currencyCode'],
+    filters: ['country', 'ownerId', 'currencyCode', 'source', 'level'],
     orderBy: byCode,
     include: { owner: { select: { name: true } }, paymentTerm: { select: { code: true, nameZh: true, nameEn: true } } },
     references: {
