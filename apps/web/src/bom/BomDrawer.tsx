@@ -9,7 +9,7 @@ import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, localName, useI18n, type Key } from '../i18n';
 import { useLocation, useNavigate } from 'react-router';
 import { BomStatusTag } from './BomPage';
-import { Compare } from './Compare';
+import { Compare } from './CompareView';
 import { Explosion } from './Explosion';
 import { Fees } from './Fees';
 import { ProductSelect } from './ProductSelect';
