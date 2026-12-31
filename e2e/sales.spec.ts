@@ -148,6 +148,7 @@ test('老板设标准售价,按数量分两档', async () => {
   await drawer(boss).getByLabel('单价').nth(1).fill('3.35');
   await button(boss, '保存').click();
   await expect(drawer(boss).getByText(/^王总 改于/)).toBeVisible();
+  await expect(drawer(boss).getByText(/^利润率 .*%$/).first()).toBeVisible();
   await shot(boss, '标准售价');
 });
 

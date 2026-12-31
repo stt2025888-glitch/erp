@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, InputNumber, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { priceSchema, type PriceTier } from '@erp/shared';
+import { isZero, marginPercentOf, priceForMargin, priceSchema, type PriceTier } from '@erp/shared';
 import { api, useCan, useLookups, type Row } from '../api';
 import { FailureAlert, useAction } from '../forms';
 import { useI18n } from '../i18n';
@@ -16,10 +16,22 @@ interface Price {
   updatedAt?: string;
 }
 
+interface Cost {
+  baseCurrencyCode: string;
+  cost: string | null;
+  rates: Record<string, string>;
+}
+
 /** 产品的标准售价:每种币种一张卡,可以按数量分几档 */
 export function PriceList({ product }: { product: Row }) {
   const { t } = useI18n();
-  const canEdit = useCan()('sales.price');
+  const can = useCan();
+  const canEdit = can('sales.price');
+  const cost = useQuery({
+    queryKey: ['product-prices', product.id, 'cost'],
+    queryFn: () => api<Cost>('GET', `/product-prices/${product.id}/cost`),
+    enabled: can('sales.margin'),
+  }).data;
   const currencies = useLookups().data?.currencies ?? [];
   const [added, setAdded] = useState<string[]>([]);
   const list = useQuery({ queryKey: ['product-prices', product.id], queryFn: () => api<Price[]>('GET', `/product-prices/${product.id}`) });
@@ -34,7 +46,7 @@ export function PriceList({ product }: { product: Row }) {
       <p className="muted">{t('price.intro')}</p>
       {shown.length === 0 && !canEdit && <p>{t('price.none')}</p>}
       {shown.map((p) => (
-        <PriceCard key={`${p.currencyCode}-${p.version}`} price={p} product={product} canEdit={canEdit} />
+        <PriceCard key={`${p.currencyCode}-${p.version}`} price={p} product={product} canEdit={canEdit} cost={cost} />
       ))}
       {canEdit && left.length > 0 && (
         <Select
@@ -51,9 +63,18 @@ export function PriceList({ product }: { product: Row }) {
   );
 }
 
-function PriceCard({ price, product, canEdit }: { price: Price; product: Row; canEdit: boolean }) {
+function PriceCard({ price, product, canEdit, cost }: { price: Price; product: Row; canEdit: boolean; cost?: Cost }) {
   const { t } = useI18n();
   const act = useAction();
+  const [margin, setMargin] = useState<string | null>('30');
+  const rate = cost?.rates[price.currencyCode];
+  const known = cost?.cost && !isZero(cost.cost) && rate ? { cost: cost.cost, rate } : null;
+  const marginOf = (unitPrice: string | null) => {
+    if (!known || !unitPrice || !/^\d+(\.\d{1,6})?$/.test(unitPrice) || isZero(unitPrice)) return null;
+    const percent = marginPercentOf({ ...known, unitPrice });
+    return <small className={`num ${percent.startsWith('-') ? 'loss' : 'muted'}`}>{t('price.margin', { percent })}</small>;
+  };
+  const suggested = known && margin && /^\d{1,2}(\.\d{1,2})?$/.test(margin) ? priceForMargin({ ...known, marginPercent: margin }) : null;
   const [rows, setRows] = useState<{ minQuantity: string | null; unitPrice: string | null }[]>(
     price.tiers.length ? price.tiers : [{ minQuantity: '1', unitPrice: null }],
   );
@@ -88,6 +109,7 @@ function PriceCard({ price, product, canEdit }: { price: Price; product: Row; ca
               value={r.unitPrice}
               onChange={(unitPrice) => set(i, { unitPrice })}
             />
+            {marginOf(r.unitPrice)}
             <Button type="text" icon={<DeleteOutlined />} aria-label={t('act.remove')} title={t('act.remove')} onClick={() => setRows(rows.filter((_, n) => n !== i))} />
           </div>
         ))
@@ -96,9 +118,29 @@ function PriceCard({ price, product, canEdit }: { price: Price; product: Row; ca
           <div className="price-row num" key={p.minQuantity}>
             <span className="muted">{`≥ ${grouped(p.minQuantity)} ${product.unitCode}`}</span>
             <b>{`${grouped(p.unitPrice)} ${price.currencyCode}`}</b>
+            {marginOf(p.unitPrice)}
           </div>
         ))
       )}
+      {known && canEdit && (
+        <div className="price-row">
+          <span className="muted num">{t('price.cost', { cost: grouped(cost!.cost!), base: cost!.baseCurrencyCode })}</span>
+          <InputNumber stringMode controls={false} prefix={t('price.want')} suffix="%" aria-label={t('price.want')} value={margin} onChange={setMargin} />
+          {suggested && (
+            <Button
+              type="link"
+              onClick={() => {
+                const empty = rows.findIndex((r) => !r.unitPrice);
+                if (empty >= 0) set(empty, { unitPrice: suggested });
+                else setRows([...rows, { minQuantity: null, unitPrice: suggested }]);
+              }}
+            >
+              {t('price.use', { price: grouped(suggested), currency: price.currencyCode })}
+            </Button>
+          )}
+        </div>
+      )}
+      {cost && !known && canEdit && <p className="muted">{t(cost.cost && !isZero(cost.cost) ? 'price.noRate' : 'price.noCost')}</p>}
       <div className="price-foot">
         {canEdit && rows.length < 10 && (
           <Button icon={<PlusOutlined />} onClick={() => setRows([...rows, { minQuantity: null, unitPrice: null }])}>

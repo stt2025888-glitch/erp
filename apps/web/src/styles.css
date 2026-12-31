@@ -201,6 +201,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .follow-text { max-width: 520px; }
 .follow-text p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .price-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.price-row .loss { color: #b0452f; font-weight: 600; }
 .price-row .ant-input-number, .price-row > span, .price-row > b { width: 200px; }
 .price-foot { display: flex; align-items: center; gap: 14px; padding-bottom: 18px; }
 .price-foot .push { margin-left: auto; }

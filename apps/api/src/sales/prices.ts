@@ -21,6 +21,21 @@ export class PricesService {
     return this.db.productPrice.findMany({ where: { productId }, omit: { productId: true }, orderBy: { currencyCode: 'asc' } });
   }
 
+  /** 算利润率用的参考成本,和各币种最新的汇率 */
+  async cost(productId: string) {
+    if (!idField().safeParse(productId).success) throw notFound();
+    const { baseCurrencyCode } = await this.db.company.findUniqueOrThrow({ where: { id: 1 } });
+    const [cost, rates] = await Promise.all([
+      this.db.productCost.findFirst({ where: { productId, baseCurrencyCode } }),
+      this.db.exchangeRate.findMany({ where: { baseCurrencyCode, active: true }, distinct: ['currencyCode'], orderBy: { date: 'desc' }, select: { currencyCode: true, rate: true } }),
+    ]);
+    return {
+      baseCurrencyCode,
+      cost: cost?.cost?.toFixed() ?? null,
+      rates: { ...Object.fromEntries(rates.map((r) => [r.currencyCode, r.rate.toFixed()])), [baseCurrencyCode]: '1' },
+    };
+  }
+
   async set(actor: Actor, productId: string, body: unknown) {
     if (!idField().safeParse(productId).success) throw notFound();
     const { currencyCode, version } = parse(target, body);
@@ -69,6 +84,12 @@ export class PricesController {
   @Get(':id')
   get(@Param('id') id: string) {
     return this.prices.get(id);
+  }
+
+  @Need('product.view', 'sales.margin')
+  @Get(':id/cost')
+  cost(@Param('id') id: string) {
+    return this.prices.cost(id);
   }
 
   @Need('sales.price')
