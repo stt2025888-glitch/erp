@@ -163,6 +163,7 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'quality-cases') return `/quality-cases?open=${e.entityId}`;
   if (e.entity === 'quotations' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
+  if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
   return `/${e.entity}`;
 };

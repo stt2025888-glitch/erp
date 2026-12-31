@@ -1,7 +1,8 @@
+import { useEffect } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { INCOTERMS, multiply, salesTotals, type BomProduct, type SalesKind } from '@erp/shared';
+import { INCOTERMS, multiply, salesTotals, standardPrice, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
 import { api, newId, useLookups, useMe, type Row } from '../api';
 import { ProductSelect } from '../bom/ProductSelect';
 import { useI18n } from '../i18n';
@@ -216,29 +217,70 @@ interface LastPrice {
   code: string;
   date: string;
 }
-/** 上次给这个客户的单价,点一下填进来 */
-function LastPriceHint({ index, prices, onTouched }: { index: number; prices?: LastPrice[]; onTouched: () => void }) {
+interface PriceHints {
+  last: LastPrice[];
+  itemNos: { productId: string; customerItemNo: string }[];
+  standard: { productId: string; tiers: PriceTier[] }[];
+}
+
+/** 客户自己的货号。换了产品而且还没填时,带出上次写的 */
+function CustomerItemNo({ index, hints }: { index: number; hints?: PriceHints }) {
+  const { t } = useI18n();
+  const form = Form.useFormInstance();
+  const productId = Form.useWatch(['lines', index, 'productId']);
+  const before = hints?.itemNos.find((x) => x.productId === productId)?.customerItemNo;
+  useEffect(() => {
+    // 已经保存过的行是空字串,不会再自动填
+    if (before && form.getFieldValue(['lines', index, 'customerItemNo']) === undefined) form.setFieldValue(['lines', index, 'customerItemNo'], before);
+  }, [before, form, index]);
+  return (
+    <Form.Item name={[index, 'customerItemNo']}>
+      <Input size="small" aria-label={t('f.customerItemNo')} placeholder={t('f.customerItemNo')} />
+    </Form.Item>
+  );
+}
+
+/** 上次给这个客户的单价和标准价,点一下填进来 */
+function PriceHint({ index, hints, onTouched }: { index: number; hints?: PriceHints; onTouched: () => void }) {
   const { t } = useI18n();
   const form = Form.useFormInstance();
   const productId = Form.useWatch(['lines', index, 'productId']);
   const current = Form.useWatch(['lines', index, 'unitPrice']);
-  const last = prices?.find((p) => p.productId === productId);
-  if (!last || last.unitPrice === current) return null;
+  const quantity = Form.useWatch(['lines', index, 'quantity']);
+  const last = hints?.last.find((p) => p.productId === productId);
+  const tiers = hints?.standard.find((p) => p.productId === productId)?.tiers ?? [];
+  const standard = tiers.length && isNumber(quantity) ? standardPrice(tiers, quantity) : null;
+  const fill = (unitPrice: string) => {
+    const lines: Row[] = form.getFieldValue('lines');
+    // 整个 lines 一起设,金额和合计才会跟着更新;和手动输入一样算作有改动
+    form.setFieldValue('lines', lines.map((l, i) => (i === index ? { ...l, unitPrice } : l)));
+    onTouched();
+  };
   return (
-    <Button
-      type="link"
-      size="small"
-      className="last-price num"
-      title={t('sales.lastPriceFrom', { date: last.date, code: last.code, quantity: grouped(last.quantity) })}
-      onClick={() => {
-        const lines: Row[] = form.getFieldValue('lines');
-        // 整个 lines 一起设,金额和合计才会跟着更新;和手动输入一样算作有改动
-        form.setFieldValue('lines', lines.map((l, i) => (i === index ? { ...l, unitPrice: last.unitPrice } : l)));
-        onTouched();
-      }}
-    >
-      {t('sales.lastPrice', { price: grouped(last.unitPrice) })}
-    </Button>
+    <>
+      {standard && standard !== current && (
+        <Button
+          type="link"
+          size="small"
+          className="last-price num"
+          title={tiers.map((p) => `≥ ${grouped(p.minQuantity)}: ${grouped(p.unitPrice)}`).join('\n')}
+          onClick={() => fill(standard)}
+        >
+          {t('price.standard', { price: grouped(standard) })}
+        </Button>
+      )}
+      {last && last.unitPrice !== current && (
+        <Button
+          type="link"
+          size="small"
+          className="last-price num"
+          title={t('sales.lastPriceFrom', { date: last.date, code: last.code, quantity: grouped(last.quantity) })}
+          onClick={() => fill(last.unitPrice)}
+        >
+          {t('sales.lastPrice', { price: grouped(last.unitPrice) })}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -256,13 +298,14 @@ function Lines({
   onTouched: () => void;
 }) {
   const { t } = useI18n();
+  const form = Form.useFormInstance();
   const customerId: string | undefined = Form.useWatch('customerId');
   const currencyCode: string | undefined = Form.useWatch('currencyCode');
   const lines: Row[] = Form.useWatch('lines') ?? [];
   const productIds = [...new Set(lines.map((l) => l?.productId).filter(Boolean))].sort();
-  const prices = useQuery({
+  const hints = useQuery({
     queryKey: ['options', 'prices', kind, customerId, currencyCode, docId, productIds],
-    queryFn: () => api<LastPrice[]>('POST', `/sales/${kind}/options/prices`, { customerId, currencyCode, productIds, exceptId: docId }),
+    queryFn: () => api<PriceHints>('POST', `/sales/${kind}/options/prices`, { customerId, currencyCode, productIds, exceptId: docId }),
     enabled: Boolean(customerId && currencyCode && productIds.length),
     placeholderData: keepPreviousData,
   }).data;
@@ -292,9 +335,14 @@ function Lines({
                         url={`/sales/${kind}/options/products`}
                         aria-label={t('f.product')}
                         known={known}
-                        onPick={onKnown}
+                        onPick={(p) => {
+                          onKnown(p);
+                          // 货号是原来那个产品的,换了产品就清掉,再带出新产品的
+                          form.setFieldValue(['lines', r.name, 'customerItemNo'], undefined);
+                        }}
                       />
                     </Form.Item>
+                    <CustomerItemNo index={r.name} hints={hints} />
                   </>
                 ),
               },
@@ -320,7 +368,7 @@ function Lines({
                     <Form.Item name={[r.name, 'unitPrice']}>
                       <InputNumber aria-label={t('f.unitPrice')} stringMode controls={false} />
                     </Form.Item>
-                    <LastPriceHint index={r.name} prices={prices} onTouched={onTouched} />
+                    <PriceHint index={r.name} hints={hints} onTouched={onTouched} />
                   </>
                 ),
               },

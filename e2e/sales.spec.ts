@@ -138,6 +138,19 @@ test('给产品加图片', async () => {
   await shot(boss, '产品图片');
 });
 
+test('老板设标准售价,按数量分两档', async () => {
+  await boss.getByRole('tab', { name: '售价' }).click();
+  await drawer(boss).getByRole('combobox', { name: '加一种币种' }).fill('USD');
+  await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'USD' }).click();
+  await drawer(boss).getByLabel('单价').fill('3.6');
+  await button(boss, '加一档数量').click();
+  await drawer(boss).getByLabel('起订数量').nth(1).fill('5000');
+  await drawer(boss).getByLabel('单价').nth(1).fill('3.35');
+  await button(boss, '保存').click();
+  await expect(drawer(boss).getByText(/^王总 改于/)).toBeVisible();
+  await shot(boss, '标准售价');
+});
+
 test('业务员新建报价单:选客户带出条件,实时算合计', async () => {
   await sales.goto('/quotations');
   await expect(sales.getByRole('link', { name: '成本和利润率' })).toHaveCount(0);
@@ -151,6 +164,8 @@ test('业务员新建报价单:选客户带出条件,实时算合计', async () 
   await date(sales, '有效期至', '2099-01-31');
   await pick(sales, '产品', 'TB-750');
   await drawer(sales).getByLabel('数量', { exact: true }).fill('5000');
+  await expect(drawer(sales).getByRole('button', { name: '标准价 3.35' })).toBeVisible();
+  await drawer(sales).getByLabel('客户货号').fill('NW-750');
   await drawer(sales).getByLabel('单价').fill('3.1');
   await button(sales, '添加产品').click();
   await pick(sales, '产品', 'TB-350', 1);
@@ -254,6 +269,7 @@ test('打印形式发票', async () => {
   await expect(print.getByText('SAY US DOLLAR TWENTY-FOUR THOUSAND FOUR HUNDRED ONLY')).toBeVisible(); // 16750 + 7350 + 300
   await expect(print.getByText('0000 1111 2222')).toBeVisible();
   await expect(print.locator('.sheet td img')).not.toHaveCount(0);
+  await expect(print.getByText('TB-750 · Your item NW-750 · Matte black, gift box')).toBeVisible();
   await expect(print.locator('.sheet header img, .sheet footer img')).toHaveCount(2);
   await expect(print.getByText(/打印前请补充/)).toHaveCount(0);
   if (SHOTS) {

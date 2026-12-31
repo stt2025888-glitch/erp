@@ -54,7 +54,7 @@ export function SalesView({ kind, doc, ordered }: { kind: SalesKind; doc: Row; o
             {
               title: t('f.product'),
               render: (_, l) => (
-                <TitleCell mark={l.imageId && <ProductMark type="" imageId={l.imageId} />} title={localName(locale, l)} sub={[l.productCode, l.spec, l.remark].filter(Boolean).join(' · ')} />
+                <TitleCell mark={l.imageId && <ProductMark type="" imageId={l.imageId} />} title={localName(locale, l)} sub={[l.productCode, l.customerItemNo && `${t('f.customerItemNo')} ${l.customerItemNo}`, l.spec, l.remark].filter(Boolean).join(' · ')} />
               ),
             },
             {

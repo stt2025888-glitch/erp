@@ -142,6 +142,7 @@ interface ContentLine {
   unitPrice: string;
   amount: string;
   unitCost: string | null;
+  customerItemNo: string;
   remark: string;
   sourceLineId: string | null;
   imageId: string | null;
@@ -224,7 +225,7 @@ const describe = (c: Content) => ({
   leadTime: c.leadTime,
   tolerancePercent: c.tolerancePercent,
   items: c.lines.map((l) =>
-    [`${l.productCode} ${l.nameZh} × ${l.quantity} ${l.unitCode} @ ${l.unitPrice}`, l.remark && `(${l.remark})`]
+    [`${l.productCode} ${l.nameZh} × ${l.quantity} ${l.unitCode} @ ${l.unitPrice}`, l.customerItemNo && `[${l.customerItemNo}]`, l.remark && `(${l.remark})`]
       .filter(Boolean)
       .join(' '),
   ),
@@ -550,11 +551,23 @@ export class SalesService {
     return this.findRate(this.db, currencyCode, baseCurrencyCode, date);
   }
 
-  /** 上次给这个客户、同一币种的价格。只看生效过的单据,每个产品取最近一条 */
+  /**
+   * 填单价时的参考:上次给这个客户、同一币种的价格(只看生效过的单据,每个产品取最近一条),
+   * 标准售价,以及上次写的客户货号(不分币种)。
+   */
   async prices(actor: Actor, kind: SalesKind, body: unknown) {
     this.authorize(actor, kind, 'view');
     const { customerId, currencyCode, productIds, exceptId } = parse(pricesInput, body);
     const kinds = SALES_KINDS.filter((k) => can(actor.permissions, `${SALES_PERMISSION[k]}.view`)).map((k) => DB_KIND[k]);
+    const itemNos = await this.db.salesLine.findMany({
+      where: { productId: { in: productIds }, customerItemNo: { not: '' }, document: { kind: { in: kinds }, status: { not: 'VOID' }, customerId, customer: scope(actor) } },
+      distinct: ['productId'],
+      orderBy: [{ document: { date: 'desc' } }, { document: { createdAt: 'desc' } }, { position: 'asc' }],
+      select: { productId: true, customerItemNo: true },
+    });
+    const standard = can(actor.permissions, 'quotation.view')
+      ? await this.db.productPrice.findMany({ where: { productId: { in: productIds }, currencyCode }, select: { productId: true, tiers: true } })
+      : [];
     const rows = await this.db.salesLine.findMany({
       where: {
         productId: { in: productIds },
@@ -571,13 +584,14 @@ export class SalesService {
       orderBy: [{ document: { date: 'desc' } }, { document: { createdAt: 'desc' } }, { position: 'asc' }],
       select: { productId: true, unitPrice: true, quantity: true, document: { select: { code: true, date: true } } },
     });
-    return rows.map((r) => ({
+    const last = rows.map((r) => ({
       productId: r.productId,
       unitPrice: r.unitPrice.toFixed(),
       quantity: r.quantity.toFixed(),
       code: r.document.code,
       date: dayOf(r.document.date),
     }));
+    return { last, itemNos, standard };
   }
 
   // ───────────── 草稿 ─────────────

@@ -14,6 +14,7 @@ import { Fields, RecordView, SourceSelect } from './fields';
 import { FollowUps } from './FollowUps';
 import { ImportDrawer } from './ImportDrawer';
 import { SimilarCustomers } from './SimilarCustomers';
+import { PriceList } from '../sales/PriceList';
 import { ProductPhoto } from './ProductPhoto';
 import { Related } from './Related';
 import { isImportable } from './table';
@@ -435,6 +436,9 @@ function RecordDrawer({
           items={[
             { key: 'details', label: t('ui.details'), children: view },
             ...(resource === 'customers' ? [{ key: 'follow', label: t('follow.title'), children: <FollowUps customerId={id!} /> }] : []),
+            ...(resource === 'products' && can(me.permissions, 'quotation.view')
+              ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
+              : []),
             ...(resource === 'customers' || resource === 'products'
               ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} /> }]
               : []),

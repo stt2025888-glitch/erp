@@ -42,6 +42,8 @@ const salesLine = z.object({
   productId: ref(),
   quantity: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
   unitPrice: decimal(18, 6),
+  /** 客户自己的货号 */
+  customerItemNo: optionalText(100),
   remark: optionalText(500),
 });
 const charge = z.object({
@@ -100,6 +102,27 @@ export const receiptSchema = z
   .refine((v) => compareDecimal(v.bankFee, v.amount) <= 0, { path: ['bankFee'], error: 'receiptFee' });
 /** 应收款的筛选:还没收齐、定金没到、已收齐、全部 */
 export const RECEIVABLE_FILTERS = ['OPEN', 'DEPOSIT', 'PAID', 'ALL'] as const;
+
+/** 标准售价的一档:数量达到 minQuantity 时的单价 */
+export interface PriceTier {
+  minQuantity: string;
+  unitPrice: string;
+}
+export const priceSchema = z.object({
+  tiers: z
+    .array(
+      z.object({
+        minQuantity: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
+        unitPrice: decimal(18, 6).refine((v) => !isZero(v), 'positive'),
+      }),
+    )
+    .max(10, 'range')
+    .transform((list) => list.toSorted((a, b) => compareDecimal(a.minQuantity, b.minQuantity)))
+    .refine((list) => list.every((p, i) => i === 0 || compareDecimal(p.minQuantity, list[i - 1]!.minQuantity) > 0), 'duplicate'),
+});
+/** 这个数量对应的标准价。不到最低一档时没有 */
+export const standardPrice = (tiers: PriceTier[], quantity: string) =>
+  tiers.findLast((p) => compareDecimal(p.minQuantity, quantity) <= 0)?.unitPrice ?? null;
 
 export const productCostSchema = z.object({ cost: optionalDecimal(18, 6) });
 export const salesTargetSchema = z.object({ amount: optionalDecimal(18, 2).refine((v) => v === null || !isZero(v), 'positive') });

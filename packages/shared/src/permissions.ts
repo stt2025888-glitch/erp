@@ -22,6 +22,7 @@ export const PERMISSION_MODULES = {
     'order.receipt': { needs: ['order.view'], sensitive: true }, // 登记和作废收款。能看订单的人都看得到收了多少
     'sales.approve': { sensitive: true }, // 审批报价、订单和变更
     'sales.target': { needs: ['order.view', 'customer.view', 'customer.viewAll'], sensitive: true }, // 设置业务员每个月的销售目标
+    'sales.price': { needs: ['quotation.view', 'product.view'], sensitive: true }, // 设置产品的标准售价。能看报价单和产品的人都看得到
     'sales.margin': { sensitive: true }, // 查看成本和利润,设置参考成本和最低利润率
   },
   quality: {

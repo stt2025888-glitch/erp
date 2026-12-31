@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { standardPrice } from '@erp/shared';
 import { customer, product, useApp, type Client, type Json } from './helpers.js';
 
 const app = useApp();
@@ -569,9 +570,48 @@ describe('复制和上次的价格', () => {
     await create('orders', at('1'));
     const ask = async (who: Client, extra: Json = {}) =>
       ok(await who.post('/sales/quotations/options/prices', { customerId: c.id, currencyCode: 'USD', productIds: [cup.id], ...extra }));
-    expect(await ask(sales)).toEqual([{ productId: cup.id, unitPrice: '2.8', quantity: '10', code: newest.code, date: '2026-01-06' }]);
-    expect(await ask(sales, { exceptId: newest.id })).toMatchObject([{ unitPrice: '3' }]);
-    expect(await ask(other)).toEqual([]);
+    expect((await ask(sales)).last).toEqual([{ productId: cup.id, unitPrice: '2.8', quantity: '10', code: newest.code, date: '2026-01-06' }]);
+    expect((await ask(sales, { exceptId: newest.id })).last).toMatchObject([{ unitPrice: '3' }]);
+    expect((await ask(other)).last).toEqual([]);
+  });
+});
+
+describe('标准售价和客户货号', () => {
+  const set = (who: Client, id: string, tiers: Json[], version = 0, currencyCode = 'USD') =>
+    who.patch(`/product-prices/${id}`, { currencyCode, version, tiers });
+  const tier = (minQuantity: string, unitPrice: string) => ({ minQuantity, unitPrice });
+
+  it('按数量分档,只有老板能设;同时修改只有一个成功;有操作记录', async () => {
+    const p = await app.boss.make('products', product());
+    expect((await set(sales, p.id, [tier('1', '3')])).status).toBe(403);
+    expect((await set(finance, p.id, [tier('1', '3')])).status).toBe(403);
+    expect(fieldCode(await set(app.boss, p.id, [tier('10', '3'), tier('10.0', '2')]), 'tiers')).toBe('duplicate');
+    expect(fieldCode(await set(app.boss, p.id, [tier('0', '3')]), 'tiers.0.minQuantity')).toBe('positive');
+    const twice = await Promise.all([set(app.boss, p.id, [tier('1000', '2.8'), tier('100', '3.1')]), set(app.boss, p.id, [tier('1', '9')])]);
+    expect(twice.map((r) => r.status).sort()).toEqual([200, 409]);
+    ok(await set(app.boss, p.id, [tier('1000', '2.8'), tier('100', '3.1')], 1));
+    expect(ok(await sales.get(`/product-prices/${p.id}`))).toMatchObject([{ currencyCode: 'USD', tiers: [tier('100', '3.1'), tier('1000', '2.8')] }]);
+    expect((await shipping.get(`/product-prices/${p.id}`)).status).toBe(403);
+    expect(ok(await app.boss.get('/audit?entity=product-prices')).items[0].changes.prices[1]).toEqual(['≥ 100: 3.1 USD', '≥ 1000: 2.8 USD']);
+    expect((await set(app.boss, randomUUID(), [])).status).toBe(404);
+    ok(await set(app.boss, p.id, [], 2));
+
+    expect(standardPrice([tier('100', '3.1'), tier('1000', '2.8')], '99.5')).toBeNull();
+    expect(standardPrice([tier('100', '3.1'), tier('1000', '2.8')], '999')).toBe('3.1');
+    expect(standardPrice([tier('100', '3.1'), tier('1000', '2.8')], '1000.0')).toBe('2.8');
+  });
+
+  it('客户货号跟着单据走,下次同一个客户买同一个产品时提示', async () => {
+    const [c, p] = [await app.boss.make('customers', customer(sales.userId)), await app.boss.make('products', product())];
+    ok(await set(app.boss, p.id, [tier('1', '3')]));
+    const q = await effective('quotations', { customerId: c.id, lines: [line('10', '3', { productId: p.id, customerItemNo: 'NW-77' })] });
+    const { id } = ok(await sales.post(`/sales/quotations/${q.id}/order`, { id: randomUUID(), date: today }));
+    expect(ok(await sales.get(`/sales/orders/${id}`)).lines[0].customerItemNo).toBe('NW-77');
+    const hints = async (who: Client, customerId = c.id) =>
+      ok(await who.post('/sales/orders/options/prices', { customerId, currencyCode: 'USD', productIds: [p.id] }));
+    expect(await hints(sales)).toMatchObject({ itemNos: [{ customerItemNo: 'NW-77' }], standard: [{ tiers: [tier('1', '3')] }] });
+    expect(await hints(other)).toMatchObject({ itemNos: [], last: [] });
+    expect((await hints(shipping)).standard).toEqual([]);
   });
 });
 

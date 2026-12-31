@@ -206,6 +206,7 @@ model Currency {
   suppliers    Supplier[]
   bomFees      BomOperation[]
   sales        SalesDocument[]
+  productPrices ProductPrice[]
 }
 
 // 1 单位交易货币 = rate 单位本位币。同时记下当时的本位币,换本位币后旧汇率不会被误用
@@ -389,6 +390,7 @@ model Product {
   usedIn            BomLine[]
   salesLines        SalesLine[]
   cost              ProductCost?
+  prices            ProductPrice[]
   qualityCases      QualityCase[]
   // 现在用的图片
   imageId           String?       @db.Uuid
@@ -612,6 +614,8 @@ model SalesLine {
   // 当时的参考成本,本位币。只有 sales.margin 权限能看
   unitCost     Decimal?      @db.Decimal(18, 6)
   remark       String        @default("")
+  // 客户自己的货号
+  customerItemNo String      @default("")
   // 由报价单的哪一行转来
   sourceLineId String?       @db.Uuid
   // 选产品当时用的图片
@@ -623,6 +627,20 @@ model SalesLine {
 
   @@index([documentId])
   @@index([productId])
+}
+
+// 产品的标准售价,每种币种一条。tiers 是 [{minQuantity, unitPrice}]
+model ProductPrice {
+  productId     String   @db.Uuid
+  currencyCode  String
+  tiers         Json
+  version       Int      @default(1)
+  updatedByName String
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  currency      Currency @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+
+  @@id([productId, currencyCode])
 }
 
 // 报价没成交的原因。每张报价同时最多一条 VALID(部分唯一索引)

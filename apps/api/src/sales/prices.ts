@@ -1,0 +1,79 @@
+import { Body, Controller, Get, Injectable, Param, Patch } from '@nestjs/common';
+import { currencyCode as currencyField, id as idField, priceSchema, type PriceTier } from '@erp/shared';
+import { z } from 'zod';
+import { diff, writeAudit, type Actor } from '../audit.js';
+import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { Db } from '../db.js';
+import { conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
+
+// 产品的标准售价,每种币种可以按数量分几档。只给报价时参考,不自动改单据。规则见 docs/sales.md
+
+const PRODUCT_PRICES = 'product-prices';
+/** 还没设过的币种 version 是 0 */
+const target = z.object({ currencyCode: currencyField(), version: z.number().int().min(0) });
+
+@Injectable()
+export class PricesService {
+  constructor(private readonly db: Db) {}
+
+  async get(productId: string) {
+    if (!idField().safeParse(productId).success || !(await this.db.product.count({ where: { id: productId } }))) throw notFound();
+    return this.db.productPrice.findMany({ where: { productId }, omit: { productId: true }, orderBy: { currencyCode: 'asc' } });
+  }
+
+  async set(actor: Actor, productId: string, body: unknown) {
+    if (!idField().safeParse(productId).success) throw notFound();
+    const { currencyCode, version } = parse(target, body);
+    const { tiers } = parse(priceSchema, body);
+    const describe = (list: PriceTier[]) => list.map((p) => `≥ ${p.minQuantity}: ${p.unitPrice} ${currencyCode}`);
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const product = await tx.product.findUnique({ where: { id: productId } });
+        if (!product) throw notFound();
+        const key = { productId_currencyCode: { productId, currencyCode } };
+        const existing = await tx.productPrice.findUnique({ where: key });
+        if (version !== (existing?.version ?? 0)) throw conflict();
+        const changes = diff({ prices: describe((existing?.tiers ?? []) as unknown as PriceTier[]) }, { prices: describe(tiers) });
+        if (Object.keys(changes).length === 0) return { version };
+        const data = { tiers, updatedByName: actor.name };
+        if (!existing) {
+          const currency = await tx.currency.findUnique({ where: { code: currencyCode } });
+          if (!currency?.active) throw fieldError('currencyCode', 'reference');
+          await tx.productPrice.create({ data: { productId, currencyCode, ...data } });
+        } else {
+          const { count } = await tx.productPrice.updateMany({ where: { productId, currencyCode, version }, data: { ...data, version: { increment: 1 } } });
+          if (count === 0) throw conflict();
+        }
+        await writeAudit(tx, actor, {
+          entity: PRODUCT_PRICES,
+          entityId: productId,
+          label: `${product.code} ${product.nameZh}`,
+          action: 'UPDATE',
+          changes,
+        });
+        return { version: version + 1 };
+      });
+    } catch (e) {
+      // 两个人同时第一次填
+      if (isUniqueViolation(e)) throw conflict();
+      throw e;
+    }
+  }
+}
+
+@Controller('product-prices')
+export class PricesController {
+  constructor(private readonly prices: PricesService) {}
+
+  @Need('product.view', 'quotation.view')
+  @Get(':id')
+  get(@Param('id') id: string) {
+    return this.prices.get(id);
+  }
+
+  @Need('sales.price')
+  @Patch(':id')
+  set(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
+    return this.prices.set(actor, id, body);
+  }
+}
