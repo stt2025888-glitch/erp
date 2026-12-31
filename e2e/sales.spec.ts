@@ -186,7 +186,7 @@ test('变更:单价 0 的赠品要审批,老板看到改了什么,通过后成�
   await expect(boss.getByText('变更待审批')).toBeVisible();
   await boss.getByText('Nordwind Handels GmbH').first().click();
   await expect(drawer(boss).getByText(/× 20 PCS @ 0/)).toBeVisible();
-  await expect(drawer(boss).getByText(/信用额度 1,000,000 USD，加上这张占用/)).toBeVisible();
+  await expect(drawer(boss).getByText(/信用额度 1,000,000 USD，加上这张占用 [\d,.]+ USD/)).toBeVisible();
   await shot(boss, '审批变更');
   await button(boss, '通过').click();
   await confirm(boss, '通过');

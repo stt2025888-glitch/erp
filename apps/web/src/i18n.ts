@@ -1563,7 +1563,7 @@ export const translator =
   (locale: Locale): T =>
   (key, params) =>
     Object.entries(params ?? {}).reduce(
-      (text, [name, value]) => text.replace(`{${name}}`, () => String(value)),
+      (text, [name, value]) => text.replaceAll(`{${name}}`, () => String(value)),
       dictionaries[locale][key],
     );
 
