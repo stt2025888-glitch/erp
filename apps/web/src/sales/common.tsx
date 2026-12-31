@@ -7,6 +7,17 @@ import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 
 export const localToday = () => dayjs().format('YYYY-MM-DD');
 
+/** 超过这么多天没更新的汇率要提醒:单据自动用最新的一条,太旧了金额就不准 */
+export const STALE_DAYS = 30;
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+/** 单据用的汇率比单据日期早太多时提醒 */
+export function OldRate({ rateDate, date }: { rateDate: string | null; date?: string | null }) {
+  const { t } = useI18n();
+  const days = rateDate && date ? daysBetween(rateDate, date) : 0;
+  return days > STALE_DAYS ? <small className="rate-stale block">{t('sales.rateStale', { n: days })}</small> : null;
+}
+
 export function SalesStatusTag({ status }: { status: SalesStatus }) {
   const { t } = useI18n();
   const tone = { DRAFT: 'draft', PENDING: 'wait', EFFECTIVE: 'on', DONE: 'done', VOID: 'off' }[status];

@@ -164,10 +164,8 @@ export class InquiriesService {
       if (row.version !== version) throw conflict();
       if (row.status !== 'OPEN' && !(row.status === 'QUOTED' && row.quotation?.status === 'VOID')) throw new AppError(422, 'salesStatus');
       if (!row.customerId) throw new AppError(422, 'inquiryNoCustomer');
-      const [c, company] = await Promise.all([
-        tx.customer.findUniqueOrThrow({ where: { id: row.customerId } }),
-        tx.company.findUniqueOrThrow({ where: { id: 1 } }),
-      ]);
+      const c = await tx.customer.findUniqueOrThrow({ where: { id: row.customerId } });
+      const company = await tx.company.findUniqueOrThrow({ where: { id: 1 } });
       const address = (c.addresses as { consignee?: string; address?: string }[])[0];
       const input = parse(salesSchema, {
         date,

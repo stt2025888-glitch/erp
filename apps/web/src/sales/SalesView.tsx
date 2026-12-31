@@ -4,6 +4,7 @@ import type { Row } from '../api';
 import { countryName } from '../countries';
 import { localName, useI18n } from '../i18n';
 import { grouped, Info, ProductMark, TitleCell } from '../ui';
+import { OldRate } from './common';
 
 /** 只看不改的单据内容。现在的内容、旧版本和等待审批的变更都用它显示 */
 export function SalesView({ kind, doc, ordered }: { kind: SalesKind; doc: Row; ordered?: Record<string, string> }) {
@@ -106,9 +107,13 @@ export function SalesView({ kind, doc, ordered }: { kind: SalesKind; doc: Row; o
           ]}
           total={money(doc.total)}
           note={
-            doc.baseTotal !== null && doc.currencyCode !== doc.baseCurrencyCode
-              ? `${t('sales.inBase')} ${grouped(doc.baseTotal)} ${doc.baseCurrencyCode} · ${t('sales.rateLine', { rate: doc.rate, date: doc.rateDate })}`
-              : undefined
+            doc.baseTotal !== null && doc.currencyCode !== doc.baseCurrencyCode ? (
+              <>
+                {`${t('sales.inBase')} ${grouped(doc.baseTotal)} ${doc.baseCurrencyCode} · ${t('sales.rateLine', { rate: doc.rate, date: doc.rateDate })}`}
+                {/* 生效后汇率不再变,只在还能改的时候提醒 */}
+                {['DRAFT', 'PENDING'].includes(doc.status) && <OldRate rateDate={doc.rateDate} date={doc.date} />}
+              </>
+            ) : undefined
           }
         />
       </section>

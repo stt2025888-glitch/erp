@@ -8,7 +8,7 @@ import { Db, type Tx } from '../db.js';
 import { conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma, type CustomerFollowUp } from '../generated/prisma/client.js';
 
-// 客户跟进记录。每次联系写一条,写错了作废重写。规则见 docs/sales.md
+// 客户跟进记录。每次联系写一条,写错了作废重写。规则见 docs/phase-1.md
 
 const createInput = z.object({ id: idField(), customerId: idField() });
 const voidInput = z.object({ version: z.number().int().min(1) });

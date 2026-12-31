@@ -159,6 +159,26 @@ test('老板设标准售价,按数量分两档', async () => {
   await boss.goto('/products?q=TB-750');
 });
 
+test('批量调价:先看新旧价格,涨 25% 再降 20% 回到原价', async () => {
+  const modal = boss.locator('.ant-modal');
+  for (const [way, percent, before, after] of [['涨', '25', '3.35', '4.1875'], ['降', '20', '4.1875', '3.35']] as const) {
+    await boss.goto('/products');
+    await boss.getByRole('button', { name: /批量调价$/ }).click();
+    await modal.getByRole('combobox', { name: '币种' }).fill('USD');
+    await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'USD' }).click();
+    await modal.getByText(way, { exact: true }).click();
+    await modal.getByLabel('百分比').fill(percent);
+    await modal.getByRole('combobox', { name: '保留小数位' }).click();
+    await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '4' }).click();
+    await expect(modal.getByText(before)).toBeVisible();
+    await expect(modal.getByText(`→ ${after}`)).toBeVisible();
+    if (way === '涨') await shot(boss, '批量调价');
+    await modal.getByRole('button', { name: '调整 1 个产品' }).click();
+    await expect(boss.getByText('已调整 1 个产品的标准售价')).toBeVisible();
+  }
+  await boss.goto('/products?q=TB-750');
+});
+
 test('业务员新建报价单:选客户带出条件,实时算合计', async () => {
   await sales.goto('/quotations');
   await expect(sales.getByRole('link', { name: '成本和利润率' })).toHaveCount(0);
@@ -184,6 +204,7 @@ test('业务员新建报价单:选客户带出条件,实时算合计', async () 
   await drawer(sales).getByLabel('金额').fill('300');
   await expect(drawer(sales).locator('.totals .grand')).toContainText('23,150 USD'); // 15500 + 7350 + 300
   await expect(drawer(sales).locator('.totals')).toContainText(/CNY/);
+  await expect(drawer(sales).getByText(/这个汇率比单据日期早 \d+ 天/)).toBeVisible();
   await expect(drawer(sales).getByText('必填')).toHaveCount(0); // 填好的格子不再标红
   await shot(sales, '新建报价单');
   await button(sales, '保存').click();
@@ -520,6 +541,12 @@ test('样品单:登记、寄出、客户反馈、再寄一次', async () => {
   await modal.getByRole('button', { name: '保存' }).click();
   await expect(drawer(sales).getByText('杯盖太松，请改紧一点')).toBeVisible();
   await shot(sales, '样品单');
+  const [slip] = await Promise.all([sales.context().waitForEvent('page'), drawer(sales).getByRole('link', { name: /打印$/ }).click()]);
+  await expect(slip.getByText('SAMPLE DELIVERY NOTE')).toBeVisible();
+  await expect(slip.getByText('1234567890')).toBeVisible();
+  await expect(slip.getByText('这些样品没有英文名称：新款杯盖')).toBeVisible();
+  await shot(slip, '寄样单');
+  await slip.close();
   await button(sales, '再寄一次').click();
   await expect(drawer(sales).getByLabel('名称', { exact: true }).nth(1)).toHaveValue('新款杯盖');
   await button(sales, '保存').click();

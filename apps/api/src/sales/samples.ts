@@ -111,12 +111,21 @@ export class SamplesService {
       VOID: { status: 'VOID' },
       ALL: { status: { not: 'VOID' } },
     };
+    // 样品内容存成 JSON,按名称和编号找要用 SQL。看不看得到由下面的条件决定
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const byItem = q
+      ? await this.db.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Sample" WHERE EXISTS (
+            SELECT 1 FROM jsonb_array_elements(items) x
+            WHERE concat_ws(' ', x->>'productCode', x->>'name', x->>'nameEn') ILIKE ${like}
+          ) ORDER BY date DESC LIMIT 5000`
+      : [];
     const where: Prisma.SampleWhereInput = {
       customer: ownerScope(actor, 'customer'),
       customerId,
       AND: [
         views[status],
-        q ? { OR: [{ code: contains }, { customerName: contains }, { customerCode: contains }, { trackingNo: contains }] } : {},
+        q ? { OR: [{ code: contains }, { customerName: contains }, { customerCode: contains }, { trackingNo: contains }, { id: { in: byItem.map((s) => s.id) } }] } : {},
         productId ? { items: { array_contains: [{ productId }] } } : {},
       ],
     };
@@ -134,11 +143,16 @@ export class SamplesService {
 
   async get(actor: Actor, id: string) {
     const row = await this.find(this.db, actor, id);
-    const [previous, next] = await Promise.all([
+    const [previous, next, company] = await Promise.all([
       row.previousId ? this.db.sample.findUnique({ where: { id: row.previousId }, select: { id: true, code: true } }) : null,
       this.db.sample.findMany({ where: { previousId: id, status: { not: 'VOID' } }, select: { id: true, code: true }, orderBy: { code: 'asc' } }),
+      // 打印寄样单的抬头。寄样单不是正式单据,用公司现在的
+      this.db.company.findUniqueOrThrow({
+        where: { id: 1 },
+        select: { nameZh: true, nameEn: true, addressZh: true, addressEn: true, phone: true, email: true, logoId: true },
+      }),
     ]);
-    return { ...serialize(row), previous, next };
+    return { ...serialize(row), previous, next, seller: { ...company, logoId: company.logoId ?? '' } };
   }
 
   async history(actor: Actor, id: string) {

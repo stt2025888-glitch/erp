@@ -398,6 +398,14 @@ describe('收款', () => {
     ok(await pay(o, '750'));
     expect(await state(o)).toMatchObject({ received: '1050', outstanding: '-50' });
 
+    // 同一个水单号登记在两张订单上:两边都提醒,不拦住;看不到的客户不提醒
+    const again = await effective('orders', { lines: [line('10', '10')] });
+    const second = ok(await pay(again, '10', { reference: 'tt-1' }));
+    expect((await state(again)).items[0].sameReference).toEqual([o.code]);
+    expect((await state(o)).items.map((r: Json) => r.sameReference)).toEqual([[again.code], []]);
+    ok(await finance.post(`/sales-receipts/${second.id}/void`, { version: 1, reason: '重复' }));
+    expect((await state(o)).items[0].sameReference).toEqual([]);
+
     // 有收款的订单不能作废
     expect((await act('orders', o, 'VOID', sales, '取消')).body.code).toBe('orderHasReceipts');
     expect((await finance.post(`/sales-receipts/${first.id}/void`, { version: 1 })).status).toBe(422);
@@ -622,6 +630,28 @@ describe('复制和上次的价格', () => {
 });
 
 describe('标准售价和客户货号', () => {
+  it('批量调价:全部一起改,重复提交不会涨两次,变成 0 的不让存', async () => {
+    const [a, b] = [await app.boss.make('products', product()), await app.boss.make('products', product())];
+    ok(await set(app.boss, a.id, [tier('1', '3.33'), tier('1000', '2.8')], 0, 'EUR'));
+    ok(await set(app.boss, b.id, [tier('1', '0.05')], 0, 'EUR'));
+    const adjust = (body: Json, who: Client = app.boss) => who.post('/product-prices/adjust', { currencyCode: 'EUR', direction: 'UP', percent: '5', decimals: 2, ...body });
+    const both = [{ productId: a.id, version: 1 }, { productId: b.id, version: 1 }];
+    const prices = async (id: string) => ok(await app.boss.get(`/product-prices/${id}`))[0].tiers.map((x: Json) => x.unitPrice);
+    expect((await adjust({ products: both }, sales)).status).toBe(403);
+    expect((await sales.get('/product-prices/adjust?currencyCode=EUR')).status).toBe(403);
+    expect(fieldCode(await adjust({ products: both, percent: '0' }), 'percent')).toBe('positive');
+    expect(fieldCode(await adjust({ products: both, percent: '101' }), 'percent')).toBe('range');
+    expect((await adjust({ products: both, direction: 'DOWN', percent: '95' })).body.code).toBe('priceAdjustZero');
+    expect(await prices(a.id)).toEqual(['3.33', '2.8']); // 一个不行就都不改
+    const twice = await Promise.all([adjust({ products: both }), adjust({ products: both.toReversed() })]);
+    expect(twice.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await prices(a.id)).toEqual(['3.5', '2.94']);
+    expect(await prices(b.id)).toEqual(['0.05']); // 0.0525 保留两位还是 0.05
+    const list = ok(await app.boss.get('/product-prices/adjust?currencyCode=EUR')).items;
+    expect(list.find((x: Json) => x.product.id === a.id)).toMatchObject({ version: 2, product: { code: a.code } });
+    expect(ok(await app.boss.get('/audit?entity=product-prices')).items[0]).toMatchObject({ entityId: a.id, changes: { prices: [['≥ 1: 3.33 EUR', '≥ 1000: 2.8 EUR'], ['≥ 1: 3.5 EUR', '≥ 1000: 2.94 EUR']] } });
+  });
+
   const set = (who: Client, id: string, tiers: Json[], version = 0, currencyCode = 'USD') =>
     who.patch(`/product-prices/${id}`, { currencyCode, version, tiers });
   const tier = (minQuantity: string, unitPrice: string) => ({ minQuantity, unitPrice });
@@ -688,6 +718,11 @@ describe('样品单', () => {
     expect(twice.map((r) => r.status)).toEqual([201, 201]);
     expect(twice[0]!.body).toMatchObject({ id: input.id, status: 'PREPARING', items: [{ name: '新款杯盖' }, { productCode: p.code, name: p.nameZh, unitCode: p.unitCode }] });
     expect(ok(await sales.get(`/samples?productId=${p.id}`)).items.map((s: Json) => s.id)).toEqual([input.id]);
+    // 按样品名称和产品编号也找得到,别的业务员看不到
+    const found = async (q: string, who: Client = sales) => ok(await who.get(`/samples?q=${encodeURIComponent(q)}`)).items.map((s: Json) => s.id);
+    expect(await found('款杯')).toContain(input.id);
+    expect(await found(p.code)).toEqual([input.id]);
+    expect(await found(p.code, other)).toEqual([]);
 
     const step = (name: string, version: number, body: Json, who: Client = sales) => who.post(`/samples/${input.id}/${name}`, { version, ...body });
     expect((await step('feedback', 1, { feedbackDate: today, result: 'APPROVED' })).body.code).toBe('salesStatus');
@@ -797,7 +832,7 @@ describe('询盘', () => {
     const id = randomUUID();
     const results = await Promise.all([quote(2, id), quote(2, id), quote(2)]);
     const made = await app.db.inquiry.findUniqueOrThrow({ where: { id: input.id } });
-    // 哪一张先做成不一定:同一个 id 的两次都算成功,另一张被拦下
+    // 哪一个先到都可能:先到的那个 id 重复提交也算成功,另一个 id 得到 conflict
     expect(results.map((r) => r.status)).toEqual(made.quotationId === id ? [200, 200, 409] : [409, 409, 200]);
     expect(await app.db.salesDocument.count({ where: { customerId: c.id } })).toBe(1);
     expect(made).toMatchObject({ status: 'QUOTED', version: 3 });

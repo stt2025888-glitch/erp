@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Injectable, Param, Patch, Query } from '@nestjs/common';
-import { currencyCode as currencyField, id as idField, priceSchema, type PriceTier } from '@erp/shared';
+import { Body, Controller, Get, HttpCode, Injectable, Param, Patch, Post, Query } from '@nestjs/common';
+import { currencyCode as currencyField, id as idField, adjustPrice, isZero, PRICE_ADJUST_MAX, priceAdjustSchema, priceSchema, type PriceTier } from '@erp/shared';
 import { z } from 'zod';
 import { diff, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { Db } from '../db.js';
-import { conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
+import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
 
 // 产品的标准售价,每种币种可以按数量分几档。只给报价时参考,不自动改单据。规则见 docs/sales.md
 
@@ -12,6 +12,8 @@ const PRODUCT_PRICES = 'product-prices';
 /** 还没设过的币种 version 是 0 */
 const target = z.object({ currencyCode: currencyField(), version: z.number().int().min(0) });
 const catalogQuery = z.object({ q: z.string().trim().max(100).default(''), currencyCode: currencyField().optional() });
+const adjustQuery = z.object({ currencyCode: currencyField() });
+const describe = (list: PriceTier[], currencyCode: string) => list.map((p) => `≥ ${p.minQuantity}: ${p.unitPrice} ${currencyCode}`);
 /** 一次最多印这么多个产品 */
 const CATALOG_MAX = 200;
 
@@ -52,6 +54,50 @@ export class PricesService {
     return { seller: { ...company, logoId: company.logoId ?? '' }, items: items.map(({ prices, ...p }) => ({ ...p, tiers: prices[0]?.tiers ?? [] })), total };
   }
 
+  /** 批量调价要选的:启用的产品里,设了这种币种标准售价的 */
+  async adjustable(query: unknown) {
+    const { currencyCode } = parse(adjustQuery, query);
+    const where = { currencyCode, tiers: { not: [] }, product: { active: true } };
+    const [items, total] = await Promise.all([
+      this.db.productPrice.findMany({
+        where,
+        select: { tiers: true, version: true, product: { select: { id: true, code: true, nameZh: true, nameEn: true, type: true, unitCode: true, imageId: true } } },
+        orderBy: { product: { code: 'asc' } },
+        take: PRICE_ADJUST_MAX,
+      }),
+      this.db.productPrice.count({ where }),
+    ]);
+    return { items, total };
+  }
+
+  /** 要么全部改好,要么都不改。重复提交时 version 已经变了,不会涨两次 */
+  async adjust(actor: Actor, body: unknown) {
+    const { products, currencyCode, ...rule } = parse(priceAdjustSchema, body);
+    return this.db.$transaction(
+      async (tx) => {
+        // 固定顺序,两个人同时调价时不会互相等
+        for (const { productId, version } of products.toSorted((a, b) => (a.productId < b.productId ? -1 : 1))) {
+          const row = await tx.productPrice.findUnique({ where: { productId_currencyCode: { productId, currencyCode } }, include: { product: true } });
+          if (!row) throw notFound();
+          const before = row.tiers as unknown as PriceTier[];
+          const tiers = before.map((x) => ({ ...x, unitPrice: adjustPrice(x.unitPrice, rule) }));
+          if (tiers.some((x) => isZero(x.unitPrice))) throw new AppError(422, 'priceAdjustZero');
+          if (!priceSchema.safeParse({ tiers }).success) throw new AppError(422, 'priceAdjustRange');
+          const { count } = await tx.productPrice.updateMany({
+            where: { productId, currencyCode, version },
+            data: { tiers, updatedByName: actor.name, version: { increment: 1 } },
+          });
+          if (count === 0) throw conflict();
+          const changes = diff({ prices: describe(before, currencyCode) }, { prices: describe(tiers, currencyCode) });
+          if (Object.keys(changes).length === 0) continue; // 小数位太少,四舍五入后没变
+          await writeAudit(tx, actor, { entity: PRODUCT_PRICES, entityId: productId, label: `${row.product.code} ${row.product.nameZh}`, action: 'UPDATE', changes });
+        }
+        return { count: products.length };
+      },
+      { timeout: 30_000 },
+    );
+  }
+
   /** 算利润率用的参考成本,和各币种最新的汇率 */
   async cost(productId: string) {
     if (!idField().safeParse(productId).success) throw notFound();
@@ -71,7 +117,6 @@ export class PricesService {
     if (!idField().safeParse(productId).success) throw notFound();
     const { currencyCode, version } = parse(target, body);
     const { tiers } = parse(priceSchema, body);
-    const describe = (list: PriceTier[]) => list.map((p) => `≥ ${p.minQuantity}: ${p.unitPrice} ${currencyCode}`);
     try {
       return await this.db.$transaction(async (tx) => {
         const product = await tx.product.findUnique({ where: { id: productId } });
@@ -79,7 +124,7 @@ export class PricesService {
         const key = { productId_currencyCode: { productId, currencyCode } };
         const existing = await tx.productPrice.findUnique({ where: key });
         if (version !== (existing?.version ?? 0)) throw conflict();
-        const changes = diff({ prices: describe((existing?.tiers ?? []) as unknown as PriceTier[]) }, { prices: describe(tiers) });
+        const changes = diff({ prices: describe((existing?.tiers ?? []) as unknown as PriceTier[], currencyCode) }, { prices: describe(tiers, currencyCode) });
         if (Object.keys(changes).length === 0) return { version };
         const data = { tiers, updatedByName: actor.name };
         if (!existing) {
@@ -115,6 +160,19 @@ export class PricesController {
   @Get('catalog')
   catalog(@Query() query: unknown) {
     return this.prices.catalog(query);
+  }
+
+  @Need('sales.price')
+  @Get('adjust')
+  adjustable(@Query() query: unknown) {
+    return this.prices.adjustable(query);
+  }
+
+  @Need('sales.price')
+  @Post('adjust')
+  @HttpCode(200)
+  adjust(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    return this.prices.adjust(actor, body);
   }
 
   @Need('product.view', 'quotation.view')

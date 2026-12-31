@@ -98,11 +98,28 @@ export class ReceiptsService {
       // 草稿和作废的订单不在应收里
       total: order.total.toFixed(), payable: order.total.toFixed(), deposit: '0', received: '0', refunded: '0', credited: '0', outstanding: '0', dueDate: null, overdue: '0',
     };
+    // 同一个水单号录了两次,多半是重复登记。只提醒,因为一笔钱也会付几张订单
+    const references = [...new Set(items.filter((r) => r.status === 'VALID' && r.reference).map((r) => r.reference))];
+    const same = references.length
+      ? await this.db.salesReceipt.findMany({
+          where: {
+            status: 'VALID',
+            OR: references.map((v) => ({ reference: { equals: v, mode: 'insensitive' as const } })),
+            document: { customer: ownerScope(actor, 'customer') },
+          },
+          select: { id: true, reference: true, document: { select: { code: true } } },
+          orderBy: { createdAt: 'asc' },
+        })
+      : [];
+    const sameReference = (r: (typeof items)[number]) =>
+      r.status === 'VALID' && r.reference
+        ? [...new Set(same.filter((x) => x.id !== r.id && x.reference.toLowerCase() === r.reference.toLowerCase()).map((x) => x.document.code))]
+        : [];
     return {
       currencyCode: order.currencyCode,
       depositPercent: (order.paymentTerm as { depositPercent?: string } | null)?.depositPercent ?? '0',
       total, payable, deposit, received, refunded, credited, outstanding, dueDate, overdue,
-      items: items.map((r) => serialize(r)),
+      items: items.map((r) => ({ ...serialize(r), sameReference: sameReference(r) })),
       refunds: refunds.map((r) => serialize(r)),
     };
   }

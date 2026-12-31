@@ -117,7 +117,15 @@ export function Receipts({ order }: { order: Row }) {
                 ),
               },
               { title: t('f.bankAccountId'), dataIndex: 'bank' },
-              { title: t('f.reference'), render: (_, r) => [r.reference, r.remark ?? r.reason].filter(Boolean).join(' · ') },
+              {
+                title: t('f.reference'),
+                render: (_, r) => (
+                  <>
+                    {[r.reference, r.remark ?? r.reason].filter(Boolean).join(' · ')}
+                    {r.sameReference?.length > 0 && <small className="late block">{t('receipt.sameReference', { codes: r.sameReference.join(t('ui.comma')) })}</small>}
+                  </>
+                ),
+              },
               {
                 title: t('receipt.by'),
                 render: (_, r) => (r.status === 'VOID' ? t('receipt.voided', { name: r.voidedByName, reason: r.voidReason }) : r.createdByName),
