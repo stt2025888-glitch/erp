@@ -605,6 +605,11 @@ describe('标准售价和客户货号', () => {
     expect(ok(await finance.get(`/product-prices/${p.id}/cost`))).toMatchObject({ baseCurrencyCode: 'CNY', cost: '14', rates: { CNY: '1', USD: expect.any(String) } });
     expect((await sales.get(`/product-prices/${p.id}/cost`)).status).toBe(403);
 
+    const catalog = ok(await sales.get(`/product-prices/catalog?currencyCode=USD&q=${p.code}`));
+    expect(catalog.items).toMatchObject([{ code: p.code, tiers: [] }]);
+    expect(JSON.stringify(catalog)).not.toMatch(/cost/i);
+    expect((await shipping.get('/product-prices/catalog')).status).toBe(403);
+
     expect(standardPrice([tier('100', '3.1'), tier('1000', '2.8')], '99.5')).toBeNull();
     expect(standardPrice([tier('100', '3.1'), tier('1000', '2.8')], '999')).toBe('3.1');
     expect(standardPrice([tier('100', '3.1'), tier('1000', '2.8')], '1000.0')).toBe('2.8');

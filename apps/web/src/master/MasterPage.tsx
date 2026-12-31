@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { EditOutlined, ImportOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { EditOutlined, ImportOutlined, PictureOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useLocation, useSearchParams } from 'react-router';
@@ -87,6 +87,11 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   return (
     <>
       <PageHead title={t(resource)} note={list.data && t('ui.total', { n: list.data.total })}>
+        {resource === 'products' && allowed('quotation.view') && (
+          <Button icon={<PictureOutlined />} href={`/print/catalog?${new URLSearchParams({ q: params.get('q') ?? '' })}`} target="_blank">
+            {t('catalog.open')}
+          </Button>
+        )}
         {isImportable(resource) && <ExportButton name={resource} query={query} />}
         {canEdit && isImportable(resource) && (
           <Button icon={<ImportOutlined />} onClick={() => setImporting(true)}>

@@ -35,6 +35,7 @@ import { SamplesPage } from './sales/SamplesPage';
 import { TargetsPage } from './sales/TargetsPage';
 import { SalesStatsPage } from './sales/SalesStatsPage';
 import { SalesPrint } from './sales/SalesPrint';
+import { CatalogPrint } from './sales/CatalogPrint';
 import { StatementPrint } from './sales/StatementPrint';
 import { Monogram } from './ui';
 
@@ -150,6 +151,7 @@ export function Root() {
   if (me.data.mustChangePassword) return <ChangePassword forced />;
   return (
     <Routes>
+      <Route path="/print/catalog" element={<CatalogPrint />} />
       <Route path="/print/statement/:id" element={<StatementPrint />} />
       <Route path="/print/:kind/:id" element={<SalesPrint />} />
       <Route path="*" element={<Shell />} />

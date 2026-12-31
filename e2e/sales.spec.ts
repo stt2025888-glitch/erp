@@ -150,6 +150,13 @@ test('老板设标准售价,按数量分两档', async () => {
   await expect(drawer(boss).getByText(/^王总 改于/)).toBeVisible();
   await expect(drawer(boss).getByText(/^利润率 .*%$/).first()).toBeVisible();
   await shot(boss, '标准售价');
+  await boss.goto('/products');
+  const [catalog] = await Promise.all([boss.context().waitForEvent('page'), boss.getByRole('link', { name: '产品目录' }).click()]);
+  await catalog.goto('/print/catalog?currency=USD');
+  await expect(catalog.getByText('USD 3.35')).toBeVisible();
+  if (SHOTS) await catalog.locator('.sheet').screenshot({ path: `${SHOTS}/产品目录.png` });
+  await catalog.close();
+  await boss.goto('/products?q=TB-750');
 });
 
 test('业务员新建报价单:选客户带出条件,实时算合计', async () => {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Injectable, Param, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Injectable, Param, Patch, Query } from '@nestjs/common';
 import { currencyCode as currencyField, id as idField, priceSchema, type PriceTier } from '@erp/shared';
 import { z } from 'zod';
 import { diff, writeAudit, type Actor } from '../audit.js';
@@ -11,6 +11,9 @@ import { conflict, fieldError, isUniqueViolation, notFound, parse } from '../err
 const PRODUCT_PRICES = 'product-prices';
 /** 还没设过的币种 version 是 0 */
 const target = z.object({ currencyCode: currencyField(), version: z.number().int().min(0) });
+const catalogQuery = z.object({ q: z.string().trim().max(100).default(''), currencyCode: currencyField().optional() });
+/** 一次最多印这么多个产品 */
+const CATALOG_MAX = 200;
 
 @Injectable()
 export class PricesService {
@@ -19,6 +22,34 @@ export class PricesService {
   async get(productId: string) {
     if (!idField().safeParse(productId).success || !(await this.db.product.count({ where: { id: productId } }))) throw notFound();
     return this.db.productPrice.findMany({ where: { productId }, omit: { productId: true }, orderBy: { currencyCode: 'asc' } });
+  }
+
+  /** 给客户看的产品目录:启用的成品,加上选的币种的标准售价。不含成本 */
+  async catalog(query: unknown) {
+    const { q, currencyCode } = parse(catalogQuery, query);
+    const contains = { contains: q, mode: 'insensitive' as const };
+    const where = {
+      active: true,
+      type: 'FINISHED',
+      ...(q && { OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }, { specEn: contains }] }),
+    };
+    const [items, total, company] = await Promise.all([
+      this.db.product.findMany({
+        where,
+        select: {
+          id: true, code: true, nameZh: true, nameEn: true, spec: true, specEn: true, unitCode: true, imageId: true, qtyPerCarton: true, cartonVolume: true, cartonGrossWeight: true,
+          prices: { where: { currencyCode: currencyCode ?? '' }, select: { tiers: true } },
+        },
+        orderBy: { code: 'asc' },
+        take: CATALOG_MAX,
+      }),
+      this.db.product.count({ where }),
+      this.db.company.findUniqueOrThrow({
+        where: { id: 1 },
+        select: { nameZh: true, nameEn: true, addressZh: true, addressEn: true, phone: true, email: true, logoId: true },
+      }),
+    ]);
+    return { seller: { ...company, logoId: company.logoId ?? '' }, items: items.map(({ prices, ...p }) => ({ ...p, tiers: prices[0]?.tiers ?? [] })), total };
   }
 
   /** 算利润率用的参考成本,和各币种最新的汇率 */
@@ -79,6 +110,12 @@ export class PricesService {
 @Controller('product-prices')
 export class PricesController {
   constructor(private readonly prices: PricesService) {}
+
+  @Need('product.view', 'quotation.view')
+  @Get('catalog')
+  catalog(@Query() query: unknown) {
+    return this.prices.catalog(query);
+  }
 
   @Need('product.view', 'quotation.view')
   @Get(':id')
