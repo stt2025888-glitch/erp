@@ -20,6 +20,8 @@ export const PERMISSION_MODULES = {
     'order.edit': { needs: ['order.view'] },
     'order.complete': { needs: ['order.view'], sensitive: true }, // 标记已完成。完成后释放客户的信用额度
     'order.receipt': { needs: ['order.view'], sensitive: true }, // 登记和作废收款。能看订单的人都看得到收了多少
+    'sample.view': {}, // 样品单,范围跟客户一样
+    'sample.edit': { needs: ['sample.view'] }, // 登记样品、寄出和客户反馈
     'sales.approve': { sensitive: true }, // 审批报价、订单和变更
     'sales.target': { needs: ['order.view', 'customer.view', 'customer.viewAll'], sensitive: true }, // 设置业务员每个月的销售目标
     'sales.price': { needs: ['quotation.view', 'product.view'], sensitive: true }, // 设置产品的标准售价。能看报价单和产品的人都看得到

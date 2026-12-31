@@ -30,6 +30,7 @@ import { StatsPage } from './quality/StatsPage';
 import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
+import { SamplesPage } from './sales/SamplesPage';
 import { TargetsPage } from './sales/TargetsPage';
 import { SalesStatsPage } from './sales/SalesStatsPage';
 import { SalesPrint } from './sales/SalesPrint';
@@ -56,6 +57,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     pages: [
       { key: 'quotations', permission: 'quotation.view', element: <SalesPage key="quotations" kind="quotations" /> },
       { key: 'orders', permission: 'order.view', element: <SalesPage key="orders" kind="orders" /> },
+      { key: 'samples', permission: 'sample.view', element: <SamplesPage /> },
       { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
       { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
       { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },

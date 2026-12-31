@@ -5,6 +5,7 @@ import type { Permission, QualityStatus, SalesStatus } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
 import { localName, useI18n, type Key } from '../i18n';
 import { QualityStatusTag } from '../quality/common';
+import { itemsText, SampleStatusTag } from '../sales/SamplesPage';
 import { SalesStatusTag } from '../sales/common';
 import { grouped } from '../ui';
 
@@ -56,6 +57,18 @@ export function Related({ resource, id }: { resource: 'customers' | 'products'; 
       push: <SalesStatusTag status={r.status as SalesStatus} />,
     }),
   });
+  const samples: Block = {
+    title: 'samples',
+    permission: 'sample.view',
+    path: `/samples?status=ALL&${by}=${id}`,
+    all: by === 'customerId' ? `/samples?status=ALL&customerId=${id}` : undefined,
+    row: (r) => ({
+      to: `/samples?open=${r.id}`,
+      main: by === 'customerId' ? itemsText(r.items) : r.customerName,
+      sub: dot(r.code, r.date, r.trackingNo),
+      push: <SampleStatusTag status={r.status} />,
+    }),
+  };
   const bom = (title: Key, filter: string, all?: string): Block => ({
     title,
     permission: 'bom.view',
@@ -82,8 +95,8 @@ export function Related({ resource, id }: { resource: 'customers' | 'products'; 
   };
   const blocks = (
     resource === 'customers'
-      ? [sales('orders'), sales('quotations'), quality]
-      : [sales('orders'), sales('quotations'), bom('related.boms', 'productId'), bom('related.usedIn', 'componentId', `/boms?componentId=${id}`), quality]
+      ? [sales('orders'), sales('quotations'), samples, quality]
+      : [sales('orders'), sales('quotations'), bom('related.boms', 'productId'), bom('related.usedIn', 'componentId', `/boms?componentId=${id}`), samples, quality]
   ).filter((b) => can(b.permission));
 
   const lists = useQueries({

@@ -307,6 +307,7 @@ model Customer {
   sales             SalesDocument[]
   qualityCases      QualityCase[]
   followUps         CustomerFollowUp[]
+  samples           Sample[]
 
   @@index([ownerId])
 }
@@ -641,6 +642,46 @@ model ProductPrice {
   currency      Currency @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
 
   @@id([productId, currencyCode])
+}
+
+// 样品单。寄出后寄了什么不能再改(触发器保护)。items 抄下当时的品名和规格
+model Sample {
+  id            String    @id @db.Uuid
+  code          String    @unique
+  // PREPARING 准备中;SENT 已寄出;CLOSED 有反馈;VOID 作废
+  status        String    @default("PREPARING")
+  date          DateTime  @db.Date
+  customerId    String    @db.Uuid
+  customerCode  String
+  customerName  String
+  contactName   String    @default("")
+  address       String    @default("")
+  needBy        DateTime? @db.Date
+  // SELLER 我们付;BUYER 客户付
+  samplePayer   String
+  freightPayer  String
+  items         Json
+  remark        String    @default("")
+  // 照哪一张再寄的
+  previousId    String?   @db.Uuid
+  sentDate      DateTime? @db.Date
+  courier       String    @default("")
+  trackingNo    String    @default("")
+  // APPROVED 可以;CHANGE 要修改;REJECTED 不要
+  result        String?
+  feedbackDate  DateTime? @db.Date
+  feedback      String    @default("")
+  voidReason    String    @default("")
+  version       Int       @default(1)
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  previous      Sample?   @relation("again", fields: [previousId], references: [id], onDelete: Restrict)
+  next          Sample[]  @relation("again")
+
+  @@index([customerId])
+  @@index([status, sentDate])
 }
 
 // 报价没成交的原因。每张报价同时最多一条 VALID(部分唯一索引)

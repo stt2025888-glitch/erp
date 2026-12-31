@@ -7,6 +7,7 @@ import { api, useCan, useMe, type Row } from '../api';
 import { isKey, localName, useI18n, type Key } from '../i18n';
 import { TargetBar, useTargets } from '../sales/TargetsPage';
 import { DaysLeft, grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
+import { itemsText } from '../sales/SamplesPage';
 import { DueDate, localToday } from '../quality/common';
 import { QuickSearch } from './QuickSearch';
 
@@ -44,6 +45,7 @@ export function HomePage() {
           <Approvals />
           <Target />
           <ToContact />
+          <WaitingSamples />
           <Deposits />
           <SalesDue />
           <QualityTodo />
@@ -161,7 +163,7 @@ function Head({ title, to }: { title: string; to: string }) {
 const target = (e: AuditEntry) => {
   if (e.entity in RESOURCES || e.entity === 'boms') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'quality-cases') return `/quality-cases?open=${e.entityId}`;
-  if (e.entity === 'quotations' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
+  if (e.entity === 'quotations' || e.entity === 'samples' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
   if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
@@ -275,6 +277,30 @@ function ToContact() {
           <span className="push">
             <DaysLeft date={r.nextDate} />
           </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 样品寄出 14 天还没有反馈,该问问客户了 */
+function WaitingSamples() {
+  const { t } = useI18n();
+  const today = localToday();
+  const allowed = useCan()('sample.edit');
+  const list = useQuery({
+    queryKey: ['samples', 'home', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/samples?status=WAITING&pageSize=5&today=${today}`),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('sample.home')} (${list.data.total})`} to="/samples?status=WAITING" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/samples?open=${r.id}`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${itemsText(r.items)}`} />
+          <span className="push num muted">{t('sample.sentOn', { date: r.sentDate })}</span>
         </Link>
       ))}
     </section>

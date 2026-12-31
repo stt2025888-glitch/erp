@@ -203,6 +203,10 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .price-row .ant-input-number, .price-row > span, .price-row > b { width: 200px; }
 .price-foot { display: flex; align-items: center; gap: 14px; padding-bottom: 18px; }
 .price-foot .push { margin-left: auto; }
+.sample-row { display: grid; grid-template-columns: 1.4fr 1.2fr 80px 110px 1fr 32px; gap: 0 12px; align-items: center; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.sample-row .ant-form-item { margin-bottom: 14px; min-width: 0; }
+.sample-row .ant-input-number { width: 100%; }
+@media (max-width: 760px) { .sample-row { grid-template-columns: 1fr 1fr; } }
 .plain-list { margin: 0; padding: 0; list-style: none; }
 .balance { display: flex; flex-wrap: wrap; gap: 4px 24px; padding-bottom: 18px; }
 .balance .late { color: #b0452f; }
