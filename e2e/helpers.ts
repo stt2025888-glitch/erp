@@ -11,14 +11,30 @@ export const modal = (page: Page) => page.locator('.ant-modal');
 // 按钮转圈的图标收起来时偶尔还留在页面里(看不见),名称会变成“loading 作废”
 export const confirm = (page: Page, name: string) => modal(page).getByRole('button', { name: new RegExp(`^(loading )?${name}$`) }).click();
 
+/**
+ * 点下拉框里的一项,等它收起来。
+ * 搜索结果变少时,下拉框会从输入框上面整个挪到旁边;正好在按下和松开之间挪走,这一下就点空了,要像人一样再点一次
+ */
+export async function chooseOption(page: Page, search: string) {
+  const list = page.locator('.ant-select-dropdown:visible');
+  let clicked = false;
+  await expect(async () => {
+    if (clicked && (await list.count()) === 0) return;
+    await list.locator('.ant-select-item-option').filter({ hasText: search }).first().click({ timeout: 3000 });
+    clicked = true;
+    await expect(list).toHaveCount(0, { timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+}
+
 /** 在下拉框里搜索并选中 */
 export async function pick(page: Page, label: string, search: string, nth = 0, within = drawer(page)) {
   const box = within.getByRole('combobox', { name: new RegExp(`^\\*?\\s*${label.replace(/[()]/g, '\\$&')}$`) }).nth(nth); // 必填的名称前面有星号
   await box.click();
   if (await box.isEditable()) await box.fill(search);
+  if (!(await box.evaluate((el) => el.closest('.ant-select-multiple') !== null))) return chooseOption(page, search);
+  // 多选的下拉框选完还开着,再点一次会变成取消
   await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
-  // 多选的下拉框选完还开着;单选的会自己关
-  if (await box.evaluate((el) => el.closest('.ant-select-multiple') !== null)) await box.blur();
+  await box.blur();
   await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
 }
 export async function setDate(page: Page, label: string, value: string, within = drawer(page)) {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { chooseOption } from './helpers';
 
 // 业务员从订单登记反馈 → 指派 → 技术套用以前的方案并提交 → 客户不接受 → 再提交 → 结案 → 汇总。单独跑也可以
 test.describe.configure({ mode: 'serial' });
@@ -13,8 +14,7 @@ const confirm = (page: Page, name: string) => page.locator('.ant-modal').getByRo
 const pick = async (page: Page, label: string, search: string, scope = drawer(page)) => {
   await scope.getByRole('combobox', { name: label }).click();
   await scope.getByRole('combobox', { name: label }).fill(search);
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
-  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+  await chooseOption(page, search);
 };
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;

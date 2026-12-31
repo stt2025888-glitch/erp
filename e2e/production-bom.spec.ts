@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { chooseOption } from './helpers';
 
 // 物料清单从头走到尾:录半成品和成品的 BOM → 生效 → 展开 → 加工费 → 新版本。排在 phase1 之后跑,单独跑也可以
 test.describe.configure({ mode: 'serial' });
@@ -13,8 +14,7 @@ const pick = async (label: string, nth: number, search: string) => {
   const box = drawer().getByRole('combobox', { name: label }).nth(nth);
   await box.click();
   if (await box.isEditable()) await box.fill(search);
-  await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
-  await expect(boss.locator('.ant-select-dropdown:visible')).toHaveCount(0); // 等它收起来,免得下一次点到这里
+  await chooseOption(boss, search);
 };
 const confirm = (name: string) => boss.locator('.ant-modal').getByRole('button', { name }).click();
 

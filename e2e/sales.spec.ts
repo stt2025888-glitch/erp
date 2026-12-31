@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { chooseOption } from './helpers';
 
 // 业务员报价 → 低于利润率要审批 → 老板退回、再通过 → 转订单 → 生效 → 变更 → 打印 PI。单独跑也可以
 test.describe.configure({ mode: 'serial' });
@@ -14,8 +15,7 @@ const pick = async (page: Page, label: string, search: string, nth = 0) => {
   const box = drawer(page).getByRole('combobox', { name: label }).nth(nth);
   await box.click();
   if (await box.isEditable()) await box.fill(search);
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
-  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+  await chooseOption(page, search);
 };
 const date = async (page: Page, label: string, value: string) => {
   const box = drawer(page).getByLabel(label);
