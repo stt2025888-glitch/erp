@@ -27,6 +27,7 @@ export const AUDIT_ACCESS = {
   'purchase-orders': ['purchase.view'],
   'purchase-settings': ['purchase.view'],
   shipments: ['shipment.view', 'customer.viewAll'],
+  'customer-returns': ['shipment.view', 'customer.viewAll'],
   payments: ['payment.view'],
   expenses: ['expense.view'],
   'period-lock': ['stock.view'],

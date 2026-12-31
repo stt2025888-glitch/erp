@@ -57,6 +57,12 @@ export function Receipts({ order }: { order: Row }) {
             <dt>{t('receipt.received')}</dt>
             <dd>{money(s.received)}</dd>
           </div>
+          {s.credited !== '0' && (
+            <div>
+              <dt>{t('customer-returns')}</dt>
+              <dd>{money(s.credited)}</dd>
+            </div>
+          )}
           <div>
             <dt>{t(over ? 'receipt.over' : 'receipt.outstanding')}</dt>
             <dd>

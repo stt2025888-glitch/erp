@@ -23,6 +23,8 @@ const listQuery = z.object({
 });
 
 const D = Prisma.Decimal;
+/** 减少应收的退货和扣款:已完成、不补发的(docs/returns.md) */
+export const creditWhere = { return: { status: 'DONE', replace: false } } satisfies Prisma.CustomerReturnLineWhereInput;
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 const serialize = ({ createdById: _, ...r }: SalesReceipt) => ({
   ...r,
@@ -45,6 +47,8 @@ interface Receivable {
   total: string;
   deposit: string;
   received: string;
+  /** 退货和扣款 */
+  credited: string;
   outstanding: string;
   lastDate: string | null;
 }
@@ -61,6 +65,9 @@ export class ReceiptsService {
     const order = await this.sales.find(this.db, actor, 'orders', orderId);
     const items = await this.db.salesReceipt.findMany({ where: { documentId: orderId }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] });
     const received = items.filter((r) => r.status === 'VALID').reduce((s, r) => s.plus(r.amount), new D(0));
+    // 客户退货和扣款直接减少应收。补发的那部分会重新开发票,所以不减
+    const credits = await this.db.customerReturnLine.groupBy({ by: ['orderId'], where: { ...creditWhere, orderId }, _sum: { credit: true } });
+    const credited = credits[0]?._sum.credit ?? new D(0);
     const percent = (order.paymentTerm as { depositPercent?: string } | null)?.depositPercent ?? '0';
     return {
       currencyCode: order.currencyCode,
@@ -68,7 +75,8 @@ export class ReceiptsService {
       depositPercent: percent,
       deposit: order.total.times(percent).div(100).toDecimalPlaces(order.currencyDecimals).toFixed(),
       received: received.toFixed(),
-      outstanding: order.total.minus(received).toFixed(),
+      credited: credited.toFixed(),
+      outstanding: order.total.minus(received).minus(credited).toFixed(),
       items: items.map(serialize),
     };
   }
@@ -172,7 +180,8 @@ export class ReceiptsService {
     const rows = Prisma.sql`
       SELECT * FROM (
         SELECT d.id, d.code, d.status, d.date, d."deliveryDate", d."customerName", u.name AS "ownerName", d."currencyCode",
-               d.total, d.rate, coalesce(r.received, 0) AS received, d.total - coalesce(r.received, 0) AS outstanding, r."lastDate",
+               d.total, d.rate, coalesce(r.received, 0) AS received, coalesce(k.credited, 0) AS credited,
+               d.total - coalesce(r.received, 0) - coalesce(k.credited, 0) AS outstanding, r."lastDate",
                round(d.total * coalesce((d."paymentTerm"->>'depositPercent')::numeric, 0) / 100, d."currencyDecimals") AS deposit
         FROM "SalesDocument" d
         JOIN "Customer" c ON c.id = d."customerId"
@@ -180,6 +189,10 @@ export class ReceiptsService {
         LEFT JOIN (
           SELECT "documentId", sum(amount) AS received, max(date) AS "lastDate" FROM "SalesReceipt" WHERE status = 'VALID' GROUP BY 1
         ) r ON r."documentId" = d.id
+        LEFT JOIN (
+          SELECT l."orderId", sum(l.credit) AS credited FROM "CustomerReturnLine" l JOIN "CustomerReturn" p ON p.id = l."returnId"
+          WHERE p.status = 'DONE' AND NOT p.replace GROUP BY 1
+        ) k ON k."orderId" = d.id
         WHERE d.kind = 'ORDER' AND d.status IN ('EFFECTIVE', 'DONE') AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
           ${customerId ? Prisma.sql`AND d."customerId" = ${customerId}::uuid` : Prisma.empty}
           ${q ? Prisma.sql`AND (d.code ILIKE ${like} OR d."customerName" ILIKE ${like} OR d."customerCode" ILIKE ${like} OR d."customerRef" ILIKE ${like})` : Prisma.empty}
@@ -193,7 +206,7 @@ export class ReceiptsService {
       this.db.$queryRaw<Receivable[]>`
         SELECT id, code, status, date::text, "deliveryDate"::text, "customerName", "ownerName", "currencyCode", "lastDate"::text,
                trim_scale(total)::text AS total, trim_scale(deposit)::text AS deposit,
-               trim_scale(received)::text AS received, trim_scale(outstanding)::text AS outstanding
+               trim_scale(received)::text AS received, trim_scale(credited)::text AS credited, trim_scale(outstanding)::text AS outstanding
         FROM (${rows}) y ORDER BY "deliveryDate" NULLS LAST, code LIMIT ${take ?? pageSize} OFFSET ${take ? 0 : (page - 1) * pageSize}`,
       this.db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM (${rows}) y`,
       this.db.$queryRaw<{ currencyCode: string; outstanding: string }[]>`
@@ -230,7 +243,7 @@ export class ReceiptsService {
     const { nameZh, nameEn, addressZh, addressEn, phone, email, logoId } = company;
     const until = { lte: new Date(`${to}T00:00:00Z`) };
     const order = { kind: 'ORDER', status: { in: ['EFFECTIVE', 'DONE'] }, customerId };
-    const [orders, receipts] = await Promise.all([
+    const [orders, receipts, credits] = await Promise.all([
       this.db.salesDocument.findMany({
         where: { ...order, date: until },
         select: { code: true, customerRef: true, date: true, total: true, currencyCode: true, currencyDecimals: true },
@@ -239,10 +252,18 @@ export class ReceiptsService {
         where: { status: 'VALID', date: until, document: order },
         select: { date: true, amount: true, reference: true, currencyCode: true, document: { select: { code: true, customerRef: true, currencyDecimals: true } } },
       }),
+      this.db.customerReturnLine.findMany({
+        where: { return: { ...creditWhere.return, customerId, doneOn: until }, credit: { gt: 0 } },
+        select: { credit: true, orderCode: true, customerRef: true, return: { select: { code: true, doneOn: true, currencyCode: true, currencyDecimals: true } } },
+      }),
     ]);
     const entries = [
       ...orders.map((o) => ({ ...o, reference: '', debit: o.total, credit: null })),
       ...receipts.map(({ document, amount, ...r }) => ({ ...r, ...document, debit: null, credit: amount })),
+      ...credits.map(({ credit, orderCode, customerRef, return: r }) => ({
+        date: r.doneOn!, code: orderCode, customerRef, reference: `Credit note ${r.code}`,
+        currencyCode: r.currencyCode, currencyDecimals: r.currencyDecimals, debit: null, credit,
+      })),
       // 同一天先列订单再列收款
     ].sort((a, b) => a.date.getTime() - b.date.getTime() || Number(a.debit === null) - Number(b.debit === null) || a.code.localeCompare(b.code));
     const accounts = [...new Set(entries.map((e) => e.currencyCode))].sort().map((currencyCode) => {

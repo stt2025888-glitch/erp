@@ -1190,12 +1190,17 @@ export class SalesService {
       where: { status: 'VALID', documentId: { in: [id, ...open.map((o) => o.id)] } },
       _sum: { amount: true },
     });
-    // 占用的是还没收到的部分。本位币金额按没收的比例算
+    const credits = await tx.customerReturnLine.groupBy({
+      by: ['orderId'],
+      where: { return: { status: 'DONE', replace: false }, orderId: { in: [id, ...open.map((o) => o.id)] } },
+      _sum: { credit: true },
+    });
+    // 占用的是还没收到的部分,减掉退货和扣款。本位币金额按没收的比例算
     const orders = [...open, { id, currencyCode: c.currencyCode, total: c.total, baseTotal: c.baseTotal }].map((o) => {
-      const received = paid.find((p) => p.documentId === o.id)?._sum.amount;
+      const settled = new D(paid.find((p) => p.documentId === o.id)?._sum.amount ?? 0).plus(credits.find((c) => c.orderId === o.id)?._sum.credit ?? 0);
       const total = new D(o.total);
-      if (!received) return { currencyCode: o.currencyCode, total, baseTotal: new D(o.baseTotal!) };
-      const left = D.max(0, total.minus(received));
+      if (settled.isZero()) return { currencyCode: o.currencyCode, total, baseTotal: new D(o.baseTotal!) };
+      const left = D.max(0, total.minus(settled));
       return { currencyCode: o.currencyCode, total: left, baseTotal: total.isZero() ? left : left.times(o.baseTotal!).div(total) };
     });
     // 和额度同币种的直接加,其他的用本位币换算

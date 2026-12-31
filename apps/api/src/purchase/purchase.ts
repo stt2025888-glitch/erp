@@ -636,6 +636,8 @@ export class PurchaseService {
         addressEn: company.addressEn,
         phone: company.phone,
         email: company.email,
+        logoId: company.logoId ?? '',
+        sealId: company.sealId ?? '',
       },
       total: totals.total,
       baseTotal,

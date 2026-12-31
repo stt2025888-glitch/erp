@@ -5,6 +5,7 @@ import { api, useLookups, type Row } from '../api';
 import { countryName } from '../countries';
 import { useI18n, type Key } from '../i18n';
 import { englishDate, fixed, PrintFrame } from '../print';
+import { SheetHead } from '../sales/common';
 import { grouped } from '../ui';
 import { sumOf } from './ShipmentView';
 
@@ -37,13 +38,9 @@ export function ShipmentPrint() {
       missing={missing}
       missingHow={t('shipping.missingHow')}
     >
-      {(d) => (
+      {(d, seal) => (
         <article className="sheet" lang="en">
-          <header>
-            <h1>{d.seller.nameEn || d.seller.nameZh}</h1>
-            <p>{d.seller.addressEn || d.seller.addressZh}</p>
-            <p>{[d.seller.phone && `Tel: ${d.seller.phone}`, d.seller.email && `Email: ${d.seller.email}`].filter(Boolean).join('   ')}</p>
-          </header>
+          <SheetHead seller={d.seller} />
           <h2>{invoice ? 'COMMERCIAL INVOICE' : 'PACKING LIST'}</h2>
           <Parties doc={d} />
           {invoice ? <InvoiceTable doc={d} currencyName={lookups?.currencies.find((c) => c.code === d.currencyCode)?.nameEn ?? d.currencyCode} /> : <PackingTable doc={d} />}
@@ -88,7 +85,10 @@ export function ShipmentPrint() {
           )}
           <footer className="sheet-two keep">
             <div />
-            <div>For and on behalf of the Seller</div>
+            <div>
+              For and on behalf of the Seller
+              {seal}
+            </div>
           </footer>
         </article>
       )}

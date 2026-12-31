@@ -46,6 +46,7 @@ export function HomePage() {
         <Recent />
         <div className="home-side">
           <Approvals />
+          <ReturnApprovals />
           <PurchaseTodo />
           <WarehouseTodo />
           <LateProduction />
@@ -449,12 +450,35 @@ function OverduePayables() {
   );
 }
 
+/** 等同意的客户退货和扣款 */
+function ReturnApprovals() {
+  const { t } = useI18n();
+  const allowed = useCan()('return.approve');
+  const list = useQuery({
+    queryKey: ['customer-returns', 'home-pending'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/customer-returns?status=PENDING&pageSize=3'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('home.returns')} (${list.data.total})`} to="/customer-returns?status=PENDING" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/customer-returns?open=${r.id}`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+        </Link>
+      ))}
+    </section>
+  );
+}
+
 /** 仓库等着收的货和等着出的货,最急的在前 */
 function WarehouseTodo() {
   const { t } = useI18n();
   const can = useCan();
   const kinds = [
     ...(can('shipment.ship') ? ([{ key: 'deliveries', path: '/deliveries', title: 'delivery.open' }] as const) : []),
+    ...(can('shipment.ship') ? ([{ key: 'return-receiving', path: '/return-receiving', title: 'returnReceiving.open' }] as const) : []),
     ...(can('purchase.receive') ? ([{ key: 'receiving', path: '/purchase/receiving', title: 'receiving.open' }] as const) : []),
   ];
   const lists = useQueries({

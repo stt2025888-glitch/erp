@@ -49,7 +49,7 @@ export class CompanyImagesService {
 
   /** 印章只给能打印单据的人和管理公司资料的人看 */
   async image(actor: Actor, id: string) {
-    if (!(['company.view', 'quotation.view', 'order.view'] as const).some((p) => can(actor.permissions, p))) throw forbidden();
+    if (!(['company.view', 'quotation.view', 'order.view', 'purchase.view', 'shipment.view'] as const).some((p) => can(actor.permissions, p))) throw forbidden();
     if (!idField().safeParse(id).success) throw notFound();
     const file = await this.db.companyImage.findUnique({ where: { id } });
     if (!file) throw notFound();

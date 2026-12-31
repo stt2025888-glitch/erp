@@ -59,6 +59,7 @@ export const PERMISSION_MODULES = {
     'shipment.view': {}, // 发货单,范围跟客户一样,看得到售价
     'shipment.edit': { needs: ['shipment.view', 'order.view'] },
     'shipment.ship': { needs: ['stock.view'] }, // 仓库按发货单配货出库,看不到售价
+    'return.approve': { needs: ['shipment.view'], sensitive: true }, // 同意客户退货和扣款
   },
   finance: {
     'payment.view': { needs: ['purchase.view'] }, // 应付和付款记录

@@ -149,6 +149,7 @@ export class DeliveryService {
       const shipment = await this.lock(tx, id, 'SHIPPED');
       const orders = await tx.salesDocument.findMany({ where: { id: { in: shipment.lines.map((l) => l.orderId) } }, select: { status: true } });
       if (orders.some((o) => o.status !== 'EFFECTIVE')) throw new AppError(422, 'orderClosed');
+      if (await tx.customerReturn.findFirst({ where: { shipmentId: id, status: { not: 'VOID' } } })) throw new AppError(422, 'shipmentHasReturns');
       const doc = await tx.stockDocument.findFirstOrThrow({ where: { sourceId: id, kind: 'SHIPMENT', reversalOfId: null, reversedBy: null } });
       const { code } = await reverseStock(tx, actor, doc.id, input);
       await auditStock(tx, actor, doc.id, doc.code, 'REVERSE', input.reason);

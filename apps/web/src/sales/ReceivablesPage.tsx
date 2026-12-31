@@ -146,6 +146,7 @@ export function ReceivablesPage() {
                   <span className="num nowrap">
                     {grouped(r.received)}
                     {r.lastDate && <small className="muted block">{r.lastDate}</small>}
+                    {r.credited !== '0' && <small className="muted block">{t('return.credited', { amount: grouped(r.credited) })}</small>}
                   </span>
                 ),
               },

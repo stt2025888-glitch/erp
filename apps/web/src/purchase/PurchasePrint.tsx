@@ -19,9 +19,10 @@ export function PurchasePrint() {
       name={doc && `${doc.code}${doc.revision > 1 ? ` Rev.${doc.revision}` : ''}`}
       notReady={t('sales.notPrintable')}
     >
-      {(d) => (
+      {(d, seal) => (
         <article className="sheet">
           <header>
+            {d.buyer.logoId && <img src={`/api/company-images/${d.buyer.logoId}`} alt="" />}
             <h1>{d.buyer.nameZh}</h1>
             {d.buyer.nameEn && <p>{d.buyer.nameEn}</p>}
             <p>{d.buyer.addressZh || d.buyer.addressEn}</p>
@@ -105,7 +106,10 @@ export function PurchasePrint() {
             </div>
           )}
           <footer className="sheet-two keep">
-            <div>需方盖章 Buyer</div>
+            <div>
+              需方盖章 Buyer
+              {seal}
+            </div>
             <div>供方盖章 Supplier</div>
           </footer>
         </article>

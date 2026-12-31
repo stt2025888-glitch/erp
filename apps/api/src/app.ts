@@ -33,6 +33,7 @@ import { LossController, LossService } from './sales/loss.js';
 import { ReceiptsController, ReceiptsService } from './sales/receipts.js';
 import { SalesController, SalesService } from './sales/sales.js';
 import { DeliveryController, DeliveryService } from './shipping/delivery.js';
+import { ReturnReceivingController, ReturnsController, ReturnsService } from './shipping/returns.js';
 import { ShippingController, ShippingService } from './shipping/shipping.js';
 import { StockController, StockService } from './stock/stock.js';
 import { TargetsController, TargetsService } from './sales/targets.js';
@@ -74,6 +75,8 @@ import { QueriesController } from './system/queries.js';
     ProductionNeedsController,
     FloorController,
     DeliveryController,
+    ReturnsController,
+    ReturnReceivingController,
     ExpensesController,
     PaymentsController,
     ProfitController,
@@ -106,6 +109,7 @@ import { QueriesController } from './system/queries.js';
     ProductionService,
     FloorService,
     DeliveryService,
+    ReturnsService,
     ExpensesService,
     PaymentsService,
     ProfitService,

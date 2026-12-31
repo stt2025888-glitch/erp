@@ -10,6 +10,7 @@ export * from './quality.js';
 export * from './stock.js';
 export * from './purchase.js';
 export * from './shipping.js';
+export * from './returns.js';
 export * from './production.js';
 export * from './finance.js';
 export * from './audit.js';

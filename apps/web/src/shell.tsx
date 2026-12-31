@@ -46,6 +46,9 @@ import { SalesPage } from './sales/SalesPage';
 import { TargetsPage } from './sales/TargetsPage';
 import { SalesStatsPage } from './sales/SalesStatsPage';
 import { SalesPrint } from './sales/SalesPrint';
+import { CreditNotePrint } from './returns/CreditNotePrint';
+import { ReturnPage } from './returns/ReturnPage';
+import { ReturnReceivingPage } from './returns/ReturnReceivingPage';
 import { DeliveryPage } from './shipping/DeliveryPage';
 import { ShipmentPage } from './shipping/ShipmentPage';
 import { ShipmentPrint } from './shipping/ShipmentPrint';
@@ -75,6 +78,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'quotations', permission: 'quotation.view', element: <SalesPage key="quotations" kind="quotations" /> },
       { key: 'orders', permission: 'order.view', element: <SalesPage key="orders" kind="orders" /> },
       { key: 'shipments', permission: 'shipment.view', element: <ShipmentPage /> },
+      { key: 'customer-returns', permission: 'shipment.view', element: <ReturnPage /> },
       { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
       { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
       { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },
@@ -106,6 +110,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'stock-documents', permission: 'stock.view', element: <DocumentsPage /> },
       { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
       { key: 'deliveries', permission: 'shipment.ship', element: <DeliveryPage /> },
+      { key: 'return-receiving', permission: 'shipment.ship', element: <ReturnReceivingPage /> },
       { key: 'trace', permission: 'stock.view', element: <TracePage /> },
       master('products'),
       master('warehouses'),
@@ -199,6 +204,7 @@ export function Root() {
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
       <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />
+      <Route path="/print/customer-returns/:id" element={<CreditNotePrint />} />
       <Route path="/print/statement/:id" element={<StatementPrint />} />
       <Route path="/print/:kind/:id" element={<SalesPrint />} />
       <Route path="*" element={<Shell />} />

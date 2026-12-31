@@ -23,14 +23,20 @@ export interface OrderDemand {
   reserved: string;
 }
 
-/** 已经出货的数量,按订单明细 */
+/** 已经出货的数量,按订单明细。客户退回来要补发的不算出过,要再出一次 */
 export async function shippedByLine(client: Db | Tx, lineIds: string[]): Promise<Map<string, D>> {
   const rows = await client.shipmentLine.groupBy({
     by: ['salesLineId'],
     where: { salesLineId: { in: lineIds }, shipment: { status: 'SHIPPED' } },
     _sum: { quantity: true },
   });
-  return new Map(rows.map((r) => [r.salesLineId, new D(r._sum.quantity ?? 0)]));
+  const again = await client.customerReturnLine.groupBy({
+    by: ['salesLineId'],
+    where: { salesLineId: { in: lineIds }, return: { status: 'DONE', replace: true } },
+    _sum: { quantity: true },
+  });
+  const replaced = new Map(again.map((r) => [r.salesLineId, r._sum.quantity ?? 0]));
+  return new Map(rows.map((r) => [r.salesLineId, new D(r._sum.quantity ?? 0).minus(replaced.get(r.salesLineId) ?? 0)]));
 }
 
 /** 已经出货,或者已经通知仓库准备出货的订单不能作废 */
@@ -84,10 +90,10 @@ export async function beforeOrderChange(
     const at = next.findIndex((l) => l.id === old.salesLineId);
     const line = next[at];
     const same = line?.productId === old.productId;
-    if (new D(old.shipped).greaterThan(same ? line!.quantity : 0)) {
+    const price = billed.find((l) => l.id === old.salesLineId)?.unitPrice;
+    if (same ? new D(old.shipped).greaterThan(line!.quantity) : price) {
       throw fieldError(at < 0 ? 'lines' : `lines.${at}.${same ? 'quantity' : 'productId'}`, 'lineShipped');
     }
-    const price = billed.find((l) => l.id === old.salesLineId)?.unitPrice;
     if (same && price && !price.equals(line!.unitPrice)) throw fieldError(`lines.${at}.unitPrice`, 'lineShipped');
     const left = new D(same ? line!.quantity : 0).minus(old.shipped);
     if (!same) await tx.stockReservation.deleteMany({ where: { salesLineId: old.salesLineId } });

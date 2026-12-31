@@ -34,7 +34,7 @@ export class ProfitService {
 
   /**
    * 按订单算利润,只算已经出货的部分,全部是本位币:
-   * 收入是发货单金额,成本是出库时的库存成本,费用是直接挂在订单上的,加上发货单费用按货款分摊的。
+   * 收入是发货单金额减去退货和扣款,成本是出库时的库存成本减去退回来的,费用是直接挂在订单上的,加上发货单费用按货款分摊的。
    */
   async orders(actor: Actor, query: unknown) {
     const { page, pageSize, q, customerId, from, to, status } = parse(listQuery, query);
@@ -110,13 +110,17 @@ export class ProfitService {
         WHERE s.id IN (SELECT "shipmentId" FROM "ShipmentLine" WHERE "orderId" = ANY(${ids}::uuid[]))
         WINDOW w AS (PARTITION BY l."shipmentId")
       ), shipped AS (
-        SELECT line."orderId", sum(line."baseTotal" * line.share) AS revenue, sum(COALESCE(c.cost, 0)) AS cost,
+        SELECT line."orderId", sum(line."baseTotal" * line.share - COALESCE(r.credit, 0)) AS revenue, sum(COALESCE(c.cost, 0)) AS cost,
           sum(COALESCE(e.amount, 0) * line.share) AS expense
         FROM line
         LEFT JOIN LATERAL (
           SELECT -sum(m.amount) AS cost FROM "StockMove" m JOIN "StockDocument" d ON d.id = m."documentId"
           WHERE m."refId" = line.id AND d.kind IN ('SHIPMENT', 'CUSTOMER_RETURN')
         ) c ON true
+        LEFT JOIN LATERAL (
+          SELECT sum(x."baseCredit") AS credit FROM "CustomerReturnLine" x JOIN "CustomerReturn" p ON p.id = x."returnId"
+          WHERE x."shipmentLineId" = line.id AND p.status = 'DONE'
+        ) r ON true
         LEFT JOIN LATERAL (
           SELECT sum(x."baseAmount") AS amount FROM "Expense" x WHERE x."shipmentId" = line.shipment AND x.status = 'VALID'
         ) e ON true

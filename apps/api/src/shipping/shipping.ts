@@ -584,6 +584,8 @@ export class ShippingService {
         addressEn: company.addressEn,
         phone: company.phone,
         email: company.email,
+        logoId: company.logoId ?? '',
+        sealId: company.sealId ?? '',
       },
       goodsAmount: totals.goods,
       total: totals.total,
