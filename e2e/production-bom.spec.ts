@@ -199,3 +199,29 @@ test('按 BOM 估算成本,采用后保存', async () => {
   await row('BC-500').getByRole('button', { name: '保存' }).click();
   await expect(row('BC-500').getByRole('button', { name: '按 BOM 算' })).toBeVisible();
 });
+
+test('复制产品,再把 BOM 复制给新产品', async () => {
+  await boss.goto('/products?q=BC-500');
+  await boss.getByText('BC-500').first().click();
+  await button(boss, '复制').click();
+  await expect(drawer().getByText(/^内容从“BC-500/)).toBeVisible();
+  await expect(drawer().getByLabel('编号')).toHaveValue('');
+  await drawer().getByLabel('编号').fill('BC-500R');
+  await drawer().getByLabel('中文名称').fill('保温杯 500ml 红色');
+  await button(boss, '保存').click();
+  await expect(boss.locator('.ant-drawer-open')).toHaveCount(0);
+
+  await boss.goto('/boms?q=BC-500');
+  await boss.locator('.ant-table-row').first().click();
+  await button(boss, '复制给其他产品').click();
+  await expect(drawer().getByText(/^用料和工序从“BC-500/)).toBeVisible();
+  const quantities = await drawer().getByLabel('用量').count();
+  expect(quantities).toBeGreaterThan(1);
+  await drawer().getByLabel('产品', { exact: true }).click();
+  await boss.keyboard.type('BC-500R');
+  await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'BC-500R' }).click();
+  if (process.env.SHOTS) await boss.screenshot({ path: `${process.env.SHOTS}/BOM复制给其他产品.png` });
+  await button(boss, '保存').click();
+  await expect(drawer().getByText(/^BC-500R .*V1$/)).toBeVisible();
+  await expect(drawer().getByLabel('用量')).toHaveCount(quantities);
+});

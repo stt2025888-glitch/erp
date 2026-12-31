@@ -97,7 +97,8 @@ export function customerOptions(db: Db, actor: Actor, query: unknown) {
 export class SamplesService {
   constructor(private readonly db: Db) {}
 
-  async list(actor: Actor, query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, q, status, customerId, productId, today } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const waitingSince = new Date(toDate(today)!.getTime() - SAMPLE_WAITING_DAYS * 86_400_000);
@@ -123,8 +124,8 @@ export class SamplesService {
       this.db.sample.findMany({
         where,
         orderBy: status === 'WAITING' ? [{ sentDate: 'asc' }, { code: 'asc' }] : [{ date: 'desc' }, { code: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       this.db.sample.count({ where }),
     ]);
@@ -279,7 +280,7 @@ export class SamplesService {
     });
   }
 
-  private async find(client: Db | Tx, actor: Actor, id: string) {
+  async find(client: Db | Tx, actor: Actor, id: string) {
     if (!idField().safeParse(id).success) throw notFound();
     const row = await client.sample.findFirst({ where: { id, customer: ownerScope(actor, 'customer') } });
     if (!row) throw notFound();

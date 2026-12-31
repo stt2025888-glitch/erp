@@ -5,6 +5,7 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { SAMPLE_VIEWS, SAMPLE_WAITING_DAYS, type SampleStatus } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
+import { ExportButton } from '../ExportButton';
 import { errorText, useI18n } from '../i18n';
 import { EmptyList, grouped, PageHead, Person, TitleCell } from '../ui';
 import { localToday } from './common';
@@ -19,10 +20,12 @@ export function SampleStatusTag({ status }: { status: SampleStatus }) {
   return <span className={`status ${tone}`}>{t(`sample.status.${status}`)}</span>;
 }
 /** 样品内容写成一行 */
-export const itemsText = (items: Row[]) => items.map((x) => `${x.name} × ${grouped(x.quantity)}`).join('、');
+/** 没有产品资料的新样品只有一个名称 */
+export const itemsText = (items: Row[], locale: 'zh' | 'en') =>
+  items.map((x) => `${(locale === 'en' && x.nameEn) || x.name} × ${grouped(x.quantity)}`).join(locale === 'en' ? ', ' : '、');
 
 export function SamplesPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const canEdit = useCan()('sample.edit');
   const [params, setParams] = useSearchParams();
   const today = localToday();
@@ -62,6 +65,7 @@ export function SamplesPage() {
   return (
     <>
       <PageHead title={t('samples')} note={list.data && t('ui.total', { n: list.data.total })}>
+        <ExportButton name="samples" query={new URLSearchParams({ status: view, today, q, ...(customerId && { customerId }) }).toString()} />
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
             {t('sample.new')}
@@ -145,7 +149,7 @@ export function SamplesPage() {
                   </a>
                 ),
               },
-              { title: t('sample.items'), render: (_, r) => <div className="follow-text">{itemsText(r.items)}</div> },
+              { title: t('sample.items'), render: (_, r) => <div className="follow-text">{itemsText(r.items, locale)}</div> },
               {
                 title: t('sample.shipping'),
                 width: 200,

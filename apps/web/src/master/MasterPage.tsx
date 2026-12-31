@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { EditOutlined, ImportOutlined, PictureOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useLocation, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { can, differencePercent, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
@@ -350,13 +350,17 @@ function RecordDrawer({
     });
   };
 
-  // 从别的页面过来新建时(例如询盘),带来的内容
-  const { state } = useLocation();
+  // 从别的页面过来新建时(例如询盘),或者复制产品时,带来的内容
+  const { state } = useLocation() as { state: { defaults?: Row; copiedFrom?: string } | null };
+  const navigate = useNavigate();
+  /** 做相近的产品,例如换颜色或尺寸。编号和条码每个产品不同,不带过来 */
+  const copied = (from: Row) =>
+    Object.fromEntries(page.sections.flatMap((s) => s.fields.map((f) => f.name)).filter((n) => !['code', 'barcode'].includes(n)).map((n) => [n, from[n]]));
   const initial = {
     ...page.defaults,
     ...(resource === 'customers' && { ownerId: can(me.permissions, 'customer.viewAll') ? undefined : me.id }),
     ...(resource === 'exchange-rates' && { date: localToday() }),
-    ...(id === null && (state as { defaults?: Row } | null)?.defaults),
+    ...(id === null && state?.defaults),
   };
 
   const view = row && (
@@ -370,6 +374,7 @@ function RecordDrawer({
   );
   const edit = (
     <>
+      {id === null && state?.copiedFrom && <Alert type="info" showIcon title={t('product.copied', { name: state.copiedFrom })} style={{ marginBottom: 16 }} />}
       <FailureAlert code={failure} onReload={() => void reload()} />
       <Form
         form={form}
@@ -424,6 +429,9 @@ function RecordDrawer({
                 )}
               </Button>
               <Button onClick={onClose}>{t('act.close')}</Button>
+              {resource === 'products' && (
+                <Button onClick={() => void navigate('/products?open=new', { state: { defaults: copied(row), copiedFrom: page.title(row) } })}>{t('sales.copy')}</Button>
+              )}
               <Button type="primary" icon={<EditOutlined />} onClick={() => setEditing(true)}>
                 {t('act.edit')}
               </Button>

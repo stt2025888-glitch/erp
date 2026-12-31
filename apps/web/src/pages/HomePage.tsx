@@ -374,7 +374,7 @@ function ToContact() {
 
 /** 样品寄出 14 天还没有反馈,该问问客户了 */
 function WaitingSamples() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const today = localToday();
   const allowed = useCan()('sample.edit');
   const list = useQuery({
@@ -388,7 +388,7 @@ function WaitingSamples() {
       <Head title={`${t('sample.home')} (${list.data.total})`} to="/samples?status=WAITING" />
       {list.data.items.map((r) => (
         <Link className="news" key={r.id} to={`/samples?open=${r.id}`}>
-          <TitleCell mark title={r.customerName} sub={`${r.code} · ${itemsText(r.items)}`} />
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${itemsText(r.items, locale)}`} />
           <span className="push num muted">{t('sample.sentOn', { date: r.sentDate })}</span>
         </Link>
       ))}

@@ -43,6 +43,33 @@ function receivableSheet(items: Row[], locale: Locale): Sheet {
   };
 }
 
+function inquirySheet(items: Row[], locale: Locale): Sheet {
+  const t = translator(locale);
+  return {
+    name: t('inquiries'),
+    header: (['f.code', 'f.receivedOn', 'f.replyBy', 'ui.status', 'f.companyName', 'f.contactName', 'f.contact', 'f.inquirySource', 'f.inquiryRef', 'f.need', 'f.ownerId', 'quotations', 'f.closeReason', 'f.note'] as Key[]).map((k) => t(k)),
+    rows: items.map((r) => [
+      r.code, r.date, r.replyBy, t(`inquiry.status.${r.status}` as Key), r.companyName, r.contactName, r.contact, r.source && t(`source.${r.source}` as Key), r.reference, r.need, r.ownerName,
+      r.quotation?.code ?? null, r.closeReason && t(`inquiry.reason.${r.closeReason}` as Key), r.note,
+    ]),
+  };
+}
+
+/** 一样样品一行 */
+function sampleSheet(items: Row[], locale: Locale): Sheet {
+  const t = translator(locale);
+  return {
+    name: t('samples'),
+    header: (['f.code', 'f.date', 'ui.status', 'f.customer', 'export.productCode', 'f.product', 'f.salesQuantity', 'f.unitCode', 'f.remark', 'f.sentDate', 'f.courier', 'f.trackingNo', 'f.sampleResult', 'f.feedback'] as Key[]).map((k) => t(k)),
+    rows: items.flatMap((s) =>
+      (s.items as Row[]).map((x) => [
+        s.code, s.date, t(`sample.status.${s.status}` as Key), s.customerName, x.productCode, (locale === 'en' && x.nameEn) || x.name, number(x.quantity), x.unitCode, x.remark,
+        s.sentDate, s.courier, s.trackingNo, s.result && t(`sample.result.${s.result}` as Key), s.feedback,
+      ]),
+    ),
+  };
+}
+
 /** 把现在筛选出来的列表导出成 Excel。只有老板给了“数据导出”权限的人看得到 */
 export function ExportButton({ name, query }: { name: ExportName; query: string }) {
   const { t, locale } = useI18n();
@@ -61,7 +88,11 @@ export function ExportButton({ name, query }: { name: ExportName; query: string 
           ? salesSheets(name, data, locale)
           : name === 'receivables'
             ? [receivableSheet(data.items, locale)]
-            : [toSheet(name, data.items, { locale, lookups: lookups!, allowed })];
+            : name === 'inquiries'
+              ? [inquirySheet(data.items, locale)]
+              : name === 'samples'
+                ? [sampleSheet(data.items, locale)]
+                : [toSheet(name, data.items, { locale, lookups: lookups!, allowed })];
       const url = URL.createObjectURL(new Blob([workbook(sheets)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       Object.assign(document.createElement('a'), { href: url, download: `${t(name)} ${localToday()}.xlsx` }).click();
       // 立刻收回网址的话,浏览器来不及取文件名

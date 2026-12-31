@@ -65,7 +65,7 @@ export function Related({ resource, id }: { resource: 'customers' | 'products'; 
     all: by === 'customerId' ? `/samples?status=ALL&customerId=${id}` : undefined,
     row: (r) => ({
       to: `/samples?open=${r.id}`,
-      main: by === 'customerId' ? itemsText(r.items) : r.customerName,
+      main: by === 'customerId' ? itemsText(r.items, locale) : r.customerName,
       sub: dot(r.code, r.date, r.trackingNo),
       push: <SampleStatusTag status={r.status} />,
     }),

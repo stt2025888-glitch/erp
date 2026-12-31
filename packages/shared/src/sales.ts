@@ -90,7 +90,10 @@ export function missingForSubmit(kind: SalesKind, v: SalesInput) {
   return missing;
 }
 
-/** 报价单和订单的附件:图片、PDF、Excel(xlsx)和 Word(docx)。每个最多 10 MB */
+/** 能放附件的单据 */
+export const SALES_FILE_KINDS = ['quotations', 'orders', 'inquiries', 'samples'] as const;
+export type SalesFileKind = (typeof SALES_FILE_KINDS)[number];
+/** 单据的附件:图片、PDF、Excel(xlsx)和 Word(docx)。每个最多 10 MB */
 export const SALES_FILE_TYPES = [
   ...QUALITY_FILE_TYPES,
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

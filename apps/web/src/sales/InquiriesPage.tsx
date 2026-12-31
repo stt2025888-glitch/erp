@@ -5,6 +5,7 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { type InquiryStatus } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
+import { ExportButton } from '../ExportButton';
 import { errorText, useI18n } from '../i18n';
 import { DaysLeft, EmptyList, PageHead, Person, TitleCell } from '../ui';
 import { localToday } from './common';
@@ -60,6 +61,7 @@ export function InquiriesPage() {
   return (
     <>
       <PageHead title={t('inquiries')} note={list.data && t('ui.total', { n: list.data.total })}>
+        <ExportButton name="inquiries" query={new URLSearchParams({ status: view, today, q, ...(customerId && { customerId }) }).toString()} />
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
             {t('inquiry.new')}

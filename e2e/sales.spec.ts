@@ -481,6 +481,9 @@ test('询盘:还没有客户 → 选上客户 → 做成报价单', async () => 
   await button(sales, '保存').click();
   await expect(drawer(sales).getByText('NW-01 Nordwind Handels GmbH')).toBeVisible();
   await shot(sales, '询盘');
+  await sales.getByRole('tab', { name: '附件' }).click();
+  await drawer(sales).locator('input[type=file]').setInputFiles({ name: '图纸.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
+  await expect(drawer(sales).getByText('图纸.pdf')).toBeVisible();
   await button(sales, '做报价单').click();
   await expect(sales).toHaveURL(/\/quotations\?open=/);
   await expect(drawer(sales).getByText(/^QT\d{6}-\d{3}/).first()).toBeVisible();
@@ -535,6 +538,11 @@ test('老板导出订单到 Excel,业务员没有这个按钮', async () => {
   await boss.goto('/customers');
   const [customers] = await Promise.all([boss.waitForEvent('download'), boss.getByRole('button', { name: /导出$/ }).click()]);
   await customers.saveAs(`${SHOTS ?? 'test-results'}/customers.xlsx`);
+  for (const [name, path] of [['inquiries', '/inquiries?status=QUOTED'], ['samples', '/samples?status=CLOSED']] as const) {
+    await boss.goto(path);
+    const [list] = await Promise.all([boss.waitForEvent('download'), boss.getByRole('button', { name: /导出$/ }).click()]);
+    await list.saveAs(`${SHOTS ?? 'test-results'}/${name}.xlsx`);
+  }
 });
 
 test('列表和首页搜索', async () => {

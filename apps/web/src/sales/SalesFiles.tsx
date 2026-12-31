@@ -1,13 +1,13 @@
 import { App, Result, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { SALES_FILE_TYPES, type SalesKind } from '@erp/shared';
+import { SALES_FILE_TYPES, type SalesFileKind } from '@erp/shared';
 import { api, upload, type Row } from '../api';
 import { useAction } from '../forms';
 import { errorText, useI18n } from '../i18n';
 import { Photos } from '../quality/common';
 
-/** 客户的订单 PDF、唛头、设计稿等。单据生效后也能加 */
-export function SalesFiles({ kind, row, canEdit }: { kind: SalesKind; row: Row; canEdit: boolean }) {
+/** 客户的订单 PDF、唛头、设计稿、名片等。单据生效后也能加 */
+export function SalesFiles({ kind, row, canEdit }: { kind: SalesFileKind; row: Row; canEdit: boolean }) {
   const { t } = useI18n();
   const { modal } = App.useApp();
   const act = useAction();
@@ -19,7 +19,7 @@ export function SalesFiles({ kind, row, canEdit }: { kind: SalesKind; row: Row; 
   return (
     <section className="form-card">
       <h2>{t('sales.files')}</h2>
-      <p className="muted">{t(editable ? 'sales.filesHint' : list.data.length ? 'sales.filesView' : 'sales.filesNone')}</p>
+      <p className="muted">{t(editable ? (kind === 'inquiries' || kind === 'samples' ? `${kind}.filesHint` : 'sales.filesHint') : list.data.length ? 'sales.filesView' : 'sales.filesNone')}</p>
       <Photos
         base={base}
         types={SALES_FILE_TYPES}
