@@ -58,6 +58,7 @@ npx prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/s
 
 `npm run typecheck`、`npm test`、`npm run build && npm run test:e2e` 全部通过,并为新规则补测试(金额、数量、权限、重复提交、同时修改)。
 单元测试共用一个模板数据库,同一时间只能跑一个 `vitest`。
+改了库存、发货、退货或收付款的规则,多跑几个种子的随机操作测试:`SEED=数字 STEPS=100 npx vitest run apps/api/test/random.test.ts`。新的过账操作也加进去。
 涉及数据库时再跑 `npm run rehearse`。先用中文把业务规则写进 `docs/`,请使用者确认。
 
 ## 版本选择
