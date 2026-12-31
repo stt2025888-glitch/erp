@@ -1143,11 +1143,22 @@ export class SalesService {
     return reasons;
   }
 
+  /** 客户现在占用了多少信用额度。调用前要先确认看得到这个客户 */
+  async customerCredit(customer: { id: string; currencyCode: string }) {
+    const { baseCurrencyCode } = await this.db.company.findUniqueOrThrow({ where: { id: 1 } });
+    // 当作再加一张 0 元的订单来算
+    return this.creditUse(this.db, customer.id, { customerId: customer.id, currencyCode: customer.currencyCode, total: '0', baseTotal: '0', baseCurrencyCode });
+  }
+
   /**
    * 这个客户已生效、未完成的订单加上这一张,占用了多少信用额度。没设额度返回 null,缺少汇率时 used 是 null。
    * 用结果决定能不能生效时,调用前要先锁住客户。
    */
-  private async creditUse(tx: Db | Tx, id: string, c: Content) {
+  private async creditUse(
+    tx: Db | Tx,
+    id: string,
+    c: Pick<Content, 'customerId' | 'currencyCode' | 'total' | 'baseTotal' | 'baseCurrencyCode'>,
+  ) {
     const customer = await tx.customer.findUniqueOrThrow({ where: { id: c.customerId } });
     if (customer.creditLimit === null) return null;
     const credit = { limit: customer.creditLimit.toFixed(), currencyCode: customer.currencyCode };

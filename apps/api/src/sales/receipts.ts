@@ -202,6 +202,21 @@ export class ReceiptsService {
     return { items, total: count!.total, totals };
   }
 
+  /** 客户资料上显示的:各币种还没收多少,信用额度占用多少 */
+  async balance(actor: Actor, customerId: string) {
+    if (!idField().safeParse(customerId).success) throw notFound();
+    const customer = await this.db.customer.findFirst({
+      where: { AND: [{ id: customerId }, ownerScope(actor, 'customer')] },
+      select: { id: true, currencyCode: true },
+    });
+    if (!customer) throw notFound();
+    const [{ totals }, credit] = await Promise.all([
+      this.receivables(actor, { customerId, pageSize: 1 }),
+      this.sales.customerCredit(customer),
+    ]);
+    return { totals, credit };
+  }
+
   /** 给客户的对账单:一段时间里的订单和收款,每种币种一本账,接着之前的余额往下算 */
   async statement(actor: Actor, customerId: string, query: unknown) {
     if (!idField().safeParse(customerId).success) throw notFound();
@@ -291,6 +306,12 @@ export class ReceiptsController {
   @Get('statement/:id')
   statement(@CurrentActor() actor: Actor, @Param('id') id: string, @Query() query: unknown) {
     return this.receipts.statement(actor, id, query);
+  }
+
+  @Need('order.view', 'customer.view')
+  @Get('balance/:id')
+  balance(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.receipts.balance(actor, id);
   }
 
   @Need('order.view')

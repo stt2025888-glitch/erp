@@ -108,3 +108,18 @@ export function useAction() {
     }
   };
 }
+
+/** 复制一段文字 */
+export function useCopy() {
+  const { t } = useI18n();
+  const { message } = App.useApp();
+  return async (text: string) => {
+    try {
+      // 没有 HTTPS 的内网地址上 navigator.clipboard 不存在
+      await navigator.clipboard.writeText(text);
+      void message.success(t('quality.copied'));
+    } catch {
+      void message.info(t('quality.copyFailed'));
+    }
+  };
+}

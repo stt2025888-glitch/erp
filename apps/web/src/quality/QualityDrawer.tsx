@@ -20,7 +20,7 @@ import {
 } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
-import { FailureAlert, useAction, useSubmit } from '../forms';
+import { FailureAlert, useAction, useSubmit, useCopy } from '../forms';
 import { errorText, isKey, localName, useI18n, type Key } from '../i18n';
 import { DateItem } from '../sales/common';
 import { grouped, Info, Monogram, Person } from '../ui';
@@ -777,7 +777,6 @@ function SolutionCard({ row, section, editable, onReload, children }: { row: Row
 
 function ReplyCard({ row, section, editable, save, onReload }: { row: Row; section: Section; editable: boolean; save: (v: Row) => Promise<void>; onReload: () => Promise<void> }) {
   const { t, locale } = useI18n();
-  const { message } = App.useApp();
   const typed = Form.useWatch('customerReply', section.form) as string | undefined;
   const text = editable ? (typed ?? '') : row.customerReply;
   const draft = () => {
@@ -794,15 +793,7 @@ function ReplyCard({ row, section, editable, save, onReload }: { row: Row; secti
     section.form.setFieldsValue(values);
     section.onValuesChange(values);
   };
-  const copy = async () => {
-    try {
-      // 没有 HTTPS 的内网地址上 navigator.clipboard 不存在
-      await navigator.clipboard.writeText(text);
-      void message.success(t('quality.copied'));
-    } catch {
-      void message.info(t('quality.copyFailed'));
-    }
-  };
+  const copy = useCopy();
   return (
     <section className="form-card">
       <div className="card-head">
@@ -814,7 +805,7 @@ function ReplyCard({ row, section, editable, save, onReload }: { row: Row; secti
             </Button>
           )}
           {text && (
-            <Button size="small" icon={<CopyOutlined />} onClick={() => void copy()}>
+            <Button size="small" icon={<CopyOutlined />} onClick={() => void copy(text)}>
               {t('quality.copyReply')}
             </Button>
           )}

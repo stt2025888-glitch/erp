@@ -197,6 +197,8 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .log .follow-text { padding: 8px 12px; border-radius: 8px; background: #f7f9fc; }
 .due { font-size: 13px; }
 .due.late { color: #b0452f; font-weight: 600; }
+.balance { display: flex; flex-wrap: wrap; gap: 4px 24px; padding-bottom: 18px; }
+.balance .late { color: #b0452f; }
 .due.soon { color: #96660f; font-weight: 600; }
 
 /* 列表:分类、严重程度 */

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PrinterOutlined } from '@ant-design/icons';
+import { MailOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Alert, Button, Checkbox, Result, Spin } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
@@ -9,6 +9,7 @@ import { countryName } from '../countries';
 import { errorText, useI18n, type Key } from '../i18n';
 import { grouped } from '../ui';
 import { englishDate, fixed, SheetHead } from './common';
+import { EmailModal } from './EmailModal';
 
 /** 给客户的英文单据,A4 纸。内容全部来自单据当时保存的内容,不读基础资料 */
 export function SalesPrint() {
@@ -22,6 +23,7 @@ export function SalesPrint() {
   });
   const lookups = useLookups();
   const doc = record.data;
+  const [writing, setWriting] = useState(false);
   const [seal, setSeal] = useState(true);
   const [pictures, setPictures] = useState(true);
   useEffect(() => {
@@ -61,6 +63,10 @@ export function SalesPrint() {
         <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>
           {t('sales.print')}
         </Button>
+        <Button icon={<MailOutlined />} onClick={() => setWriting(true)}>
+          {t('email.title')}
+        </Button>
+        {writing && <EmailModal kind={kind} doc={doc} onClose={() => setWriting(false)} />}
         {lines.some((l: Row) => l.imageId) && (
           <Checkbox checked={pictures} onChange={(e) => setPictures(e.target.checked)}>
             {t('photo.print')}

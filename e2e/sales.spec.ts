@@ -260,6 +260,11 @@ test('打印形式发票', async () => {
     await print.pdf({ path: `${SHOTS}/PI.pdf`, preferCSSPageSize: true, printBackground: true });
     await print.locator('.sheet').screenshot({ path: `${SHOTS}/形式发票.png` });
   }
+  await button(print, '写邮件').click();
+  await expect(print.getByLabel('正文')).toHaveValue(/Dear Anna Keller,[^]*proforma invoice SO\d{6}-\d{3} \(revision 2\) for your order PO-7788[^]*Total: USD 24,400\.00, FOB Ningbo/);
+  await expect(print.locator('.ant-modal').getByRole('button', { name: /复制正文$/ })).toBeInViewport({ ratio: 1 });
+  await shot(print, '写邮件');
+  await print.keyboard.press('Escape');
   await print.close();
 });
 

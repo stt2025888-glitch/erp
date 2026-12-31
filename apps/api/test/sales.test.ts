@@ -433,6 +433,12 @@ describe('收款', () => {
     // 900 − 400 + 450 = 950,没超过 1000
     const second = await effective('orders', at('450', { deliveryDate: '2099-01-02' }));
     expect(await list('OPEN')).toMatchObject({ total: 2, items: [{ id: first.id, outstanding: '500', lastDate: today }, { id: second.id }], totals: [{ currencyCode: 'USD', outstanding: '950' }] });
+    const balance = (who: Client) => who.get(`/sales-receipts/balance/${c.id}`);
+    expect(ok(await balance(sales))).toEqual({
+      totals: [{ currencyCode: 'USD', outstanding: '950' }],
+      credit: { limit: '1000', currencyCode: 'USD', used: '950', over: false },
+    });
+    expect([(await balance(other)).status, (await balance(await app.as('WAREHOUSE'))).status]).toEqual([404, 403]);
     // 再来 60 就超过了
     expect(ok(await act('orders', await create('orders', at('60')), 'SUBMIT')).status).toBe('PENDING');
     ok(await pay(first, '500'));
