@@ -67,7 +67,6 @@ export class ProfitService {
         currencyCode: true, total: true, baseTotal: true, baseCurrencyCode: true,
       },
       orderBy: [{ date: 'desc' }, { code: 'desc' }],
-      take: 5000,
     });
     const sums = new Map((await this.sums(orders.map((o) => o.id))).map((s) => [s.orderId, s]));
     const rows = orders

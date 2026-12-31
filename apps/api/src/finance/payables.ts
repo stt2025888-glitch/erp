@@ -45,7 +45,8 @@ interface OrderRow {
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export async function payableOrders(client: Db | Tx, ids?: string[]): Promise<Payable[]> {
+/** open:只要还没付清的,数据多的时候快很多 */
+export async function payableOrders(client: Db | Tx, { ids, open }: { ids?: string[]; open?: boolean } = {}): Promise<Payable[]> {
   const rows = await client.$queryRaw<OrderRow[]>`
     SELECT o.id, o.code, o.status, o."supplierId", o."supplierName", o."currencyCode", o."currencyDecimals", o.date, o."deliveryDate",
       o."paymentTerm", o.total, COALESCE(r.amount, 0) AS received, r.last AS "lastReceipt", COALESCE(p.paid, 0) AS paid
@@ -64,7 +65,8 @@ export async function payableOrders(client: Db | Tx, ids?: string[]): Promise<Pa
       SELECT sum(x.amount) AS paid FROM "PaymentLine" x JOIN "Payment" y ON y.id = x."paymentId" AND y.status = 'VALID'
       WHERE x."purchaseOrderId" = o.id
     ) p ON true
-    WHERE o.status IN ('EFFECTIVE', 'DONE') ${ids ? Prisma.sql`AND o.id = ANY(${ids}::uuid[])` : Prisma.empty}`;
+    WHERE o.status IN ('EFFECTIVE', 'DONE') ${ids ? Prisma.sql`AND o.id = ANY(${ids}::uuid[])` : Prisma.empty}
+      ${open ? Prisma.sql`AND COALESCE(p.paid, 0) < greatest(COALESCE(r.amount, 0), CASE WHEN o.status = 'EFFECTIVE' THEN o.total ELSE 0 END)` : Prisma.empty}`;
   const today = new Date().toISOString().slice(0, 10);
   return rows.map((o) => {
     const [total, received, paid] = [new D(o.total), D.max(new D(o.received), 0), new D(o.paid)];
@@ -104,7 +106,14 @@ export async function payableOrders(client: Db | Tx, ids?: string[]): Promise<Pa
   });
 }
 
-export async function payableExpenses(client: Db | Tx, ids?: string[]): Promise<Payable[]> {
+export async function payableExpenses(client: Db | Tx, { ids, open }: { ids?: string[]; open?: boolean } = {}): Promise<Payable[]> {
+  if (open) {
+    const unpaid = await client.$queryRaw<{ id: string }[]>`
+      SELECT e.id FROM "Expense" e
+      LEFT JOIN "PaymentLine" x ON x."expenseId" = e.id AND EXISTS (SELECT 1 FROM "Payment" y WHERE y.id = x."paymentId" AND y.status = 'VALID')
+      WHERE e.status = 'VALID' GROUP BY e.id HAVING COALESCE(sum(x.amount), 0) < e.amount`;
+    ids = unpaid.map((r) => r.id);
+  }
   const rows = await client.expense.findMany({
     where: { status: 'VALID', ...(ids && { id: { in: ids } }) },
     include: { payments: { where: { payment: { status: 'VALID' } }, select: { amount: true } } },

@@ -15,7 +15,7 @@ let orderId: string;
 test.beforeAll(async ({ browser }) => {
   boss = await bossSession(browser, problems);
   clerk = await roleSession(browser, problems, boss, 'SHIPPING', 'clerk-lin', '林单证');
-  keeper = await roleSession(browser, problems, boss, 'WAREHOUSE', 'keeper-he', '何仓管');
+  keeper = await roleSession(browser, problems, boss, 'WAREHOUSE', 'keeper-jiang', '姜仓管');
   finance = await roleSession(browser, problems, boss, 'FINANCE', 'finance-qian', '钱会计');
   const bins = await makeWarehouse(boss, 'RT1', '退货仓', ['G-01', 'R-01']);
   await boss.send('patch', '/company', {

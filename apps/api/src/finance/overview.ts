@@ -61,8 +61,8 @@ export class OverviewService {
           UNION ALL SELECT date, "baseAmount" FROM "SalesRefund" WHERE status = 'VALID' AND date >= ${from}
         ) p GROUP BY 1`,
       this.receipts.receivables(actor, { status: 'OPEN', pageSize: 1 }),
-      payableOrders(this.db),
-      payableExpenses(this.db),
+      payableOrders(this.db, { open: true }),
+      payableExpenses(this.db, { open: true }),
       this.db.stockValue.aggregate({ _sum: { amount: true } }),
       this.slow(today),
     ]);

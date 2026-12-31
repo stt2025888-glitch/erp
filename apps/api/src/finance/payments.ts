@@ -66,7 +66,8 @@ export class PaymentsService {
   async payables(actor: Actor, query: unknown) {
     const { page, pageSize, q, status, supplierId } = parse(payableQuery, query);
     const today = new Date().toISOString().slice(0, 10);
-    const all = [...(await payableOrders(this.db)), ...(can(actor.permissions, 'expense.view') ? await payableExpenses(this.db) : [])];
+    const open = status === 'OWED' || status === 'OVERDUE';
+    const all = [...(await payableOrders(this.db, { open })), ...(can(actor.permissions, 'expense.view') ? await payableExpenses(this.db, { open }) : [])];
     const word = q.toLowerCase();
     const matched = all
       .filter((p) => !supplierId || p.supplierId === supplierId)
@@ -170,7 +171,7 @@ export class PaymentsService {
         // 同一张单同时付两次时,一个一个来
         await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ANY(${orderIds}::uuid[]) ORDER BY id FOR UPDATE`;
         await tx.$queryRaw`SELECT id FROM "Expense" WHERE id = ANY(${expenseIds}::uuid[]) ORDER BY id FOR UPDATE`;
-        const targets = [...(await payableOrders(tx, orderIds)), ...(await payableExpenses(tx, expenseIds))];
+        const targets = [...(await payableOrders(tx, { ids: orderIds })), ...(await payableExpenses(tx, { ids: expenseIds }))];
         const company = await tx.company.findUniqueOrThrow({ where: { id: 1 }, include: { baseCurrency: true } });
         const currency = await tx.currency.findUnique({ where: { code: input.currencyCode } });
         if (!currency) throw fieldError('currencyCode', 'reference');
