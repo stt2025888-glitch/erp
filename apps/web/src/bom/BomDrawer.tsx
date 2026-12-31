@@ -7,12 +7,20 @@ import { api, newId, useCan, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, localName, useI18n, type Key } from '../i18n';
+import { useLocation, useNavigate } from 'react-router';
 import { BomStatusTag } from './BomPage';
 import { Compare } from './Compare';
 import { Explosion } from './Explosion';
 import { Fees } from './Fees';
 import { ProductSelect } from './ProductSelect';
 import { BomView } from './BomView';
+
+/** 从另一个产品的 BOM 带来的内容 */
+interface Copied {
+  title: string;
+  values: Row;
+  products: BomProduct[];
+}
 
 const byId = (products: BomProduct[]) => Object.fromEntries(products.map((p) => [p.id, p]));
 
@@ -36,7 +44,10 @@ export function BomDrawer({
   const [feesDirty, setFeesDirty] = useState(false);
   const [newBomId] = useState(newId);
   const [copyId] = useState(newId);
-  const [known, setKnown] = useState<Record<string, BomProduct>>({});
+  const navigate = useNavigate();
+  const { state } = useLocation() as { state: { copied?: Copied } | null };
+  const [copied] = useState(id === null ? state?.copied : undefined);
+  const [known, setKnown] = useState<Record<string, BomProduct>>(() => byId(copied?.products ?? []));
   const { submit, busy, failure, clearFailure, clearErrors } = useSubmit(form);
   const act = useAction();
 
@@ -111,6 +122,19 @@ export function BomDrawer({
     if (await act(() => api('POST', `/boms/${id}/copy`, { id: copyId }))) onOpen(copyId);
   };
 
+  /** 相近的产品用料差不多:带着用料和工序去新建,选产品、改几行就行。加工费不带 */
+  const copyToOther = () => {
+    const ids = new Map<string, string>(row!.operations.map((o: Row) => [o.id, newId()]));
+    const values = {
+      outputQty: row!.outputQty,
+      operations: row!.operations.map(({ name, type, supplierId, remark, id: old }: Row) => ({ id: ids.get(old), name, type, supplierId, remark })),
+      lines: row!.lines.map(({ productId, quantity, scrapPercent, remark, operationId }: Row) => ({
+        id: newId(), productId, quantity, scrapPercent, remark, operationId: operationId && ids.get(operationId),
+      })),
+    };
+    void navigate('/boms?open=new', { state: { copied: { title, values, products: row!.lines.map((l: Row) => l.product) } satisfies Copied } });
+  };
+
   const details = !editable ? (
     <>
       {canEdit && row && ['ACTIVE', 'RETIRED'].includes(row.status) && (
@@ -120,11 +144,12 @@ export function BomDrawer({
     </>
   ) : (
     <>
+      {copied && <Alert type="info" showIcon title={t('bom.copiedFrom', { name: copied.title })} style={{ marginBottom: 16 }} />}
       <FailureAlert code={failure} onReload={() => void reload()} />
       <Form
         form={form}
         layout="vertical"
-        initialValues={id === null ? { outputQty: '1', lines: [{ id: newId(), scrapPercent: '0' }], operations: [] } : undefined}
+        initialValues={id === null ? (copied?.values ?? { outputQty: '1', lines: [{ id: newId(), scrapPercent: '0' }], operations: [] }) : undefined}
         onFinish={save}
         onValuesChange={(changed: Row) => {
           setDirty(true);
@@ -195,6 +220,7 @@ export function BomDrawer({
             </div>
             <>
               <Button onClick={close}>{t(editable ? 'act.cancel' : 'act.close')}</Button>
+              {row && !dirty && <Button onClick={copyToOther}>{t('bom.copyToOther')}</Button>}
               {row && row.status !== 'DRAFT' && (
                 <Button type={row.status === 'ACTIVE' ? 'primary' : 'default'} onClick={() => void copy()}>
                   {t('bom.copy')}
