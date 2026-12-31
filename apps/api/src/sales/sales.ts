@@ -41,7 +41,8 @@ const versionInput = z.object({ version: z.number().int().min(1) });
 const newIdInput = z.object({ id: idField() });
 const statusInput = versionInput.extend({ action: z.enum(SALES_ACTIONS), note: optionalText(500) });
 const changeInput = versionInput.extend({ id: idField(), reason: text(500) });
-const convertInput = newIdInput.extend({ date: day() });
+/** rest 只带出还没下单的数量;all 照整张报价再下一次 */
+const convertInput = newIdInput.extend({ date: day(), mode: z.enum(['rest', 'all']).default('rest') });
 const listQuery = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
@@ -368,6 +369,10 @@ export class SalesService {
   async get(actor: Actor, kind: SalesKind, id: string) {
     this.authorize(actor, kind, 'view');
     const doc = await this.find(this.db, actor, kind, id);
+    if (kind === 'quotations' && doc.orders.length && can(actor.permissions, 'order.view')) {
+      const { quantities } = await this.orderedFrom(this.db, id);
+      return { ...serialize(doc, actor), ordered: Object.fromEntries([...quantities].map(([line, n]) => [line, n.toFixed()])) };
+    }
     const change = doc.changes.find((c) => c.status === 'PENDING');
     if (kind !== 'orders' || (doc.status !== 'PENDING' && !change)) return serialize(doc, actor);
     // 提交之后可能又有别的订单生效,所以给审批人看的是现在的额度占用
@@ -456,12 +461,14 @@ export class SalesService {
     return this.insert(actor, kind, id, async () => ({ input: parse(salesSchema, body), source: null }));
   }
 
-  /** 报价单转订单:带出全部内容,成为订单草稿。一张报价单可以转几次 */
+  /** 报价单转订单,成为订单草稿。一张报价单可以转几次,后面的只带出剩下的数量、费用和折扣 */
   async convert(actor: Actor, quotationId: string, body: unknown) {
     this.authorize(actor, 'quotations', 'view');
     this.authorize(actor, 'orders', 'edit');
-    const { id, date } = parse(convertInput, body);
+    const { id, date, mode } = parse(convertInput, body);
     return this.insert(actor, 'orders', id, async (tx) => {
+      // 两个人同时转同一张时一个一个来,否则两张都会带出全部数量
+      await tx.$queryRaw`SELECT id FROM "SalesDocument" WHERE id = ${quotationId}::uuid FOR UPDATE`;
       const source = await this.find(tx, actor, 'quotations', quotationId);
       if (source.status !== 'EFFECTIVE') throw new AppError(422, 'salesStatus');
       if (source.changes.some((c) => c.status === 'PENDING')) throw new AppError(422, 'salesChangePending');
@@ -470,21 +477,57 @@ export class SalesService {
         throw new AppError(422, 'quotationExpired');
       }
       const content = contentOf(source);
+      const { lines, charges, discount } = mode === 'all' ? content : await this.restOf(tx, source.id, content);
+      if (lines.length === 0) throw new AppError(422, 'quotationAllOrdered');
       const input = parse(salesSchema, {
         ...content,
         date,
         customerRef: '',
-        lines: content.lines.map((l) => ({ ...l, id: crypto.randomUUID() })),
+        charges,
+        discount,
+        lines: lines.map((l) => ({ ...l, id: crypto.randomUUID() })),
       });
-      return { input, source };
+      return { input, source, sourceLineIds: lines.map((l) => l.id) };
     });
+  }
+
+  /** 这张报价单转出的订单(作废的不算)每一行已经下了多少,用掉了哪些费用和多少折扣 */
+  private async orderedFrom(client: Db | Tx, quotationId: string) {
+    const orders = await client.salesDocument.findMany({
+      where: { sourceId: quotationId, status: { not: 'VOID' } },
+      select: { charges: true, discount: true, lines: { select: { sourceLineId: true, quantity: true } } },
+    });
+    const zero = new Prisma.Decimal(0);
+    const quantities = new Map<string, Prisma.Decimal>();
+    for (const { sourceLineId: line, quantity } of orders.flatMap((o) => o.lines)) {
+      if (line) quantities.set(line, (quantities.get(line) ?? zero).plus(quantity));
+    }
+    return {
+      quantities,
+      charges: new Set(orders.flatMap((o) => (o.charges as Content['charges']).map((c) => c.id))),
+      discount: orders.reduce((sum, o) => sum.plus(o.discount), zero),
+    };
+  }
+
+  /** 报价单还没下单的部分。例如模具费已经在第一张订单收过,第二张就不再带出 */
+  private async restOf(tx: Tx, quotationId: string, c: Content) {
+    const used = await this.orderedFrom(tx, quotationId);
+    const lines = c.lines.flatMap((l) => {
+      const rest = new Prisma.Decimal(l.quantity).minus(used.quantities.get(l.id) ?? 0);
+      return rest.greaterThan(0) ? [{ ...l, quantity: rest.toFixed() }] : [];
+    });
+    const charges = c.charges.filter((x) => !used.charges.has(x.id));
+    const left = Prisma.Decimal.max(0, new Prisma.Decimal(c.discount).minus(used.discount)).toFixed();
+    // 剩下的折扣比剩下的货款还多时不带出,由业务员自己决定
+    const discount = salesTotals({ lines, charges, discount: left }, c.currencyDecimals) ? left : '0';
+    return { lines, charges, discount };
   }
 
   private async insert(
     actor: Actor,
     kind: SalesKind,
     id: string,
-    prepare: (tx: Tx) => Promise<{ input: SalesInput; source: FullDocument | null }>,
+    prepare: (tx: Tx) => Promise<{ input: SalesInput; source: FullDocument | null; sourceLineIds?: string[] }>,
   ) {
     const alreadyCreated = async () => {
       const row = await this.db.salesDocument.findUnique({ where: { id }, include: full });
@@ -496,11 +539,11 @@ export class SalesService {
     if (created) return created;
     try {
       return await this.db.$transaction(async (tx) => {
-        const { input, source } = await prepare(tx);
+        const { input, source, sourceLineIds } = await prepare(tx);
         await lockBaseCurrency(tx);
         const from = source && contentOf(source);
         const content = await this.resolve(tx, actor, kind, input, from, 'draft');
-        if (from) content.lines.forEach((l, i) => (l.sourceLineId = from.lines[i]!.id));
+        if (sourceLineIds) content.lines.forEach((l, i) => (l.sourceLineId = sourceLineIds[i]!));
         await tx.salesDocument.create({
           data: {
             ...toRow(content),
@@ -521,7 +564,8 @@ export class SalesService {
       });
     } catch (e) {
       // 同一个请求同时到达两次:后到的返回先建好的那张
-      const row = isUniqueViolation(e) ? await alreadyCreated() : null;
+      const repeated = isUniqueViolation(e) || (e instanceof AppError && e.code === 'quotationAllOrdered');
+      const row = repeated ? await alreadyCreated() : null;
       if (row) return row;
       throw e;
     }

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { PrinterOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Drawer, Form, Input, Modal, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
+import { Alert, App, Button, Drawer, Form, Input, Modal, Radio, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router';
-import { salesSchema, text, type AuditEntry, type BomProduct, type SalesAction, type SalesKind } from '@erp/shared';
+import { compareDecimal, salesSchema, text, type AuditEntry, type BomProduct, type SalesAction, type SalesKind } from '@erp/shared';
 import { api, newId, useCan, type Row } from '../api';
 import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
@@ -132,14 +132,29 @@ export function SalesDrawer({
     });
   const convert = () => {
     const orders: Row[] = row!.orders.filter((o: Row) => o.status !== 'VOID');
+    const left = row!.lines.some((l: Row) => compareDecimal(l.quantity, row!.ordered?.[l.id] ?? '0') > 0);
+    let mode = left ? 'rest' : 'all';
     modal.confirm({
       title: t('sales.convertTitle', { name: row!.code }),
-      content: orders.length
-        ? t('sales.convertAgain', { n: orders.length, codes: orders.map((o) => o.code).join(', ') })
-        : t('sales.convertText'),
+      content: orders.length ? (
+        <>
+          <p>{t('sales.convertAgain', { n: orders.length, codes: orders.map((o) => o.code).join(', ') })}</p>
+          <Radio.Group
+            defaultValue={mode}
+            onChange={(e) => (mode = e.target.value)}
+            vertical
+            options={[
+              { value: 'rest', label: t(left ? 'sales.convertRest' : 'sales.convertNoRest'), disabled: !left },
+              { value: 'all', label: t('sales.convertAll') },
+            ]}
+          />
+        </>
+      ) : (
+        t('sales.convertText')
+      ),
       okText: t('sales.convert'),
       onOk: async () => {
-        if (await act(() => api('POST', `${path}/order`, { id: orderId, date: localToday() }))) {
+        if (await act(() => api('POST', `${path}/order`, { id: orderId, date: localToday(), mode }))) {
           void navigate(`/orders?open=${orderId}`);
         }
       },
@@ -229,7 +244,7 @@ export function SalesDrawer({
     row && (
       <>
         {notices}
-        <SalesView kind={kind} doc={pending && showing === 'after' ? pending.content : row} />
+        <SalesView kind={kind} doc={pending && showing === 'after' ? pending.content : row} ordered={row.ordered} />
       </>
     )
   );

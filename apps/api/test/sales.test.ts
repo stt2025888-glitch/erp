@@ -359,9 +359,41 @@ describe('转订单', () => {
     expect(o).toMatchObject({ status: 'DRAFT', total: '245', remark: '含彩盒', customerRef: '', source: { code: q.code } });
     expect(o.lines[0].sourceLineId).toBe(q.lines[0].id);
     const edited = ok(await sales.patch(`/sales/orders/${id}`, { version: 1, lines: [{ ...o.lines[0], quantity: '40' }] }));
+    expect(edited.total).toBe('95');
     expect(edited.lines[0].sourceLineId).toBe(q.lines[0].id);
     ok(await sales.post(`/sales/quotations/${q.id}/order`, { id: randomUUID(), date: today }));
     expect(ok(await sales.get(`/sales/quotations/${q.id}`)).orders).toHaveLength(2);
+  });
+
+  it('第二次只带出还没下单的数量,费用和折扣不重复;作废的订单不算;也可以照全部再来一份', async () => {
+    const mould = { id: randomUUID(), name: '模具费', amount: '300' };
+    const freight = { id: randomUUID(), name: '运费', amount: '50' };
+    const q = await effective('quotations', { lines: [line('100', '2'), line('10', '5')], charges: [mould, freight], discount: '20' });
+    const [a, b] = q.lines;
+    const convert = async (extra: Json = {}) => sales.post(`/sales/quotations/${q.id}/order`, { id: randomUUID(), date: today, ...extra });
+    const first = ok(await convert());
+    expect(first).toMatchObject({ total: '580', charges: [mould, freight], discount: '20' });
+    // 全部下单以后没有剩的
+    expect((await convert()).body.code).toBe('quotationAllOrdered');
+    // 第一张改成只订一部分,运费下次收,折扣用了 15
+    ok(await sales.patch(`/sales/orders/${first.id}`, { version: 1, lines: [{ ...first.lines[0], quantity: '40' }], charges: [mould], discount: '15' }));
+    expect(ok(await sales.get(`/sales/quotations/${q.id}`)).ordered).toEqual({ [a.id]: '40' });
+    const second = ok(await convert());
+    expect(second).toMatchObject({ charges: [freight], discount: '5', total: '215' });
+    expect(second.lines.map((l: Json) => [l.sourceLineId, l.quantity])).toEqual([[a.id, '60'], [b.id, '10']]);
+    ok(await act('orders', second, 'VOID'));
+    // 同时转两张,只有一张拿到剩下的
+    const both = await Promise.all([convert(), convert()]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 422]);
+    expect(ok(await convert({ mode: 'all' }))).toMatchObject({ total: '580', discount: '20' });
+  });
+
+  it('剩下的折扣比剩下的货款多时不带出折扣', async () => {
+    const q = await effective('quotations', { lines: [line('100', '1')], discount: '50' });
+    const convert = () => sales.post(`/sales/quotations/${q.id}/order`, { id: randomUUID(), date: today });
+    const first = ok(await convert());
+    ok(await sales.patch(`/sales/orders/${first.id}`, { version: 1, lines: [{ ...first.lines[0], quantity: '90' }], discount: '0' }));
+    expect(ok(await convert())).toMatchObject({ discount: '0', total: '10' });
   });
 
   it('草稿和过期的不能转', async () => {

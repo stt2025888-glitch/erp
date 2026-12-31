@@ -6,7 +6,7 @@ import { localName, useI18n } from '../i18n';
 import { grouped, Info, TitleCell } from '../ui';
 
 /** 只看不改的单据内容。现在的内容、旧版本和等待审批的变更都用它显示 */
-export function SalesView({ kind, doc }: { kind: SalesKind; doc: Row }) {
+export function SalesView({ kind, doc, ordered }: { kind: SalesKind; doc: Row; ordered?: Record<string, string> }) {
   const { t, locale } = useI18n();
   const money = (v: string) => <span className="num">{`${grouped(v)} ${doc.currencyCode}`}</span>;
   const showCost = doc.lines.some((l: Row) => l.unitCost);
@@ -63,6 +63,16 @@ export function SalesView({ kind, doc }: { kind: SalesKind; doc: Row }) {
               align: 'right',
               render: (_, l) => <span className="num">{`${grouped(l.quantity)} ${l.unitCode}`}</span>,
             },
+            ...(ordered
+              ? [
+                  {
+                    title: t('sales.orderedQuantity'),
+                    width: 110,
+                    align: 'right' as const,
+                    render: (_: unknown, l: Row) => <span className="num">{grouped(ordered[l.id] ?? '0')}</span>,
+                  },
+                ]
+              : []),
             { title: t('f.unitPrice'), width: 120, align: 'right', render: (_, l) => <span className="num">{grouped(l.unitPrice)}</span> },
             {
               title: t('f.amount'),
