@@ -19,6 +19,7 @@ import { can, RESOURCE_KEYS, RESOURCES, type Permission } from '@erp/shared';
 import { api, ApiFailure, useMe, type Row } from './api';
 import { errorText, localName, useI18n, type Key } from './i18n';
 import { ExpensesPage } from './finance/ExpensesPage';
+import { OverviewPage } from './finance/OverviewPage';
 import { PayablesPage } from './finance/PayablesPage';
 import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
@@ -59,7 +60,8 @@ import { Monogram } from './ui';
 
 interface Page {
   key: Key;
-  permission: Permission;
+  /** 几个权限都要有才看得到 */
+  permission: Permission | Permission[];
   element: React.ReactNode;
 }
 
@@ -130,6 +132,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     group: 'nav.finance',
     icon: <AccountBookOutlined />,
     pages: [
+      { key: 'overview', permission: ['sales.margin', 'customer.viewAll', 'payment.view', 'stock.cost'], element: <OverviewPage /> },
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
@@ -222,7 +225,7 @@ function Shell() {
 
   const groups = useMemo(
     () =>
-      MENU.map((g) => ({ ...g, pages: g.pages.filter((p) => can(me.permissions, p.permission)) })).filter(
+      MENU.map((g) => ({ ...g, pages: g.pages.filter((p) => [p.permission].flat().every((x) => can(me.permissions, x))) })).filter(
         (g) => g.pages.length > 0,
       ),
     [me.permissions],

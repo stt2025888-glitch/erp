@@ -31,7 +31,7 @@ export function ReturnForm({ doc, onChanged }: { doc?: Row; onChanged: () => voi
             <DateItem name="date" label="f.returnDate" required />
           </Col>
           <Col xs={24} md={12}>
-            <Form.Item name="goodsBack" label={t('f.goodsBack')}>
+            <Form.Item name="goodsBack" label={t('return.goods')}>
               <Radio.Group
                 optionType="button"
                 options={[
@@ -42,7 +42,7 @@ export function ReturnForm({ doc, onChanged }: { doc?: Row; onChanged: () => voi
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
-            <Form.Item name="replace" label={t('f.type')} extra={t(replace ? 'return.replaceHint' : 'return.creditHint')}>
+            <Form.Item name="replace" label={t('return.how')} extra={t(replace ? 'return.replaceHint' : 'return.creditHint')}>
               <Radio.Group
                 optionType="button"
                 options={[

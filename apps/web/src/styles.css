@@ -630,3 +630,6 @@ small.block { display: block; }
 .code-chip.diff-changed { background: #fbf0dc; color: #96660f; }
 .diff-old { color: #b0452f; text-decoration: line-through; }
 .diff-new { color: #1c7a51; font-weight: 600; }
+.negative { color: var(--red); }
+.stat-hero > .overview-owed { display: flex; flex-wrap: wrap; gap: 6px 28px; padding-top: 0; border: 0; }
+.overview-owed a { color: #fff; }

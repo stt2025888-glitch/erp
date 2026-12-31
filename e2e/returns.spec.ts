@@ -140,3 +140,12 @@ test('不退货只扣款,老板同意后马上算数;作废要写原因', async 
   await confirm(page, '作废');
   await expect(drawer(page).getByText('已作废').first()).toBeVisible();
 });
+
+test('经营概况按月算出收入和利润', async () => {
+  const { page } = finance;
+  await page.goto('/overview');
+  await expect(page.getByRole('row', { name: new RegExp(`^${today().slice(0, 7)}`) })).toBeVisible();
+  await expect(page.getByRole('link', { name: /还没收的钱/ })).toContainText('USD');
+  await expect(page.getByRole('link', { name: /Fjordhus/ })).toBeVisible();
+  await shot(page, '经营概况');
+});

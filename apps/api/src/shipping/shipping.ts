@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Patch, Post, Query } from '@nestjs/common';
 import {
+  day,
   fitsAmount,
   hasScale,
   id as idField,
@@ -37,6 +38,9 @@ const listQuery = z.object({
   status: z.enum([...SHIPMENT_STATUSES, 'OPEN', 'DOCS', 'all']).optional(),
   customerId: idField().optional(),
   orderId: idField().optional(),
+  /** 出货日期 */
+  from: day().optional(),
+  to: day().optional(),
 });
 const customerQuery = z.object({ q: z.string().trim().max(100).default(''), id: idField().optional() });
 const lineQuery = z.object({
@@ -209,11 +213,12 @@ export class ShippingService {
   constructor(private readonly db: Db) {}
 
   async list(actor: Actor, query: unknown) {
-    const { page, pageSize, q, status, customerId, orderId } = parse(listQuery, query);
+    const { page, pageSize, q, status, customerId, orderId, from, to } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.ShipmentWhereInput = {
       customerId,
       ...(orderId && { lines: { some: { orderId } } }),
+      ...((from || to) && { shippedOn: { ...(from && { gte: toDate(from) }), ...(to && { lte: toDate(to) }) } }),
       AND: [
         { customer: ownerScope(actor, 'customer') },
         status === undefined

@@ -230,7 +230,7 @@ function ReceiveForm({ doc, onClose }: { doc: Row; onClose: () => void }) {
                           : cell('f.stockQuantity', r.name, 'quantity', <InputNumber aria-label={t('f.stockQuantity')} stringMode controls={false} style={{ width: '100%' }} />)}
                         <div className="cell" style={{ flex: '0 0 auto', paddingTop: 24 }}>
                           <Button type="link" title={t('returnReceiving.splitHint')} onClick={() => line && add(blank(line), r.name + 1)}>
-                            {t('delivery.split')}
+                            {t('returnReceiving.split')}
                           </Button>
                         </div>
                       </div>

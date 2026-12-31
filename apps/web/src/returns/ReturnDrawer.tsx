@@ -192,7 +192,7 @@ function ReturnView({ doc }: { doc: Row }) {
           <Info label={t('f.customer')}>{`${doc.customerCode} ${doc.customerName}`}</Info>
           <Info label={t('f.shipmentId')}>{doc.shipmentCode}</Info>
           <Info label={t('f.returnDate')}>{doc.doneOn ?? doc.date}</Info>
-          <Info label={t('f.type')}>{returnKind(t, doc)}</Info>
+          <Info label={t('return.how')}>{returnKind(t, doc)}</Info>
           <Info label={t('f.credit')}>
             <Money strong value={doc.total} currency={doc.currencyCode} />
           </Info>

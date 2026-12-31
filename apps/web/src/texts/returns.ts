@@ -17,6 +17,8 @@ export const returnTexts = {
   'return.kind.back.replace': ['退货补发', 'Return and replace'],
   'return.kind.keep.credit': ['只扣款', 'Credit only'],
   'return.kind.keep.replace': ['不退货，补发', 'Replace without return'],
+  'return.goods': ['货怎么办', 'The goods'],
+  'return.how': ['怎么处理', 'What the customer gets'],
   'return.goodsBack': ['货要退回来', 'Goods come back'],
   'return.goodsKept': ['货不退', 'Customer keeps the goods'],
   'return.money': ['扣款', 'Credit'],
@@ -54,6 +56,7 @@ export const returnTexts = {
   'returnReceiving.need': ['要收 {quantity}', '{quantity} expected'],
   'returnReceiving.batches': ['当时出的批次：{names}', 'Shipped from batches {names}'],
   'returnReceiving.batchHint': ['管批次的货先待检，检验合格才能再用。', 'Batch goods wait for inspection before they can be used again.'],
+  'returnReceiving.split': ['分开放', 'Split'],
   'returnReceiving.splitHint': ['好的和坏的分开放时用', 'Use it to keep good and damaged goods apart'],
   'returnReceiving.reverseText': ['收进来的货会扣掉，这张退货单回到“等货退回来”，扣款先不算。', 'The goods leave the stock again. The return waits for the goods and the credit no longer counts.'],
 
