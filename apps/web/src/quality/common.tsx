@@ -22,14 +22,13 @@ export function SeverityTag({ severity }: { severity: Severity }) {
   return <span className={`code-chip severity-${severity}`}>{t(`quality.severity.${severity}`)}</span>;
 }
 
-/** 期限。还没交方案时写还剩几天,快到期用金色,超期用红色;结案后写结案日期 */
+/** 期限。还没交方案时写还剩几天,快到期用金色,超期用红色;结案后写结案日期。等客户确认时不催,不显示 */
 export function DueDate({ row }: { row: Row }) {
   const { t } = useI18n();
   if (row.status === 'CLOSED') {
     return <span className="due num nowrap muted">{t('quality.closedOn', { date: dayjs(row.closedAt).format('MM-DD') })}</span>;
   }
-  if (!row.dueDate) return null;
-  if (!['OPEN', 'PROCESSING'].includes(row.status)) return <span className="due num nowrap muted">{row.dueDate}</span>;
+  if (!row.dueDate || !['OPEN', 'PROCESSING'].includes(row.status)) return null;
   const left = dayjs(row.dueDate).diff(localToday(), 'day');
   const text = left < 0 ? t('quality.overdue', { n: -left }) : left === 0 ? t('quality.dueToday') : t('quality.daysLeft', { n: left });
   return (

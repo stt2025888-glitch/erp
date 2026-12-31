@@ -67,7 +67,7 @@ export function StatsPage() {
         <Link className="bar" key={g.id} to={to_({ [param]: g.id })} title={t('quality.stat.count', { name: name(g), n: g.count })}>
           <span>{name(g)}</span>
           <span className="bar-track">
-            <i style={{ width: `${(g.count / Math.max(...list.map((x) => x.count))) * 100}%` }} />
+            <i style={{ width: share(g.count) }} />
           </span>
           <b className="num">{g.count}</b>
           <small className="muted num">{share(g.count)}</small>
@@ -86,7 +86,7 @@ export function StatsPage() {
     <>
       <PageHead title={t('quality-stats')} note={<span className="hide-small">{t('quality.stat.note')}</span>} />
       <div className="panel" style={{ marginBottom: 18 }}>
-        <div className="panel-tools" style={{ paddingBottom: 16 }}>
+        <div className="panel-tools stat-filters" style={{ paddingBottom: 16 }}>
           <Segmented
             value={preset}
             onChange={(v) => change(v === 'months' ? { from: twelve, to: today, range: null } : { from: null, to: null, range: v === 'all' ? 'all' : null })}
@@ -94,6 +94,8 @@ export function StatsPage() {
           />
           <DatePicker.RangePicker
             allowClear={false}
+            className="range"
+            style={{ width: 250 }}
             value={all ? null : [dayjs(from), dayjs(to)]}
             onChange={(v) => v?.[0] && v[1] && change({ from: day(v[0]), to: day(v[1]), range: null })}
           />
@@ -101,7 +103,6 @@ export function StatsPage() {
             allowClear
             aria-label={t('f.customer')}
             placeholder={t('f.customer')}
-            style={{ width: 220 }}
             value={params.get('customerId')}
             onChange={(customerId) => change({ customerId })}
           />
@@ -109,7 +110,6 @@ export function StatsPage() {
             allowClear
             aria-label={t('f.product')}
             placeholder={t('f.product')}
-            style={{ width: 220 }}
             value={params.get('productId')}
             onChange={(productId) => change({ productId })}
           />
@@ -135,7 +135,7 @@ export function StatsPage() {
             </p>
           )}
           <div className="chart-top">
-            <section className="panel panel-pad">
+            <section className="panel panel-pad chart-months">
               <h2>{t('quality.stat.months')}</h2>
               <div className="columns">
                 {months.map((m) => (
@@ -153,7 +153,19 @@ export function StatsPage() {
                 {months.map((m) => <span className="num" key={m.month}><i>{m.month.slice(2, 5)}</i>{m.month.slice(5)}</span>)}
               </div>
             </section>
-            {bars('quality.stat.severities', SEVERITIES.flatMap((v) => s.severities.filter((g) => g.id === v)), 'severity', (g) => t(`quality.severity.${g.id}` as Key))}
+            <div className="chart-side">
+              {bars('quality.stat.severities', SEVERITIES.flatMap((v) => s.severities.filter((g) => g.id === v)), 'severity', (g) => t(`quality.severity.${g.id}` as Key))}
+              <section className="panel panel-pad">
+                <h2>{t('quality.stat.rate')}</h2>
+                <div className="rate">
+                  <b className="num">{s.total ? share(s.closed) : '–'}</b>
+                  <span className="muted">{t('quality.stat.rateText', { closed: s.closed, open: s.unfinished })}</span>
+                </div>
+                <span className="bar-track">
+                  <i style={{ width: s.total ? share(s.closed) : 0 }} />
+                </span>
+              </section>
+            </div>
           </div>
           <div className="chart-grid">
             {bars('quality.stat.defectTypes', s.defectTypes, 'defectTypeId')}

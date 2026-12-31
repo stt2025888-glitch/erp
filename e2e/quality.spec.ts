@@ -212,6 +212,12 @@ test('列表、汇总和权限', async () => {
   await tech.getByLabel('搜索').fill('');
   await expect(tech.locator('.ant-table-row')).toHaveCount(5);
   await shot(tech, '6-列表');
+  // 窗口窄时不用左右滚动也能看到进度
+  const size = tech.viewportSize()!;
+  await tech.setViewportSize({ width: 1000, height: 700 });
+  await expect(tech.getByRole('columnheader', { name: '产品' })).toHaveCount(0);
+  await expect(tech.locator('.case-state').first()).toBeInViewport({ ratio: 1 });
+  await tech.setViewportSize(size);
   await tech.getByRole('button', { name: /^已结案/ }).click();
   await expect(tech.locator('.ant-table-row')).toHaveCount(5);
   await tech.getByRole('button', { name: /^处理中/ }).click();
