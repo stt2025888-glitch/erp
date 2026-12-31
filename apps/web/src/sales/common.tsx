@@ -62,13 +62,14 @@ export function CustomerSelect({ kind, ...props }: RemoteSelectProps<CustomerOpt
 }
 
 /** 表单里的日期一律是 YYYY-MM-DD 字符串 */
-export function DateItem({ name, label, required, disabled }: { name: string; label: Key; required?: boolean; disabled?: boolean }) {
+export function DateItem({ name, label, required, disabled, extra }: { name: string; label: Key; required?: boolean; disabled?: boolean; extra?: React.ReactNode }) {
   const { t } = useI18n();
   return (
     <Form.Item
       name={name}
       label={t(label)}
       required={required}
+      extra={extra}
       getValueProps={(v?: string) => ({ value: v ? dayjs(v) : undefined })}
       normalize={(v: dayjs.Dayjs | null) => v?.format('YYYY-MM-DD') ?? null}
     >

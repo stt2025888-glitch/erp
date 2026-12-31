@@ -189,6 +189,8 @@ test('业务员新建报价单:选客户带出条件,实时算合计', async () 
   await expect(drawer(sales).getByLabel('客户联系人')).toHaveValue('Anna Keller');
   await expect(drawer(sales).getByLabel('收货地址')).toHaveValue(/Hafenstrasse 12/);
   await pick(sales, '装运港', 'CNNGB');
+  await button(sales, '30 天后').click();
+  await expect(drawer(sales).getByLabel('有效期至')).not.toHaveValue('');
   await date(sales, '有效期至', '2099-01-31');
   await pick(sales, '产品', 'TB-750');
   await drawer(sales).getByLabel('数量', { exact: true }).fill('5000');

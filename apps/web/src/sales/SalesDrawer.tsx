@@ -302,7 +302,10 @@ export function SalesDrawer({
           doc={row}
           known={known}
           onKnown={(p) => setKnown((k) => ({ ...k, [p.id]: p }))}
-          onTouched={() => setDirty(true)}
+          onTouched={(changed) => {
+            setDirty(true);
+            if (changed) clearErrors(changed);
+          }}
         />
       </Form>
       {row && !dirty && !changing && <PackingLine packing={row.packing} lines={row.lines.length} />}
