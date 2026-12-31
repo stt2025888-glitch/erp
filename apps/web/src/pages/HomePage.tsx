@@ -7,6 +7,7 @@ import { api, useCan, useMe, type Row } from '../api';
 import { isKey, localName, useI18n, type Key } from '../i18n';
 import { TargetBar, useTargets } from '../sales/TargetsPage';
 import { DaysLeft, grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
+import { itemsText } from '../sales/SamplesPage';
 import { DueDate, localToday } from '../quality/common';
 import { QuickSearch } from './QuickSearch';
 
@@ -52,7 +53,9 @@ export function HomePage() {
           <LateProduction />
           <OverduePayables />
           <Target />
+          <Inquiries />
           <ToContact />
+          <WaitingSamples />
           <Deposits />
           <SalesDue />
           <QualityTodo />
@@ -176,7 +179,7 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'purchase-settings') return '/purchase-orders';
   if (e.entity === 'stock-reservations') return `/orders?open=${e.entityId}`;
   if (e.entity === 'stock-batches') return `/stock?open=${e.entityId.split('|')[0]}`;
-  if (e.entity === 'quotations' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
+  if (e.entity === 'quotations' || e.entity === 'samples' || e.entity === 'inquiries' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
   if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
@@ -270,6 +273,31 @@ function Target() {
   );
 }
 
+/** 还没报价的询盘,最急的排前面 */
+function Inquiries() {
+  const { t } = useI18n();
+  const allowed = useCan()('inquiry.edit');
+  const list = useQuery({
+    queryKey: ['inquiries', 'home'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/inquiries?status=OPEN&pageSize=5'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('inquiry.home')} (${list.data.total})`} to="/inquiries" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/inquiries?open=${r.id}`}>
+          <TitleCell mark title={r.companyName} sub={r.need} />
+          <span className="push">
+            <DaysLeft date={r.replyBy} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
 /** 约好的联系日期到了的客户 */
 function ToContact() {
   const { t } = useI18n();
@@ -290,6 +318,30 @@ function ToContact() {
           <span className="push">
             <DaysLeft date={r.nextDate} />
           </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 样品寄出 14 天还没有反馈,该问问客户了 */
+function WaitingSamples() {
+  const { t } = useI18n();
+  const today = localToday();
+  const allowed = useCan()('sample.edit');
+  const list = useQuery({
+    queryKey: ['samples', 'home', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/samples?status=WAITING&pageSize=5&today=${today}`),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('sample.home')} (${list.data.total})`} to="/samples?status=WAITING" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/samples?open=${r.id}`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${itemsText(r.items)}`} />
+          <span className="push num muted">{t('sample.sentOn', { date: r.sentDate })}</span>
         </Link>
       ))}
     </section>

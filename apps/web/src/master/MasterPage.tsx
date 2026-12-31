@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { EditOutlined, ImportOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { can, differencePercent, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
@@ -345,10 +345,13 @@ function RecordDrawer({
     });
   };
 
+  // 从别的页面过来新建时(例如询盘),带来的内容
+  const { state } = useLocation();
   const initial = {
     ...page.defaults,
     ...(resource === 'customers' && { ownerId: can(me.permissions, 'customer.viewAll') ? undefined : me.id }),
     ...(resource === 'exchange-rates' && { date: localToday() }),
+    ...(id === null && (state as { defaults?: Row } | null)?.defaults),
   };
 
   const view = row && (

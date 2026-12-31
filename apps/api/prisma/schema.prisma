@@ -37,6 +37,8 @@ model User {
   qualityCases       QualityCase[]
   salesTargets       SalesTarget[]
 
+  inquiries Inquiry[]
+
   @@index([departmentId])
 }
 
@@ -312,6 +314,9 @@ model Customer {
   shipments         Shipment[]
   followUps         CustomerFollowUp[]
   returns           CustomerReturn[]
+
+  samples   Sample[]
+  inquiries Inquiry[]
 
   @@index([ownerId])
 }
@@ -611,6 +616,8 @@ model SalesDocument {
   qualityCases      QualityCase[]
   expenses          Expense[]
   losses            QuotationLoss[]
+
+  inquiries Inquiry[]
 
   @@index([kind, date])
   @@index([customerId])
@@ -1528,4 +1535,77 @@ model ProductionReport {
 
   @@index([orderId])
   @@index([operationId])
+}
+
+// 样品单。寄出后寄了什么不能再改(触发器保护)。items 抄下当时的品名和规格
+model Sample {
+  id            String    @id @db.Uuid
+  code          String    @unique
+  // PREPARING 准备中;SENT 已寄出;CLOSED 有反馈;VOID 作废
+  status        String    @default("PREPARING")
+  date          DateTime  @db.Date
+  customerId    String    @db.Uuid
+  customerCode  String
+  customerName  String
+  contactName   String    @default("")
+  address       String    @default("")
+  needBy        DateTime? @db.Date
+  // SELLER 我们付;BUYER 客户付
+  samplePayer   String
+  freightPayer  String
+  items         Json
+  remark        String    @default("")
+  // 照哪一张再寄的
+  previousId    String?   @db.Uuid
+  sentDate      DateTime? @db.Date
+  courier       String    @default("")
+  trackingNo    String    @default("")
+  // APPROVED 可以;CHANGE 要修改;REJECTED 不要
+  result        String?
+  feedbackDate  DateTime? @db.Date
+  feedback      String    @default("")
+  voidReason    String    @default("")
+  version       Int       @default(1)
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  previous      Sample?   @relation("again", fields: [previousId], references: [id], onDelete: Restrict)
+  next          Sample[]  @relation("again")
+
+  @@index([customerId])
+  @@index([status, sentDate])
+}
+
+// 询盘。还没有客户资料的先写公司名称,做报价单前要选好客户
+model Inquiry {
+  id            String         @id @db.Uuid
+  code          String         @unique
+  // OPEN 待处理;QUOTED 已做报价单;CLOSED 不报价;VOID 作废
+  status        String         @default("OPEN")
+  date          DateTime       @db.Date
+  replyBy       DateTime       @db.Date
+  source        String?
+  customerId    String?        @db.Uuid
+  companyName   String
+  contactName   String         @default("")
+  contact       String         @default("")
+  reference     String         @default("")
+  need          String
+  ownerId       String         @db.Uuid
+  quotationId   String?        @db.Uuid
+  closeReason   String?
+  note          String         @default("")
+  version       Int            @default(1)
+  createdById   String         @db.Uuid
+  createdByName String
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  quotation     SalesDocument? @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+
+  @@index([status, replyBy])
+  @@index([customerId])
+  @@index([ownerId])
+  @@index([quotationId])
 }

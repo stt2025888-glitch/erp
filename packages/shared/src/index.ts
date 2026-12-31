@@ -6,6 +6,8 @@ export * from './bom.js';
 export * from './customers.js';
 export * from './exports.js';
 export * from './sales.js';
+export * from './samples.js';
+export * from './inquiries.js';
 export * from './quality.js';
 export * from './stock.js';
 export * from './purchase.js';

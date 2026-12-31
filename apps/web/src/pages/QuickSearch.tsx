@@ -9,14 +9,16 @@ import { localName, useI18n } from '../i18n';
 import { ProductMark, TitleCell } from '../ui';
 
 const SOURCES = [
+  { key: 'inquiries', permission: 'inquiry.view', path: '/inquiries', all: ['status', 'ALL'] },
   { key: 'quotations', permission: 'quotation.view', path: '/sales/quotations' },
   { key: 'orders', permission: 'order.view', path: '/sales/orders' },
+  { key: 'samples', permission: 'sample.view', path: '/samples', all: ['status', 'ALL'] },
   { key: 'shipments', permission: 'shipment.view', path: '/shipments' },
   { key: 'customer-returns', permission: 'shipment.view', path: '/customer-returns' },
   { key: 'quality-cases', permission: 'quality.view', path: '/quality/cases' },
   { key: 'purchase-orders', permission: 'purchase.view', path: '/purchase/orders' },
-  { key: 'production-orders', permission: 'production.view', path: '/production/orders?status=all' },
-  { key: 'stock', permission: 'stock.view', path: '/stock/products?show=all' },
+  { key: 'production-orders', permission: 'production.view', path: '/production/orders', all: ['status', 'all'] },
+  { key: 'stock', permission: 'stock.view', path: '/stock/products', all: ['show', 'all'] },
   { key: 'stock-documents', permission: 'stock.view', path: '/stock/documents' },
   { key: 'customers', permission: 'customer.view', path: '/master/customers' },
   { key: 'suppliers', permission: 'supplier.view', path: '/master/suppliers' },
@@ -40,7 +42,7 @@ export function QuickSearch() {
     queryKey: ['quick-search', q, sources.map((s) => s.key)],
     queryFn: () =>
       Promise.all(
-        sources.map((s) => api<{ items: Row[] }>('GET', `${s.path}${s.path.includes('?') ? '&' : '?'}${new URLSearchParams({ q, pageSize: '5' })}`)),
+        sources.map((s) => api<{ items: Row[] }>('GET', `${s.path}?${new URLSearchParams({ q, pageSize: '5', ...('all' in s && { [s.all[0]]: s.all[1] }) })}`)),
       ),
     enabled: q !== '',
     placeholderData: keepPreviousData,
@@ -50,7 +52,8 @@ export function QuickSearch() {
   const hint = t('home.search', { names: sources.map((s) => t(s.key)).join(locale === 'zh' ? '、' : ', ') });
   const title = (key: string, r: Row) => {
     const product = key === 'boms' ? r.product : key === 'products' || key === 'stock' || key === 'production-orders' ? r : null;
-    if (key === 'quotations' || key === 'orders' || key === 'shipments' || key === 'customer-returns') return <TitleCell mark title={r.customerName} sub={r.code} />;
+    if (key === 'quotations' || key === 'orders' || key === 'shipments' || key === 'customer-returns' || key === 'samples') return <TitleCell mark title={r.customerName} sub={r.code} />;
+    if (key === 'inquiries') return <TitleCell mark title={r.companyName} sub={r.code} />;
     if (key === 'quality-cases') return <TitleCell mark title={r.title} sub={`${r.code} · ${r.customerName}`} />;
     if (key === 'purchase-orders') return <TitleCell mark title={r.supplierName} sub={r.code} />;
     if (key === 'stock-documents') return <TitleCell mark title={r.code} sub={[t(`stock.kind.${r.kind as StockKind}`), r.date].join(' · ')} />;

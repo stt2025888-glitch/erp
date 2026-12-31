@@ -31,6 +31,7 @@ interface Stats {
   sources: Group[];
   previous?: { from: string; to: string; count: number; amount: string };
   quotations?: { count: number; ordered: number; losses: { reason: string; count: number }[] };
+  inquiries?: { source: string; count: number; quoted: number; ordered: number }[];
   margin?: { profit: string | null; percent: string | null; missing: number };
 }
 
@@ -190,6 +191,17 @@ export function SalesStatsPage() {
                     </span>
                     <b className="num">{l.count}</b>
                   </Link>
+                ))}
+              </section>
+            )}
+            {s.inquiries && (
+              <section className="panel panel-pad">
+                <h2>{t('inquiry.stat')}</h2>
+                {s.inquiries.map((i) => (
+                  <div className="news" key={i.source}>
+                    <span>{t(i.source ? (`source.${i.source}` as Key) : 'source.none')}</span>
+                    <span className="push num muted">{t('inquiry.statText', { count: i.count, quoted: i.quoted, ordered: i.ordered })}</span>
+                  </div>
                 ))}
               </section>
             )}

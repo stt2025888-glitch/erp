@@ -5,6 +5,7 @@ import {
   BOM_PRODUCT_TYPES,
   BOM_STATUSES,
   bomFeesSchema,
+  bomReplaceSchema,
   bomSchema,
   can,
   decimal,
@@ -15,6 +16,7 @@ import {
   type BomExplosion,
   type BomNode,
   type BomProduct,
+  type BomReplaceResult,
   type BomTotal,
 } from '@erp/shared';
 import { z } from 'zod';
@@ -221,14 +223,53 @@ export class BomService {
 
   /** 从任何一个没作废的版本复制出一份草稿,加工费一起复制 */
   async copy(actor: Actor, sourceId: string, body: unknown) {
-    const { id } = parse(newIdInput, body);
+    return this.copyAs(actor, sourceId, parse(newIdInput, body).id);
+  }
+
+  /** 批量换料。每张 BOM 一个事务:换不了的说明原因,不影响其他的 */
+  async replace(actor: Actor, body: unknown): Promise<BomReplaceResult[]> {
+    const { fromId, toId, ratio, boms } = parse(bomReplaceSchema, body);
+    const results: BomReplaceResult[] = [];
+    for (const { id, draftId } of boms) {
+      try {
+        await this.copyAs(actor, id, draftId, { fromId, toId, ratio });
+        results.push({ id, draftId, error: null });
+      } catch (e) {
+        if (!(e instanceof AppError)) throw e;
+        results.push({ id, draftId: null, error: e.fields?.[0]?.code ?? e.code });
+      }
+    }
+    return results;
+  }
+
+  private async copyAs(actor: Actor, sourceId: string, id: string, swap?: { fromId: string; toId: string; ratio: string }) {
     return this.db.$transaction(async (tx) => {
-      const source = await this.find(tx, sourceId);
-      if (source.status === 'VOID') throw new AppError(422, 'bomStatus');
+      const original = await this.find(tx, sourceId);
+      if (original.status === 'VOID' || (swap && original.status !== 'ACTIVE')) throw new AppError(422, 'bomStatus');
+      const source = swap
+        ? {
+            ...original,
+            lines: original.lines.map((l) =>
+              l.productId === swap.fromId
+                ? { ...l, productId: swap.toId, quantity: l.quantity.times(swap.ratio).toDecimalPlaces(6, Prisma.Decimal.ROUND_UP) }
+                : l,
+            ),
+          }
+        : original;
       const products = await this.lockProducts(tx, source);
       const created = await this.alreadyCreated(tx, actor, id);
       if (created) return created;
-      const { revision } = await this.prepareNew(tx, source.productId, products);
+      const { units, revision } = await this.prepareNew(tx, source.productId, products);
+      if (swap) {
+        if (!original.lines.some((l) => l.productId === swap.fromId)) throw fieldError('fromId', 'bomNotUsed');
+        // 换完以后和手工修改一样检查:新料要启用、不能重复、不能绕圈
+        const input = parse(bomSchema, {
+          ...source,
+          outputQty: source.outputQty.toFixed(),
+          lines: source.lines.map((l) => ({ ...l, quantity: l.quantity.toFixed(), scrapPercent: l.scrapPercent.toFixed() })),
+        });
+        await this.checkInput(tx, input, products, units, original);
+      }
       await tx.bom.create({
         data: {
           id,
@@ -701,6 +742,13 @@ export class BomController {
   @Post()
   create(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.boms.create(actor, body);
+  }
+
+  @Need('bom.edit')
+  @Post('replace')
+  @HttpCode(200)
+  replace(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    return this.boms.replace(actor, body);
   }
 
   @Need('bom.view')

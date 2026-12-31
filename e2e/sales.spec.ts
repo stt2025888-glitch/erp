@@ -434,6 +434,75 @@ test('客户跟进:写一条并约好日期,到了在首页提醒', async () => 
   await shot(sales, '跟进记录');
 });
 
+test('询盘:还没有客户 → 选上客户 → 做成报价单', async () => {
+  await sales.goto('/inquiries');
+  await sales.getByRole('button', { name: /登记询盘$/ }).first().click();
+  await drawer(sales).getByLabel('公司名称').fill('Nordwind Handels');
+  await drawer(sales).getByLabel('联系方式').fill('einkauf@nordwind.example');
+  await drawer(sales).getByLabel('客户要什么').fill('750ml 运动水壶 3,000 个，丝印一色，问 FOB 宁波价格和交期');
+  await shot(sales, '登记询盘');
+  await drawer(sales).getByLabel('客户联系人').fill('Anna');
+  await button(sales, '保存').click();
+  await expect(drawer(sales).getByText('还没有客户资料。')).toBeVisible();
+  await expect(button(sales, '做报价单')).toBeDisabled();
+  await sales.getByRole('button', { name: '去建立客户' }).click();
+  await expect(drawer(sales).getByLabel('名称', { exact: true }).first()).toHaveValue('Nordwind Handels');
+  await expect(drawer(sales).locator('input[value="einkauf@nordwind.example"]')).toBeVisible();
+  await sales.goto('/');
+  await expect(sales.getByText(/^待回复的询盘/)).toBeVisible();
+  await shot(sales, '首页询盘');
+  await sales.getByText('Nordwind Handels', { exact: true }).click();
+  await button(sales, '编辑').click();
+  await pick(sales, '客户', 'NW-01');
+  await button(sales, '保存').click();
+  await expect(drawer(sales).getByText('NW-01 Nordwind Handels GmbH')).toBeVisible();
+  await shot(sales, '询盘');
+  await button(sales, '做报价单').click();
+  await expect(sales).toHaveURL(/\/quotations\?open=/);
+  await expect(drawer(sales).getByText(/^QT\d{6}-\d{3}/).first()).toBeVisible();
+  await shot(sales, '询盘做成的报价单');
+  await sales.goto('/sales-stats');
+  await expect(sales.getByText('询盘从哪里来')).toBeVisible();
+  await shot(sales, '询盘统计');
+  await sales.goto('/inquiries?status=QUOTED');
+  await expect(sales.getByRole('row', { name: /Nordwind.*已报价.*QT/ })).toBeVisible();
+});
+
+test('样品单:登记、寄出、客户反馈、再寄一次', async () => {
+  await sales.goto('/samples');
+  await sales.getByRole('button', { name: /新建样品单$/ }).first().click();
+  await pick(sales, '客户', 'NW-01');
+  await expect(drawer(sales).getByLabel('收货地址')).toHaveValue(/Hafenstrasse 12/);
+  await pick(sales, '产品', 'TB-750');
+  await expect(drawer(sales).getByLabel('名称', { exact: true })).toHaveValue('运动水壶 750ml');
+  await button(sales, '添加一样').click();
+  await drawer(sales).getByLabel('名称', { exact: true }).nth(1).fill('新款杯盖');
+  await drawer(sales).getByRole('combobox', { name: '单位' }).nth(1).click();
+  await sales.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'PCS' }).click();
+  await shot(sales, '新建样品单');
+  await button(sales, '保存').click();
+  await expect(drawer(sales).getByText(/^SP\d{6}-001 Nordwind/)).toBeVisible();
+  await button(sales, '登记寄出').click();
+  const modal = sales.locator('.ant-modal');
+  await modal.getByLabel('快递公司').fill('DHL');
+  await modal.getByLabel('快递单号').fill('1234567890');
+  await modal.getByRole('button', { name: '保存' }).click();
+  await button(sales, '登记客户反馈').click();
+  await modal.getByText('要修改', { exact: true }).click();
+  await modal.getByLabel('反馈内容').fill('杯盖太松，请改紧一点');
+  await modal.getByRole('button', { name: '保存' }).click();
+  await expect(drawer(sales).getByText('杯盖太松，请改紧一点')).toBeVisible();
+  await shot(sales, '样品单');
+  await button(sales, '再寄一次').click();
+  await expect(drawer(sales).getByLabel('名称', { exact: true }).nth(1)).toHaveValue('新款杯盖');
+  await button(sales, '保存').click();
+  await expect(drawer(sales).getByText(/^SP\d{6}-002 Nordwind/)).toBeVisible();
+  await expect(drawer(sales).getByText('上一次：')).toBeVisible();
+  await sales.goto('/samples?status=ALL');
+  await expect(sales.locator('.ant-table-row')).toHaveCount(2);
+  await shot(sales, '样品列表');
+});
+
 test('老板导出订单到 Excel,业务员没有这个按钮', async () => {
   await boss.goto('/orders');
   const [file] = await Promise.all([boss.waitForEvent('download'), boss.getByRole('button', { name: /导出$/ }).click()]);

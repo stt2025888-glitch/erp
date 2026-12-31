@@ -71,7 +71,7 @@ const inScope = (o: Option, me: Me) =>
 const colleagues = byId('users', inScope);
 
 /** 新选的负责人还必须看得到客户。筛选时不限,才找得到以前交错人的客户 */
-const owners = byId('users', (o, me) => o.canOwnCustomers === true && inScope(o, me));
+export const owners = byId('users', (o, me) => o.canOwnCustomers === true && inScope(o, me));
 
 /** 第一栏:名称加编号。mark 会在前面加一个彩色字头,用于客户、供应商这类有很多家的资料 */
 const title = (name: 'name' | 'local', mark?: boolean): Column => ({
