@@ -72,6 +72,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .title-cell small { display: block; color: var(--soft); font-size: 12.5px; line-height: 1.4; }
 .ant-table-row a:hover b, .ant-table-row:hover .title-cell b { color: var(--blue); }
 .monogram { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-size: 15px; font-weight: 600; }
+.monogram:is(img) { box-sizing: border-box; object-fit: cover; border: 1px solid var(--line); background: #fff; }
 .monogram.round { width: 26px; height: 26px; border-radius: 50%; font-size: 12px; }
 .tone-0 { background: #e2edfa; color: #1a5fb4; }
 .tone-1 { background: #e0f2ea; color: #1c7a51; }
@@ -522,6 +523,7 @@ small.rate-stale { color: #96660f; }
 .sheet table { width: 100%; margin: 18px 0 10px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .sheet th { padding: 7px 8px; background: #eef3f9; text-align: left; font-weight: 600; }
 .sheet td { padding: 7px 8px; border-bottom: 1px solid #dde4ec; vertical-align: top; }
+.sheet td img { float: left; width: 64px; height: 64px; margin-right: 10px; object-fit: contain; }
 .sheet td small { display: block; color: #5b6b7c; font-size: 11px; }
 .sheet .r, .sheet .sums td { text-align: right; }
 .sheet .sums td { border: 0; padding: 4px 8px; }
@@ -554,3 +556,14 @@ small.block { display: block; }
 .follow-ups article > div { flex: 1; min-width: 0; }
 .follow-ups p { margin: 4px 0 6px; white-space: pre-line; overflow-wrap: anywhere; }
 .follow-ups .void p { color: var(--soft); text-decoration: line-through; }
+
+/* 产品图片 */
+.product-photo { display: flex; align-items: center; gap: 20px; padding-bottom: 22px; }
+.product-photo img, .no-photo { box-sizing: border-box; flex: none; width: 120px; height: 120px; border: 1px solid var(--line); border-radius: 12px; object-fit: contain; background: #fff; }
+.no-photo { display: grid; place-items: center; border-style: dashed; background: #f7fafd; color: #a3b0be; font-size: 28px; }
+.product-photo p { margin: 0 0 10px; }
+.photo-pick { position: relative; padding: 5px 14px; border: 1px solid #cdd8e4; border-radius: 8px; background: #fff; cursor: pointer; }
+.photo-pick:hover { border-color: var(--blue); color: var(--blue); }
+.photo-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.photo-pick:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.photo-pick.busy { opacity: 0.5; }

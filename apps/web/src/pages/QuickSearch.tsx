@@ -48,7 +48,7 @@ export function QuickSearch() {
     if (!product) return <TitleCell mark title={r.name} sub={r.code} />;
     return (
       <TitleCell
-        mark={<ProductMark type={product.type} />}
+        mark={<ProductMark type={product.type} imageId={product.imageId} />}
         title={localName(locale, product)}
         sub={key === 'boms' ? `${product.code} V${r.revision}` : product.code}
       />

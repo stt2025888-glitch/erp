@@ -79,7 +79,7 @@ export function CostsPage() {
             columns={[
               {
                 title: t('f.product'),
-                render: (_, r) => <TitleCell mark={<ProductMark type={r.type} />} title={localName(locale, r)} sub={r.code} />,
+                render: (_, r) => <TitleCell mark={<ProductMark type={r.type} imageId={r.imageId} />} title={localName(locale, r)} sub={r.code} />,
               },
               { title: t('f.spec'), dataIndex: 'spec' },
               {

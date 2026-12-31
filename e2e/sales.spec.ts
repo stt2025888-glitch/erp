@@ -88,6 +88,20 @@ test('老板设参考成本和最低利润率', async () => {
   await shot(boss, '成本和利润率');
 });
 
+test('给产品加图片', async () => {
+  const art = await boss.context().newPage();
+  await art.setViewportSize({ width: 1200, height: 1200 });
+  await art.setContent(`<body style="margin:0;background:#f4f1ea"><svg viewBox="0 0 100 100"><rect x="34" y="24" width="32" height="62" rx="7" fill="#2f6f73"/><rect x="38" y="12" width="24" height="13" rx="3" fill="#c79a4b"/><rect x="39" y="30" width="4" height="48" rx="2" fill="#ffffff55"/></svg></body>`);
+  const buffer = await art.screenshot();
+  await art.close();
+  await boss.goto('/products?q=TB-750');
+  await boss.getByText('TB-750').first().click();
+  await drawer(boss).locator('input[type=file]').setInputFiles({ name: '水杯.png', mimeType: 'image/png', buffer });
+  await expect(drawer(boss).getByText('换一张')).toBeVisible();
+  await expect(drawer(boss).locator('.product-photo img')).toHaveJSProperty('complete', true);
+  await shot(boss, '产品图片');
+});
+
 test('业务员新建报价单:选客户带出条件,实时算合计', async () => {
   await sales.goto('/quotations');
   await expect(sales.getByRole('link', { name: '成本和利润率' })).toHaveCount(0);
@@ -203,6 +217,7 @@ test('打印形式发票', async () => {
   await expect(print.getByText('PROFORMA INVOICE')).toBeVisible();
   await expect(print.getByText('SAY US DOLLAR TWENTY-FOUR THOUSAND FOUR HUNDRED ONLY')).toBeVisible(); // 16750 + 7350 + 300
   await expect(print.getByText('0000 1111 2222')).toBeVisible();
+  await expect(print.locator('.sheet td img')).not.toHaveCount(0);
   await expect(print.getByText(/打印前请补充/)).toHaveCount(0);
   if (SHOTS) {
     await print.pdf({ path: `${SHOTS}/PI.pdf`, preferCSSPageSize: true, printBackground: true });
@@ -295,7 +310,7 @@ test('客户跟进:写一条并约好日期,到了在首页提醒', async () => 
   await drawer(sales).getByLabel('内容').fill('客户说下个月要补货，等样品确认后下单');
   const next = drawer(sales).getByLabel('下次联系日期');
   await next.fill(new Intl.DateTimeFormat('sv-SE').format(new Date()));
-  await next.press('Enter');
+  await next.press('Tab');
   await drawer(sales).getByRole('button', { name: '记下来' }).click();
   await expect(drawer(sales).getByText('客户说下个月要补货，等样品确认后下单', { exact: true }).last()).toBeVisible();
   await expect(drawer(sales).getByText(/^下次联系 /)).toBeVisible();

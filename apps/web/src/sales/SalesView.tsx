@@ -3,7 +3,7 @@ import type { SalesKind } from '@erp/shared';
 import type { Row } from '../api';
 import { countryName } from '../countries';
 import { localName, useI18n } from '../i18n';
-import { grouped, Info, TitleCell } from '../ui';
+import { grouped, Info, ProductMark, TitleCell } from '../ui';
 
 /** 只看不改的单据内容。现在的内容、旧版本和等待审批的变更都用它显示 */
 export function SalesView({ kind, doc, ordered }: { kind: SalesKind; doc: Row; ordered?: Record<string, string> }) {
@@ -54,7 +54,7 @@ export function SalesView({ kind, doc, ordered }: { kind: SalesKind; doc: Row; o
             {
               title: t('f.product'),
               render: (_, l) => (
-                <TitleCell title={localName(locale, l)} sub={[l.productCode, l.spec, l.remark].filter(Boolean).join(' · ')} />
+                <TitleCell mark={l.imageId && <ProductMark type="" imageId={l.imageId} />} title={localName(locale, l)} sub={[l.productCode, l.spec, l.remark].filter(Boolean).join(' · ')} />
               ),
             },
             {

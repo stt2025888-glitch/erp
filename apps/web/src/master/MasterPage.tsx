@@ -12,6 +12,7 @@ import { EmptyList, PageHead, StatusTag } from '../ui';
 import { Fields, RecordView, SourceSelect } from './fields';
 import { FollowUps } from './FollowUps';
 import { ImportDrawer } from './ImportDrawer';
+import { ProductPhoto } from './ProductPhoto';
 import { Related } from './Related';
 import { isImportable } from './table';
 import { PAGES, type PageConfig } from './pages';
@@ -351,6 +352,7 @@ function RecordDrawer({
       {page.readOnly?.(row) && (
         <Alert type="info" showIcon title={t('hint.systemWarehouse')} style={{ marginBottom: 16 }} />
       )}
+      {resource === 'products' && <ProductPhoto product={row} editable={editable} />}
       <RecordView sections={page.sections} row={row} />
     </>
   );

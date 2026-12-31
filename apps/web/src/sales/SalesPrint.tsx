@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { PrinterOutlined } from '@ant-design/icons';
-import { Alert, Button, Result, Spin } from 'antd';
+import { Alert, Button, Checkbox, Result, Spin } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { amountInWords, SALES_KINDS, type SalesKind } from '@erp/shared';
@@ -29,6 +29,7 @@ export function SalesPrint() {
   });
   const lookups = useLookups();
   const doc = record.data;
+  const [pictures, setPictures] = useState(true);
   useEffect(() => {
     if (doc) document.title = `${doc.code}${doc.revision > 1 ? ` Rev.${doc.revision}` : ''}`; // 存成 PDF 时的文件名
   }, [doc]);
@@ -66,6 +67,11 @@ export function SalesPrint() {
         <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>
           {t('sales.print')}
         </Button>
+        {lines.some((l: Row) => l.imageId) && (
+          <Checkbox checked={pictures} onChange={(e) => setPictures(e.target.checked)}>
+            {t('photo.print')}
+          </Checkbox>
+        )}
         <span className="muted">{t('sales.printHint')}</span>
         {missing.length > 0 && (
           <Alert
@@ -132,6 +138,7 @@ export function SalesPrint() {
               <tr key={l.id}>
                 <td>{i + 1}</td>
                 <td>
+                  {pictures && l.imageId && <img src={`/api/product-images/${l.imageId}`} alt="" />}
                   <b>{l.nameEn || l.nameZh}</b>
                   <small>{[l.productCode, l.specEn || l.spec, l.hsCode && `HS ${l.hsCode}`].filter(Boolean).join(' · ')}</small>
                   {l.remark && <small>{l.remark}</small>}

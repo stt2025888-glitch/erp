@@ -12,6 +12,7 @@ import { BomController, BomService } from './bom/bom.js';
 import { config } from './config.js';
 import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
+import { ProductImagesController, ProductImagesService } from './master/product-images.js';
 import { FollowUpsController, FollowUpsService } from './master/follow-ups.js';
 import { MasterController } from './master/master.controller.js';
 import { MasterService } from './master/master.service.js';
@@ -33,6 +34,7 @@ import { QueriesController } from './system/queries.js';
     QueriesController,
     MasterController,
     FollowUpsController,
+    ProductImagesController,
     BomController,
     SalesController,
     CostsController,
@@ -47,6 +49,7 @@ import { QueriesController } from './system/queries.js';
     AccessService,
     MasterService,
     FollowUpsService,
+    ProductImagesService,
     BomService,
     SalesService,
     CostsService,
@@ -66,7 +69,7 @@ export async function createApp() {
   });
   app.setGlobalPrefix('api');
   app.useBodyParser('json', { limit: '1mb' }); // 明细多的单据会超过默认的 100 KB
-  app.useBodyParser('raw', { type: [...QUALITY_FILE_TYPES], limit: QUALITY_FILE_MAX }); // 质量反馈的照片和 PDF
+  app.useBodyParser('raw', { type: [...QUALITY_FILE_TYPES], limit: QUALITY_FILE_MAX }); // 产品图片、质量反馈的照片和 PDF
   app.use(
     helmet({
       contentSecurityPolicy: {

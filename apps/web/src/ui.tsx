@@ -57,8 +57,9 @@ const PRODUCT_MARKS: Record<string, [number, React.ReactNode]> = {
   PACKAGING: [3, <ContainerOutlined />],
 };
 
-/** 产品的小图标:成品、半成品、原料、包装材料各一种颜色,到处都一样 */
-export function ProductMark({ type }: { type: string }) {
+/** 产品的小图标。有图片就用图片,没有时成品、半成品、原料、包装材料各一种颜色,到处都一样 */
+export function ProductMark({ type, imageId }: { type: string; imageId?: string | null }) {
+  if (imageId) return <img className="monogram" src={`/api/product-images/${imageId}`} alt="" loading="lazy" />;
   const [color, icon] = PRODUCT_MARKS[type] ?? PRODUCT_MARKS.MATERIAL!;
   return (
     <span className={`monogram tone-${color}`} aria-hidden>

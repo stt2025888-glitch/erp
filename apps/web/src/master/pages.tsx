@@ -239,7 +239,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
       {
         name: 'name',
         render: (r, { locale }) => (
-          <TitleCell title={localName(locale, r)} sub={r.code} mark={<ProductMark type={r.type} />} />
+          <TitleCell title={localName(locale, r)} sub={r.code} mark={<ProductMark type={r.type} imageId={r.imageId} />} />
         ),
       },
       { name: 'nameEn' },

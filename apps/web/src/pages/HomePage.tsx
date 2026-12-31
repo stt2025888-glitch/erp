@@ -350,7 +350,7 @@ function Drafts() {
       {list.data.items.map((r) => (
         <Link className="news" key={r.id} to={`/boms?open=${r.id}`}>
           <TitleCell
-            mark={<ProductMark type={r.product.type} />}
+            mark={<ProductMark type={r.product.type} imageId={r.product.imageId} />}
             title={localName(locale, r.product)}
             sub={`${r.product.code} V${r.revision}`}
           />

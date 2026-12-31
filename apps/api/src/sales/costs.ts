@@ -37,7 +37,7 @@ export class CostsService {
     const [rows, total] = await Promise.all([
       this.db.product.findMany({
         where,
-        select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, cost: true, _count: { select: { boms: { where: { status: 'ACTIVE' } } } } },
+        select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, imageId: true, cost: true, _count: { select: { boms: { where: { status: 'ACTIVE' } } } } },
         orderBy: { code: 'asc' },
         skip: (page - 1) * pageSize,
         take: pageSize,

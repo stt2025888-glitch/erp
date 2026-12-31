@@ -59,6 +59,7 @@ const productFields = {
   nameEn: true,
   spec: true,
   type: true,
+  imageId: true,
   unitCode: true,
   active: true,
 } as const;

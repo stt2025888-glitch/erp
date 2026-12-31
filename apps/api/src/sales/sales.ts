@@ -143,6 +143,7 @@ interface ContentLine {
   unitCost: string | null;
   remark: string;
   sourceLineId: string | null;
+  imageId: string | null;
 }
 
 const dayOf = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
@@ -521,7 +522,7 @@ export class SalesService {
             active: true,
             OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }],
           },
-      select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, active: true },
+      select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, active: true, imageId: true },
       orderBy: { code: 'asc' },
       take: 30,
     });
@@ -1068,7 +1069,9 @@ export class SalesService {
       const kept = keep?.lines.find((x) => x.id === l.id && x.productId === l.productId);
       if (kept) {
         const { productCode, nameZh, nameEn, spec, specEn, hsCode, unitCode, unitCost } = kept;
-        return { ...base, productCode, nameZh, nameEn, spec, specEn, hsCode, unitCode, unitCost };
+        // 这一版以前提交的变更里没有图片
+        const imageId = kept.imageId ?? null;
+        return { ...base, imageId, productCode, nameZh, nameEn, spec, specEn, hsCode, unitCode, unitCost };
       }
       const cost = p.cost?.baseCurrencyCode === baseCurrencyCode ? p.cost.cost : null;
       return {
@@ -1081,6 +1084,7 @@ export class SalesService {
         hsCode: p.hsCode,
         unitCode: p.unitCode,
         unitCost: cost?.toFixed() ?? null,
+        imageId: p.imageId,
       };
     });
   }

@@ -627,6 +627,53 @@ describe('转订单', () => {
   });
 });
 
+describe('产品图片', () => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const upload = async (client: Client, productId: string, version: number, content = PNG, id = randomUUID()) => {
+    const params = new URLSearchParams({ id, productId, version: String(version), name: 'cup.png' });
+    const res = await fetch(`${(client as any).base}/api/product-images?${params}`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png', cookie: client.cookie },
+      body: new Uint8Array(content),
+    });
+    return { status: res.status, body: (await res.json()) as Json };
+  };
+
+  it('单据记住选产品当时的图片,换图以后旧单据、变更、复制各用各的', async () => {
+    const p = await app.boss.make('products', product());
+    const first = randomUUID();
+    const twice = await Promise.all([upload(app.boss, p.id, 1, PNG, first), upload(app.boss, p.id, 1, PNG, first)]);
+    expect(twice.map((r) => [r.status, r.body.version])).toEqual([[201, 2], [201, 2]]);
+    const lines = () => [line('10', '2', { productId: p.id })];
+    const q = await effective('quotations', { lines: lines() });
+    expect(q.lines[0].imageId).toBe(first);
+
+    const second = ok(await upload(app.boss, p.id, 2)).imageId;
+    expect((await upload(app.boss, p.id, 2)).status).toBe(409);
+    expect(ok(await sales.get(`/sales/quotations/${q.id}`)).lines[0].imageId).toBe(first);
+    const changed = ok(await change('quotations', q, { lines: q.lines.map((l: Json) => ({ ...l, remark: 'x' })) }));
+    expect(changed.lines[0].imageId).toBe(first);
+    expect((await create('quotations', { lines: lines() })).lines[0].imageId).toBe(second);
+
+    expect(ok(await app.boss.post('/product-images/remove', { productId: p.id, version: 3 })).imageId).toBeNull();
+    expect((await create('quotations', { lines: lines() })).lines[0].imageId).toBeNull();
+    const history = ok(await app.boss.get(`/master/products/${p.id}/history`));
+    expect(history.slice(0, 3).map((h: Json) => h.changes.image)).toEqual([['cup.png', null], ['cup.png', 'cup.png'], [null, 'cup.png']]);
+    await expect(app.db.productImage.delete({ where: { id: first } })).rejects.toThrow(/locked/);
+  });
+
+  it('只有能改产品的人能换图;不是图片的不收', async () => {
+    const p = await app.boss.make('products', product());
+    expect((await upload(sales, p.id, 1)).status).toBe(403);
+    expect((await upload(app.boss, p.id, 1, Buffer.from('%PDF-1.7'))).body.code).toBe('fileType');
+    expect((await upload(app.boss, p.id, 1, Buffer.from('<svg onload=alert(1)>'))).body.code).toBe('fileType');
+    expect((await upload(app.boss, p.id, 1, Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024)]))).body.code).toBe('tooLarge');
+    expect((await upload(app.boss, randomUUID(), 1)).status).toBe(404);
+    const { imageId } = ok(await upload(app.boss, p.id, 1));
+    expect((await fetch(`${(app.boss as any).base}/api/product-images/${imageId}`)).status).toBe(401);
+  });
+});
+
 describe('权限', () => {
   it('业务员只看到自己客户的单据,换负责人后跟着换', async () => {
     const c = await app.boss.make('customers', customer(sales.userId));

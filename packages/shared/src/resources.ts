@@ -20,6 +20,10 @@ import {
 } from './fields.js';
 
 export const INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'] as const;
+/** 产品图片:浏览器先缩小再传 */
+export const PRODUCT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const PRODUCT_IMAGE_MAX = 2 * 1024 * 1024;
+
 export const PRODUCT_TYPES = ['FINISHED', 'SEMI', 'MATERIAL', 'PACKAGING'] as const;
 export const BALANCE_TRIGGERS = [
   'BEFORE_SHIPMENT',
