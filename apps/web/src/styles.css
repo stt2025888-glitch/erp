@@ -124,6 +124,13 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .last-price.ant-btn { height: 22px; padding: 0 2px; font-size: 12.5px; }
 .edit-table .ant-input-number, .edit-table .ant-select { width: 100%; }
 
+/* 从 Excel 导入 */
+.import-steps { margin: 0 0 14px; padding-left: 20px; line-height: 2; }
+.import-steps + textarea { margin-bottom: 16px; }
+.import-columns { margin: 0 0 16px; font-size: 13px; line-height: 1.8; }
+.import-cell { display: inline-block; max-width: 280px; white-space: pre-line; overflow-wrap: anywhere; }
+.import-error { color: #b0452f; font-size: 12.5px; }
+
 /* 资料卡:只看不改 */
 .infos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px 24px; margin: 0 0 18px; }
 .infos .wide { grid-column: 1 / -1; }
@@ -348,7 +355,7 @@ a.bar:hover { background: #f6f9fd; }
 .flow-step.out { background: #fcf5e8; }
 .flow-step.out .flow-no { background: var(--brass); }
 
-.drawer-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.drawer-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .drawer-foot .first { margin-right: auto; }
 .tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nowrap { white-space: nowrap; }

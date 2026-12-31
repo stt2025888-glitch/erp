@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { EditOutlined, ImportOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
@@ -10,6 +10,8 @@ import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { EmptyList, PageHead, StatusTag } from '../ui';
 import { Fields, RecordView, SourceSelect } from './fields';
+import { ImportDrawer } from './ImportDrawer';
+import { isImportable } from './table';
 import { PAGES, type PageConfig } from './pages';
 
 const PAGE_SIZE = 20;
@@ -68,6 +70,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   }, [search]);
 
   const open = params.get('open');
+  const [importing, setImporting] = useState(false);
   const filtered = ['q', 'active', ...filters.map((f) => f.name)].some((name) => params.get(name));
   const clear = () => {
     setSearch('');
@@ -77,6 +80,11 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   return (
     <>
       <PageHead title={t(resource)} note={list.data && t('ui.total', { n: list.data.total })}>
+        {canEdit && isImportable(resource) && (
+          <Button icon={<ImportOutlined />} onClick={() => setImporting(true)}>
+            {t('import.open')}
+          </Button>
+        )}
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
             {t('act.new')}
@@ -192,6 +200,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
           />
         )}
       </div>
+      {importing && isImportable(resource) && <ImportDrawer resource={resource} onClose={() => setImporting(false)} />}
       {open && (
         <RecordDrawer
           key={open}
