@@ -134,11 +134,19 @@ test('业务员从订单登记:客户和产品自动带出,截图直接粘贴', 
   await drawer(sales).getByLabel('客户原话').fill('36 of 200 bottles leak from the lid when turned upside down.');
   await paste(sales, 'LEAK');
   await expect(drawer(sales).getByRole('img', { name: /截图/ })).toHaveCount(1);
+  // 拖到格子外面也收下,而且不会离开这一页
+  await sales.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array([1, 2, 3])], '拖进来.png', { type: 'image/png' }));
+    document.querySelector('.ant-drawer-body')!.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+  });
+  await button(sales, '移除“拖进来.png”').click();
+  await expect(drawer(sales).locator('.photo')).toHaveCount(1);
   await expect(drawer(sales).getByText('必填')).toHaveCount(0);
   await shot(sales, '1-登记反馈');
   await button(sales, '保存').click();
   // 标题没填,自动用产品和问题类型
-  await expect(drawer(sales).locator('.case-title')).toHaveText(/^保温杯 500ml 功能和性能QF\d{6}-\d{3} · Harbor Living Ltd\./);
+  await expect(drawer(sales).locator('.case-title')).toHaveText(/^保温杯 500ml 功能和性能\s*一般\s*QF\d{6}-\d{3} · Harbor Living Ltd\./);
   await expect(drawer(sales).locator('.next-step')).toContainText('轮到你指派给技术人员');
   await expect(drawer(sales).getByRole('img', { name: /截图/ })).toHaveCount(1);
 });
@@ -147,7 +155,7 @@ test('指派给技术,技术在首页看到待办', async () => {
   await button(sales, '指派').click();
   await pick(sales, '处理人', '周工', sales.locator('.ant-modal'));
   await confirm(sales, '保存');
-  await expect(drawer(sales).locator('.ant-drawer-extra')).toHaveText('处理中');
+  await expect(drawer(sales).locator('.case-extra > .status')).toHaveText('处理中');
   await tech.goto('/');
   await expect(tech.getByText('待处理的质量反馈 (1)')).toBeVisible();
   await shot(tech, '2-技术首页');
@@ -171,7 +179,7 @@ test('套用以前的方案,补照片后提交', async () => {
   await drawer(tech).getByText('以前结案的同类问题').scrollIntoViewIfNeeded();
   await shot(tech, '3-写方案');
   await button(tech, '提交方案').click();
-  await expect(drawer(tech).locator('.ant-drawer-extra')).toHaveText('等客户确认');
+  await expect(drawer(tech).locator('.case-extra > .status')).toHaveText('等客户确认');
   await expect(button(tech, '客户已确认，结案')).toHaveCount(0);
 });
 
@@ -189,7 +197,7 @@ test('客户不接受就退回,改好再确认结案', async () => {
   await tech.reload();
   await drawer(tech).getByLabel('解决方案').fill('换成 60 度硅胶圈，并补发 46 个');
   await button(tech, '提交方案').click();
-  await expect(drawer(tech).locator('.ant-drawer-extra')).toHaveText('等客户确认');
+  await expect(drawer(tech).locator('.case-extra > .status')).toHaveText('等客户确认');
   await drawer(tech).getByRole('textbox', { name: '跟进记录' }).fill('补发的 46 个已经装箱');
   await drawer(tech).locator('.follow').getByRole('button').click();
   await expect(drawer(tech).getByText('补发的 46 个已经装箱')).toBeVisible();
@@ -199,7 +207,7 @@ test('客户不接受就退回,改好再确认结案', async () => {
   await expect(drawer(sales).getByText('换成 60 度硅胶圈，并补发 46 个')).toBeVisible();
   await button(sales, '客户已确认，结案').click();
   await confirm(sales, '客户已确认，结案');
-  await expect(drawer(sales).locator('.ant-drawer-extra')).toHaveText('已结案');
+  await expect(drawer(sales).locator('.case-extra > .status')).toHaveText('已结案');
   await shot(sales, '5-已结案');
   await expect(drawer(sales).getByRole('button', { name: '编辑' })).toHaveCount(0);
 });
@@ -207,6 +215,19 @@ test('客户不接受就退回,改好再确认结案', async () => {
 test('列表、汇总和权限', async () => {
   await tech.goto('/quality-cases');
   await expect(tech.getByRole('button', { name: '登记反馈' })).toHaveCount(0);
+  // 默认是看板,按状态分栏。打开一条后可以直接看下一条
+  await expect(tech.getByRole('region', { name: '已结案' }).locator('.board-card')).toHaveCount(5);
+  await expect(tech.getByRole('region', { name: '处理中' })).toContainText('没有');
+  await shot(tech, '6-看板');
+  await tech.locator('.board-card').first().click();
+  const heading = await drawer(tech).locator('.case-title').innerText();
+  await button(tech, '下一条').click();
+  await expect(drawer(tech).locator('.case-title')).not.toHaveText(heading);
+  await expect(drawer(tech).locator('.case-go')).toContainText('2 / 5');
+  await button(tech, '操作记录').click();
+  await expect(drawer(tech).locator('.ant-table-row').first()).toBeVisible();
+  await button(tech, '关闭').last().click();
+  await tech.getByText('列表', { exact: true }).click();
   await tech.getByLabel('搜索').fill('硅胶');
   await expect(tech.locator('.ant-table-row')).toHaveCount(2);
   await tech.getByLabel('搜索').fill('');
@@ -223,7 +244,7 @@ test('列表、汇总和权限', async () => {
   await tech.getByRole('button', { name: /^处理中/ }).click();
   await expect(tech.getByText('没有符合条件的资料')).toBeVisible();
   await tech.goto('/quality-stats?range=all');
-  await expect(tech.locator('.tile').first()).toContainText('5');
+  await expect(tech.locator('.stat').first()).toContainText('5');
   await shot(tech, '7-汇总分析');
   await tech.locator('.bar').filter({ hasText: '运输损坏' }).click();
   await expect(tech.locator('.ant-table-row')).toHaveCount(2);

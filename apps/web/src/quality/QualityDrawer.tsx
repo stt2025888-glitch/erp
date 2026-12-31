@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { BulbOutlined, CheckOutlined, CopyOutlined, DownOutlined, EditOutlined, RightOutlined } from '@ant-design/icons';
-import { App, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Tabs, type FormInstance } from 'antd';
+import { BulbOutlined, CheckOutlined, CopyOutlined, DownOutlined, EditOutlined, HistoryOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, type FormInstance } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link } from 'react-router';
@@ -104,7 +104,7 @@ type Section = ReturnType<typeof useSection>;
 
 // ───────────── 反馈内容的表单 ─────────────
 
-function FeedbackForm({ form, failed, onOrder, children }: { form: FormInstance; failed: boolean; onOrder: (order: OrderOption) => void; children?: ReactNode }) {
+function FeedbackForm({ form, failed, onOrder, assign, children }: { form: FormInstance; failed: boolean; onOrder: (order: OrderOption) => void; assign?: ReactNode; children?: ReactNode }) {
   const { t, locale } = useI18n();
   const defectTypes = useLookups().data?.defectTypes ?? [];
   const customerId = Form.useWatch('customerId', form) as string | undefined;
@@ -119,17 +119,14 @@ function FeedbackForm({ form, failed, onOrder, children }: { form: FormInstance;
   // 出错的格子可能收起来了,要让人看得到
   const showMore = more || failed;
   return (
-    <>
+    <div className="case-form">
       <section className="form-card">
-        <div className="card-head">
-          <h2>{t('quality.where')}</h2>
-          <span className="muted">{t('quality.orderHint')}</span>
-        </div>
-        <div className="form-grid">
-          <Form.Item name="orderId" label={t('f.orderId')}>
+        <h2>{t('quality.where')}</h2>
+        <div className="pair">
+          <Form.Item name="orderId" label={t('f.orderId')} className="both" extra={t('quality.orderHint')}>
             <OrderSelect allowClear customerId={customerId} onPick={onOrder} />
           </Form.Item>
-          <Form.Item name="customerId" label={t('f.customerId')} required>
+          <Form.Item name="customerId" label={t('f.customerId')} className="both" required>
             <CustomerSelect
               onPick={(c) => {
                 form.setFieldValue('orderId', null);
@@ -137,7 +134,7 @@ function FeedbackForm({ form, failed, onOrder, children }: { form: FormInstance;
               }}
             />
           </Form.Item>
-          <Form.Item name="productId" label={t('f.productId')}>
+          <Form.Item name="productId" label={t('f.productId')} className="both">
             <ProductSelect allowClear orderId={orderId} />
           </Form.Item>
           <Form.Item name="quantity" label={t('f.defectQuantity')}>
@@ -146,7 +143,9 @@ function FeedbackForm({ form, failed, onOrder, children }: { form: FormInstance;
           <Form.Item name="batchNo" label={t('f.batchNo')}>
             <Input />
           </Form.Item>
-          <DateItem name="date" label="f.feedbackDate" required />
+          <div className="both">
+            <DateItem name="date" label="f.feedbackDate" required />
+          </div>
         </div>
       </section>
       <section className="form-card">
@@ -168,11 +167,12 @@ function FeedbackForm({ form, failed, onOrder, children }: { form: FormInstance;
         </Form.Item>
         <div className={children ? 'describe' : undefined}>
           <Form.Item name="description" label={t('f.caseDescription')} required>
-            <Input.TextArea autoSize={{ minRows: children ? 5 : 3, maxRows: 12 }} placeholder={t('quality.descriptionHint')} />
+            <Input.TextArea autoSize={{ minRows: children ? 6 : 4, maxRows: 12 }} placeholder={t('quality.descriptionHint')} />
           </Form.Item>
           {children && <div>{children}</div>}
         </div>
       </section>
+      {assign}
       <section className="form-card">
         <button type="button" className="more-toggle" aria-expanded={showMore} onClick={() => setMore(!showMore)}>
           {showMore ? <DownOutlined /> : <RightOutlined />}
@@ -196,7 +196,7 @@ function FeedbackForm({ form, failed, onOrder, children }: { form: FormInstance;
           </Form.Item>
         </div>
       </section>
-    </>
+    </div>
   );
 }
 
@@ -267,10 +267,27 @@ export function NewCase({ orderId, onOpen, onClose }: { orderId: string | null; 
     onOpen(id);
   };
   const changed = dirty || files.length > 0;
+  const assign = (
+    <section className="form-card">
+      <h2>{t('quality.assignCard')}</h2>
+      <div className="pair">
+        <Form.Item name="assigneeId" label={t('f.assigneeId')} extra={t('quality.assignLater')}>
+          <SolverSelect
+            allowClear
+            onChange={(v) => {
+              form.setFieldValue('assigneeId', v);
+              if (v && !form.getFieldValue('dueDate')) form.setFieldValue('dueDate', suggestedDue());
+            }}
+          />
+        </Form.Item>
+        <DateItem name="dueDate" label="f.dueDate" />
+      </div>
+    </section>
+  );
   return (
     <Drawer
       open
-      size={960}
+      size={1180}
       className="record-drawer"
       title={t('quality.new')}
       onClose={() => discard(changed, onClose)}
@@ -295,7 +312,7 @@ export function NewCase({ orderId, onOpen, onClose }: { orderId: string | null; 
           clearErrors(v);
         }}
       >
-        <FeedbackForm form={form} failed={failure === 'validation' && !busy && hiddenError(form)} onOrder={(order) => void fillFromOrder(form, order)}>
+        <FeedbackForm form={form} failed={failure === 'validation' && !busy && hiddenError(form)} onOrder={(order) => void fillFromOrder(form, order)} assign={assign}>
           <div className="field-label">{t('quality.photos')}</div>
           <Photos
             paste
@@ -305,21 +322,6 @@ export function NewCase({ orderId, onOpen, onClose }: { orderId: string | null; 
             onRemove={(fileId) => setFiles((all) => all.filter((f) => f.id !== fileId))}
           />
         </FeedbackForm>
-        <section className="form-card">
-          <h2>{t('quality.assignCard')}</h2>
-          <div className="form-grid">
-            <Form.Item name="assigneeId" label={t('f.assigneeId')} extra={t('quality.assignLater')}>
-              <SolverSelect
-                allowClear
-                onChange={(v) => {
-                  form.setFieldValue('assigneeId', v);
-                  if (v && !form.getFieldValue('dueDate')) form.setFieldValue('dueDate', suggestedDue());
-                }}
-              />
-            </Form.Item>
-            <DateItem name="dueDate" label="f.dueDate" />
-          </div>
-        </section>
       </Form>
     </Drawer>
   );
@@ -329,7 +331,7 @@ const suggestedDue = () => dayjs().add(7, 'day').format('YYYY-MM-DD');
 
 // ───────────── 打开一张反馈 ─────────────
 
-export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+export function QualityDrawer({ id, around, still, onGo, onClose }: { id: string; around: string[]; still: boolean; onGo: (id: string) => void; onClose: () => void }) {
   const { t } = useI18n();
   const { modal } = App.useApp();
   const me = useMe().data!;
@@ -341,6 +343,7 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
   const autoTitle = useAutoTitle();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [history, setHistory] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [note, setNote] = useState<'REJECT' | 'REOPEN' | 'VOID' | null>(null);
   const path = `/quality/cases/${id}`;
@@ -348,6 +351,7 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
   const record = useQuery({ queryKey: recordKey, queryFn: () => api('GET', path) });
   const row = record.data;
   const status = row?.status as QualityStatus | undefined;
+  const at = around.indexOf(id);
   const live = status === 'OPEN' || status === 'PROCESSING' || status === 'REVIEW';
   const solving = canSolve && status === 'PROCESSING' && !editing;
   const replying = (canEdit || canSolve) && (status === 'PROCESSING' || status === 'REVIEW') && !editing;
@@ -451,15 +455,42 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
       open
       size={1180}
       className="record-drawer"
+      // 换到上一条、下一条时不要再滑一次
+      rootClassName={still ? 'still' : undefined}
       title={
         row && (
           <div className="case-title">
-            <span>{row.title}</span>
-            <small className="num">{[row.code, row.customerName, row.orderCode].filter(Boolean).join(' · ')}</small>
+            <span>
+              {row.title} <SeverityTag severity={row.severity} />
+            </span>
+            <small className="num">
+              {row.code}
+              <span className="wide-only">{[row.customerName, row.orderCode].filter(Boolean).map((x) => ` · ${x}`)}</span>
+            </small>
           </div>
         )
       }
-      extra={status && <QualityStatusTag status={status} />}
+      extra={
+        status && (
+          <div className="case-extra">
+            {at >= 0 && around.length > 1 && (
+              <span className="case-go">
+                <Button type="text" icon={<LeftOutlined />} disabled={at === 0} aria-label={t('quality.previous')} title={t('quality.previous')} onClick={() => discard(dirty, () => onGo(around[at - 1]!))} />
+                <small className="num">
+                  {at + 1} / {around.length}
+                </small>
+                <Button type="text" icon={<RightOutlined />} disabled={at === around.length - 1} aria-label={t('quality.following')} title={t('quality.following')} onClick={() => discard(dirty, () => onGo(around[at + 1]!))} />
+              </span>
+            )}
+            {!editing && (
+              <Button icon={<HistoryOutlined />} type={history ? 'primary' : 'default'} ghost={history} aria-pressed={history} aria-label={t('ui.history')} onClick={() => setHistory(!history)}>
+                <span className="wide-only">{t('ui.history')}</span>
+              </Button>
+            )}
+            <QualityStatusTag status={status} />
+          </div>
+        )
+      }
       onClose={() => discard(dirty, onClose)}
       mask={{ closable: !dirty }}
       footer={
@@ -489,42 +520,35 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
           </Form>
         </>
       ) : (
-        <Tabs
-          items={[
-            {
-              key: 'content',
-              label: t('sales.content'),
-              children: (
-                <>
-                  <section className="flow-card">
-                    {status !== 'VOID' && <Progress row={row} />}
-                    <NextStep row={row} mine={row.assigneeId === me.id} canEdit={canEdit} canSolve={canSolve} />
-                  </section>
-                  <div className="case-layout">
-                    <div>
-                      <FeedbackCard row={row} onEdit={canEdit && live && !dirty ? () => setEditing(true) : undefined}>
-                        <CasePhotos row={row} stage="FEEDBACK" editable={canEdit && live} paste={canEdit && live && !solving} />
-                      </FeedbackCard>
-                      {status !== 'OPEN' && (
-                        <SolutionCard row={row} section={solution} editable={solving} onReload={reload(solution)}>
-                          <CasePhotos row={row} stage="SOLUTION" editable={solving} paste={solving} />
-                        </SolutionCard>
-                      )}
-                      {(replying || row.customerReply) && (
-                        <ReplyCard row={row} section={reply} editable={replying} save={saveReply} onReload={reload(reply)} />
-                      )}
-                    </div>
-                    <aside>
-                      <Facts row={row} />
-                      <Notes row={row} canWrite={(canEdit || canSolve) && status !== 'VOID'} />
-                    </aside>
-                  </div>
-                </>
-              ),
-            },
-            { key: 'history', label: t('ui.history'), children: <History id={id} /> },
-          ]}
-        />
+        <>
+          {history && <History id={id} />}
+          {/* 看操作记录时只是藏起来,写到一半的内容不会丢 */}
+          <div hidden={history}>
+            <section className="flow-card">
+              {status !== 'VOID' && <Progress row={row} />}
+              <NextStep row={row} mine={row.assigneeId === me.id} canEdit={canEdit} canSolve={canSolve} />
+              <Facts row={row} />
+            </section>
+            <div className="case-layout">
+              <div>
+                <FeedbackCard row={row} onEdit={canEdit && live && !dirty ? () => setEditing(true) : undefined}>
+                  <CasePhotos row={row} stage="FEEDBACK" editable={canEdit && live} paste={!history && canEdit && live && !solving} />
+                </FeedbackCard>
+                {status !== 'OPEN' && (
+                  <SolutionCard row={row} section={solution} editable={solving} onReload={reload(solution)}>
+                    <CasePhotos row={row} stage="SOLUTION" editable={solving} paste={!history && solving} />
+                  </SolutionCard>
+                )}
+                {(replying || row.customerReply) && (
+                  <ReplyCard row={row} section={reply} editable={replying} save={saveReply} onReload={reload(reply)} />
+                )}
+              </div>
+              <aside>
+                <Notes row={row} canWrite={(canEdit || canSolve) && status !== 'VOID'} />
+              </aside>
+            </div>
+          </div>
+        </>
       )}
       {assigning && row && <AssignModal row={row} send={(v) => setStatus('ASSIGN', v)} onClose={() => setAssigning(false)} />}
       {note && row && <NoteModal action={note} name={row.code} send={(text) => setStatus(note, { note: text })} onClose={() => setNote(null)} />}
@@ -624,42 +648,35 @@ const Block = ({ label, tone = '', children }: { label: string; tone?: string; c
     </div>
   ) : null;
 
-/** 右边栏:这张反馈的基本情况 */
+/** 这张反馈的基本情况,排成横条 */
 function Facts({ row }: { row: Row }) {
   const { t, locale } = useI18n();
   const canOrder = useCan()('order.view');
   return (
-    <section className="form-card facts">
-      <dl>
-        <Info label={t('f.assigneeId')}>{row.assigneeName ? <Person name={row.assigneeName} /> : <span className="muted">{t('quality.nobody')}</span>}</Info>
-        <Info label={t('f.dueDate')}>{row.dueDate}</Info>
-        <Info label={t('f.severity')}>
-          <SeverityTag severity={row.severity} />
-        </Info>
-        <Info label={t('f.defectTypeId')}>{localName(locale, { nameZh: row.defectTypeZh, nameEn: row.defectTypeEn })}</Info>
-      </dl>
-      <dl>
-        <Info label={t('f.product')}>
-          {row.productCode && (
-            <>
-              {localName(locale, { nameZh: row.productNameZh, nameEn: row.productNameEn })}
-              <small>{[row.productCode, row.productSpec].filter(Boolean).join(' · ')}</small>
-            </>
-          )}
-        </Info>
-        <Info label={t('f.defectQuantity')}>{row.quantity && `${grouped(row.quantity)} ${row.unitCode}`}</Info>
-        <Info label={t('f.batchNo')}>{row.batchNo}</Info>
-        <Info label={t('f.orderId')}>
-          {row.orderCode && (canOrder ? <Link to={`/orders?open=${row.orderId}`}>{row.orderCode}</Link> : row.orderCode)}
-        </Info>
-        <Info label={t('f.customer')}>
-          {row.customerName}
-          <small>{[row.customerCode, row.contactName].filter(Boolean).join(' · ')}</small>
-        </Info>
-        <Info label={t('f.owner')}>{row.ownerName}</Info>
-        <Info label={t('f.feedbackDate')}>{row.date}</Info>
-      </dl>
-    </section>
+    <dl className="facts">
+      <Info label={t('f.product')}>
+        {row.productCode && (
+          <>
+            {localName(locale, { nameZh: row.productNameZh, nameEn: row.productNameEn })}
+            <small>{[row.productCode, row.productSpec].filter(Boolean).join(' · ')}</small>
+          </>
+        )}
+      </Info>
+      <Info label={t('f.customer')}>
+        {row.customerName}
+        <small>{[row.customerCode, row.contactName].filter(Boolean).join(' · ')}</small>
+      </Info>
+      <Info label={t('f.defectTypeId')}>{localName(locale, { nameZh: row.defectTypeZh, nameEn: row.defectTypeEn })}</Info>
+      <Info label={t('f.defectQuantity')}>{row.quantity && `${grouped(row.quantity)} ${row.unitCode}`}</Info>
+      <Info label={t('f.batchNo')}>{row.batchNo}</Info>
+      <Info label={t('f.orderId')}>
+        {row.orderCode && (canOrder ? <Link to={`/orders?open=${row.orderId}`}>{row.orderCode}</Link> : row.orderCode)}
+      </Info>
+      <Info label={t('f.assigneeId')}>{row.assigneeName ? <Person name={row.assigneeName} /> : <span className="muted">{t('quality.nobody')}</span>}</Info>
+      <Info label={t('f.dueDate')}>{row.dueDate}</Info>
+      <Info label={t('f.owner')}>{row.ownerName}</Info>
+      <Info label={t('f.feedbackDate')}>{row.date}</Info>
+    </dl>
   );
 }
 
@@ -735,8 +752,10 @@ function SolutionCard({ row, section, editable, onReload, children }: { row: Row
               <Radio.Group className="chips" optionType="button" options={CAUSE_TYPES.map((c) => ({ value: c, label: t(`quality.cause.${c}`) }))} />
             </Form.Item>
             {area('corrective')}
-            {area('containment', 1)}
-            {area('preventive', 1)}
+            <div className="pair">
+              {area('containment')}
+              {area('preventive')}
+            </div>
           </Form>
         </>
       ) : row.rootCause || row.corrective || row.containment || row.preventive ? (

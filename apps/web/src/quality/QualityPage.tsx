@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { Button, Grid, Input, Pagination, Result, Select, Table } from 'antd';
+import { PlusOutlined, ProjectOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import { Button, Grid, Input, Pagination, Result, Segmented, Select, Table } from 'antd';
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { CAUSE_TYPES, SEVERITIES } from '@erp/shared';
 import { api, useCan, useLookups, type Row } from '../api';
 import { errorText, localName, useI18n, type Key } from '../i18n';
 import { EmptyList, PageHead, Person, TitleCell } from '../ui';
+import { Board } from './Board';
 import { CustomerSelect, DueDate, localToday, ProductSelect, QualityStatusTag, SeverityTag, SolverSelect } from './common';
 import { NewCase, QualityDrawer } from './QualityDrawer';
 
@@ -15,6 +16,9 @@ const FILTERS = ['q', 'status', 'customerId', 'productId', 'orderId', 'defectTyp
 
 /** 列表上方的分类。'' 是全部(不含作废) */
 const TABS = ['', 'TODO', 'OPEN', 'PROCESSING', 'REVIEW', 'OVERDUE', 'CLOSED', 'VOID'] as const;
+/** 看板已经按状态分栏,上方只留这几个 */
+const BOARD_TABS = ['', 'TODO', 'OVERDUE'] as const;
+const VIEW_KEY = 'quality-view';
 const tabName = (tab: string) => (tab === '' ? 'ui.all' : tab in { TODO: 1, OVERDUE: 1, UNFINISHED: 1 } ? `quality.filter.${tab}` : `quality.status.${tab}`) as Key;
 
 /** 质量反馈列表。搜索条件和打开的反馈都记在网址里 */
@@ -32,14 +36,26 @@ export function QualityPage() {
     q.set('today', today);
     return q.toString();
   }, [params, today, open]);
+  const status = params.get('status') ?? '';
+  const screen = Grid.useBreakpoint();
+  const wide = screen.lg !== false;
+  // 窗口不够宽时把产品、问题类型并到前两格,不用左右滚动
+  const roomy = screen.xl !== false;
+  // 看板放不下的窗口、按某个状态查看时用列表。上次选的记在浏览器里
+  const [view, setView] = useState(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'board'));
+  const canBoard = (BOARD_TABS as readonly string[]).includes(status);
+  const board = wide && view === 'board' && canBoard;
+  // 打开一条时记下前后有哪些,方便一条接一条处理
+  const [around, setAround] = useState<string[]>([]);
+  const [still, setStill] = useState(false);
   const list = useQuery({
     queryKey: ['quality', 'list', query],
     queryFn: () => api<{ items: Row[]; total: number }>('GET', `/quality/cases?${query}`),
     placeholderData: keepPreviousData,
+    enabled: !board,
   });
-  const status = params.get('status') ?? '';
   // 从汇总页点“未结案”进来时,多显示一个分类
-  const tabs: string[] = (TABS as readonly string[]).includes(status) || status === 'all' ? [...TABS] : [...TABS, status];
+  const tabs: string[] = board ? [...BOARD_TABS] : (TABS as readonly string[]).includes(status) || status === 'all' ? [...TABS] : [...TABS, status];
   const counts = useQueries({
     queries: tabs.map((tab) => {
       const q = new URLSearchParams(query);
@@ -54,10 +70,6 @@ export function QualityPage() {
       };
     }),
   });
-  const screen = Grid.useBreakpoint();
-  const wide = screen.lg !== false;
-  // 窗口不够宽时把产品、问题类型并到前两格,不用左右滚动
-  const roomy = screen.xl !== false;
   const change = (values: Record<string, string | null>, resetPage = true) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -77,6 +89,20 @@ export function QualityPage() {
     // 只在输入变化时重新计时
   }, [search]);
 
+  const choose = (next: string) => {
+    localStorage.setItem(VIEW_KEY, next);
+    setView(next);
+    if (next === 'board' && !canBoard) change({ status: null });
+  };
+  const openCase = (id: string, all: string[]) => {
+    setAround(all);
+    setStill(false);
+    change({ open: id }, false);
+  };
+  const base = new URLSearchParams(query);
+  for (const name of ['page', 'status', 'pageSize']) base.delete(name);
+  const total = board ? counts[tabs.indexOf(status)]?.data?.total : list.data?.total;
+  const listed = list.data?.items.map((r) => r.id as string) ?? [];
   const clear = () => {
     setSearch('');
     setParams({});
@@ -89,14 +115,27 @@ export function QualityPage() {
 
   return (
     <>
-      <PageHead title={t('quality-cases')} note={list.data && t('ui.total', { n: list.data.total })}>
-        {create && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={create}>
-            {t('quality.new')}
-          </Button>
-        )}
+      <PageHead title={t('quality-cases')} note={total !== undefined && t('ui.total', { n: total })}>
+        <span className="tags">
+          {wide && (
+            <Segmented
+              aria-label={t('quality.view')}
+              value={board ? 'board' : 'list'}
+              onChange={choose}
+              options={[
+                { value: 'board', label: t('quality.view.board'), icon: <ProjectOutlined /> },
+                { value: 'list', label: t('quality.view.list'), icon: <UnorderedListOutlined /> },
+              ]}
+            />
+          )}
+          {create && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={create}>
+              {t('quality.new')}
+            </Button>
+          )}
+        </span>
       </PageHead>
-      <div className="panel">
+      <div className={board ? 'panel board-tools' : 'panel'}>
         <nav className="case-tabs" aria-label={t('ui.status')}>
           {tabs.map((tab, i) => {
             const n = counts[i]?.data?.total;
@@ -181,7 +220,7 @@ export function QualityPage() {
             </Button>
           )}
         </div>
-        {list.error ? (
+        {board ? null : list.error ? (
           <Result
             status="warning"
             title={t('ui.loadFailed')}
@@ -198,7 +237,7 @@ export function QualityPage() {
                   href={`?open=${r.id}`}
                   onClick={(e) => {
                     e.preventDefault();
-                    change({ open: r.id }, false);
+                    openCase(r.id, listed);
                   }}
                 >
                   <span className="case-card-top">
@@ -232,7 +271,7 @@ export function QualityPage() {
             loading={list.isPending || list.isPlaceholderData}
             sticky={{ offsetHeader: 60 }}
             dataSource={list.data?.items}
-            onRow={(row) => ({ onClick: () => change({ open: row.id }, false) })}
+            onRow={(row) => ({ onClick: () => openCase(row.id, listed) })}
             locale={{ emptyText: list.data && <EmptyList name={t('quality.kind')} filtered={filtered} onNew={create} onClear={clear} /> }}
             pagination={{
               current: Number(params.get('page') ?? 1),
@@ -291,6 +330,15 @@ export function QualityPage() {
           />
         )}
       </div>
+      {board && (
+        <Board
+          query={base.toString()}
+          only={status as '' | 'TODO' | 'OVERDUE'}
+          onOpen={openCase}
+          onMore={(s) => change({ status: s })}
+          empty={<EmptyList name={t('quality.kind')} filtered={filtered} onNew={create} onClear={clear} />}
+        />
+      )}
       {open === 'new' && canEdit && (
         <NewCase
           orderId={params.get('orderId')}
@@ -298,7 +346,7 @@ export function QualityPage() {
           onClose={() => change({ open: null, orderId: null }, false)}
         />
       )}
-      {open && open !== 'new' && <QualityDrawer key={open} id={open} onClose={() => change({ open: null }, false)} />}
+      {open && open !== 'new' && <QualityDrawer key={open} id={open} around={around} still={still} onGo={(id) => { setStill(true); change({ open: id }, false); }} onClose={() => change({ open: null }, false)} />}
     </>
   );
 }
