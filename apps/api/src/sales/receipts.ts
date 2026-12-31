@@ -8,7 +8,7 @@ import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma, type SalesReceipt, type SalesRefund } from '../generated/prisma/client.js';
 import { checkOpenDate } from '../stock/ledger.js';
-import { receivedByOrder } from './follow.js';
+import { receivedByOrder, shippedInFull } from './follow.js';
 import { SalesService } from './sales.js';
 
 // 订单的收款、退款和应收款。登记后不能改,录错了作废重录。规则见 docs/sales.md
@@ -22,6 +22,7 @@ const listQuery = z.object({
   q: z.string().trim().max(100).default(''),
   status: z.enum(RECEIVABLE_FILTERS).default('OPEN'),
   customerId: idField().optional(),
+  today: day().default(() => dayOf(new Date())),
 });
 
 const D = Prisma.Decimal;
@@ -47,14 +48,37 @@ interface Receivable {
   customerName: string;
   ownerName: string;
   currencyCode: string;
+  /** 订单金额 */
   total: string;
+  /** 应收:货出够或订单完成以后按实际出货的发票算,之前按订单金额 */
+  payable: string;
   deposit: string;
   received: string;
+  refunded: string;
   /** 退货和扣款 */
   credited: string;
   outstanding: string;
+  /** 按付款条件最早一笔还没付的到期日;还没出货就没有 */
+  dueDate: string | null;
+  /** 已经过期的金额 */
+  overdue: string;
   lastDate: string | null;
 }
+
+const RECEIVABLE_COLUMNS = Prisma.sql`
+  id, code, status, date::text, "deliveryDate"::text, "customerName", "ownerName", "currencyCode", "lastDate"::text, "dueDate"::text,
+  trim_scale(total)::text AS total, trim_scale(payable)::text AS payable, trim_scale(deposit)::text AS deposit,
+  trim_scale(received)::text AS received, trim_scale(refunded)::text AS refunded, trim_scale(credited)::text AS credited,
+  trim_scale(outstanding)::text AS outstanding, trim_scale(overdue)::text AS overdue`;
+
+/** 一张订单每次出货的发票金额和到期日。费用和折扣按货款分摊到每一行;整张都是 0 元时按行数平分 */
+const shippedOf = (o: Prisma.Sql) => Prisma.sql`
+  SELECT s.id, s."shippedOn",
+    CASE ${o}.trigger WHEN 'BL_DATE' THEN coalesce(s.etd, s."shippedOn") WHEN 'DELIVERY' THEN coalesce(s.eta, s."shippedOn") ELSE s."shippedOn" END + ${o}.days AS due,
+    round(sum(l.amount + (s.total - s."goodsAmount") * CASE WHEN s."goodsAmount" = 0
+      THEN 1.0 / (SELECT count(*) FROM "ShipmentLine" z WHERE z."shipmentId" = s.id) ELSE l.amount / s."goodsAmount" END), ${o}.decimals) AS amount
+  FROM "ShipmentLine" l JOIN "Shipment" s ON s.id = l."shipmentId" AND s.status = 'SHIPPED'
+  WHERE l."orderId" = ${o}.id GROUP BY s.id`;
 
 @Injectable()
 export class ReceiptsService {
@@ -68,23 +92,16 @@ export class ReceiptsService {
     const order = await this.sales.find(this.db, actor, 'orders', orderId);
     const items = await this.db.salesReceipt.findMany({ where: { documentId: orderId }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] });
     const refunds = await this.db.salesRefund.findMany({ where: { documentId: orderId }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] });
-    const valid = (list: (SalesReceipt | SalesRefund)[]) => list.filter((r) => r.status === 'VALID').reduce((s, r) => s.plus(r.amount), new D(0));
-    const refunded = valid(refunds);
-    /** 已经扣掉退款 */
-    const received = valid(items).minus(refunded);
-    // 客户退货和扣款直接减少应收。补发的那部分会重新开发票,所以不减
-    const credits = await this.db.customerReturnLine.groupBy({ by: ['orderId'], where: { ...creditWhere, orderId }, _sum: { credit: true } });
-    const credited = credits[0]?._sum.credit ?? new D(0);
-    const percent = (order.paymentTerm as { depositPercent?: string } | null)?.depositPercent ?? '0';
+    const [r] = await this.db.$queryRaw<Receivable[]>`
+      SELECT ${RECEIVABLE_COLUMNS} FROM (${await this.rows(actor, { orderId }, dayOf(new Date()))}) y`;
+    const { total, payable, deposit, received, refunded, credited, outstanding, dueDate, overdue } = r ?? {
+      // 草稿和作废的订单不在应收里
+      total: order.total.toFixed(), payable: order.total.toFixed(), deposit: '0', received: '0', refunded: '0', credited: '0', outstanding: '0', dueDate: null, overdue: '0',
+    };
     return {
       currencyCode: order.currencyCode,
-      total: order.total.toFixed(),
-      depositPercent: percent,
-      deposit: order.total.times(percent).div(100).toDecimalPlaces(order.currencyDecimals).toFixed(),
-      received: received.toFixed(),
-      refunded: refunded.toFixed(),
-      credited: credited.toFixed(),
-      outstanding: order.total.minus(received).minus(credited).toFixed(),
+      depositPercent: (order.paymentTerm as { depositPercent?: string } | null)?.depositPercent ?? '0',
+      total, payable, deposit, received, refunded, credited, outstanding, dueDate, overdue,
       items: items.map((r) => serialize(r)),
       refunds: refunds.map((r) => serialize(r)),
     };
@@ -200,50 +217,76 @@ export class ReceiptsService {
     });
   }
 
-  /** 应收款:每张生效或完成的订单应收、已收、未收,以及各币种合计 */
-  /** take 给导出用:不分页,从头取这么多条 */
+  /** 应收款:每张生效或完成的订单应收、已收、未收,以及各币种合计。take 给导出用:不分页,从头取这么多条 */
   async receivables(actor: Actor, query: unknown, take?: number) {
-    const { page, pageSize, q, status, customerId } = parse(listQuery, query);
-    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-    const rows = Prisma.sql`
-      SELECT * FROM (
-        SELECT d.id, d.code, d.status, d.date, d."deliveryDate", d."customerName", u.name AS "ownerName", d."currencyCode",
-               d.total, d.rate, coalesce(r.received, 0) AS received, coalesce(k.credited, 0) AS credited,
-               d.total - coalesce(r.received, 0) - coalesce(k.credited, 0) AS outstanding, r."lastDate",
-               round(d.total * coalesce((d."paymentTerm"->>'depositPercent')::numeric, 0) / 100, d."currencyDecimals") AS deposit
-        FROM "SalesDocument" d
-        JOIN "Customer" c ON c.id = d."customerId"
-        JOIN "User" u ON u.id = c."ownerId"
-        LEFT JOIN (
-          SELECT "documentId", sum(amount) AS received, max(date) FILTER (WHERE amount > 0) AS "lastDate" FROM (
-            SELECT "documentId", amount, date FROM "SalesReceipt" WHERE status = 'VALID'
-            UNION ALL SELECT "documentId", -amount, date FROM "SalesRefund" WHERE status = 'VALID'
-          ) m GROUP BY 1
-        ) r ON r."documentId" = d.id
-        LEFT JOIN (
-          SELECT l."orderId", sum(l.credit) AS credited FROM "CustomerReturnLine" l JOIN "CustomerReturn" p ON p.id = l."returnId"
-          WHERE p.status = 'DONE' AND NOT p.replace GROUP BY 1
-        ) k ON k."orderId" = d.id
-        WHERE d.kind = 'ORDER' AND d.status IN ('EFFECTIVE', 'DONE') AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
-          ${customerId ? Prisma.sql`AND d."customerId" = ${customerId}::uuid` : Prisma.empty}
-          ${q ? Prisma.sql`AND (d.code ILIKE ${like} OR d."customerName" ILIKE ${like} OR d."customerCode" ILIKE ${like} OR d."customerRef" ILIKE ${like})` : Prisma.empty}
-      ) x WHERE ${{
-        OPEN: Prisma.sql`outstanding > 0`,
-        DEPOSIT: Prisma.sql`received < deposit`,
-        PAID: Prisma.sql`outstanding <= 0`,
-        ALL: Prisma.sql`true`,
-      }[status]}`;
+    const { page, pageSize, q, status, customerId, today } = parse(listQuery, query);
+    const rows = Prisma.sql`SELECT * FROM (${await this.rows(actor, { customerId, q }, today)}) x WHERE ${{
+      OPEN: Prisma.sql`outstanding > 0`,
+      OVERDUE: Prisma.sql`overdue > 0`,
+      DEPOSIT: Prisma.sql`received < deposit`,
+      PAID: Prisma.sql`outstanding <= 0`,
+      ALL: Prisma.sql`true`,
+    }[status]}`;
     const [items, [count], totals] = await Promise.all([
       this.db.$queryRaw<Receivable[]>`
-        SELECT id, code, status, date::text, "deliveryDate"::text, "customerName", "ownerName", "currencyCode", "lastDate"::text,
-               trim_scale(total)::text AS total, trim_scale(deposit)::text AS deposit,
-               trim_scale(received)::text AS received, trim_scale(credited)::text AS credited, trim_scale(outstanding)::text AS outstanding
-        FROM (${rows}) y ORDER BY "deliveryDate" NULLS LAST, code LIMIT ${take ?? pageSize} OFFSET ${take ? 0 : (page - 1) * pageSize}`,
+        SELECT ${RECEIVABLE_COLUMNS} FROM (${rows}) y
+        ORDER BY "dueDate" NULLS LAST, "deliveryDate" NULLS LAST, code LIMIT ${take ?? pageSize} OFFSET ${take ? 0 : (page - 1) * pageSize}`,
       this.db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM (${rows}) y`,
-      this.db.$queryRaw<{ currencyCode: string; outstanding: string }[]>`
-        SELECT "currencyCode", trim_scale(sum(greatest(outstanding, 0)))::text AS outstanding FROM (${rows}) y GROUP BY 1 ORDER BY sum(outstanding * rate) DESC`,
+      this.db.$queryRaw<{ currencyCode: string; outstanding: string; overdue: string }[]>`
+        SELECT "currencyCode", trim_scale(sum(greatest(outstanding, 0)))::text AS outstanding, trim_scale(sum(overdue))::text AS overdue
+        FROM (${rows}) y GROUP BY 1 ORDER BY sum(outstanding * rate) DESC`,
     ]);
     return { items, total: count!.total, totals };
+  }
+
+  /**
+   * 每张订单一行。到期日按付款条件从实际出货算起:先算每次出货后一共该付到多少(定金全额加上已出部分的余款),
+   * 再看收到的钱(加上退货和扣款)付到了哪一次。
+   */
+  private async rows(actor: Actor, filter: { customerId?: string; orderId?: string; q?: string }, today: string) {
+    const like = `%${(filter.q ?? '').replace(/[\\%_]/g, '\\$&')}%`;
+    const full = await shippedInFull(this.db);
+    return Prisma.sql`
+      SELECT p.*, p.payable - p.received - p.credited AS outstanding, t."dueDate", greatest(coalesce(t.overdue, 0), 0) AS overdue
+      FROM (
+        SELECT o.*, CASE
+            WHEN b.billed IS NULL THEN o.total
+            WHEN o.status = 'DONE' OR o.id = ANY(${full}::uuid[]) THEN b.billed - o.replaced
+            ELSE greatest(o.total, b.billed - o.replaced) END AS payable, b."shippedOn"
+        FROM (
+          SELECT d.id, d.code, d.status, d.date, d."deliveryDate", d."customerName", u.name AS "ownerName", d."currencyCode", d."currencyDecimals" AS decimals,
+                 d.total, d.rate, coalesce(r.received, 0) AS received, coalesce(r.refunded, 0) AS refunded, r."lastDate",
+                 coalesce(k.credited, 0) AS credited, coalesce(k.replaced, 0) AS replaced,
+                 coalesce((d."paymentTerm"->>'depositPercent')::numeric, 0) / 100 AS share,
+                 round(d.total * coalesce((d."paymentTerm"->>'depositPercent')::numeric, 0) / 100, d."currencyDecimals") AS deposit,
+                 d."paymentTerm"->>'balanceTrigger' AS trigger, coalesce((d."paymentTerm"->>'balanceDays')::int, 0) AS days
+          FROM "SalesDocument" d
+          JOIN "Customer" c ON c.id = d."customerId"
+          JOIN "User" u ON u.id = c."ownerId"
+          LEFT JOIN (
+            SELECT "documentId", sum(amount) AS received, -coalesce(sum(amount) FILTER (WHERE amount < 0), 0) AS refunded, max(date) FILTER (WHERE amount > 0) AS "lastDate"
+            FROM (
+              SELECT "documentId", amount, date FROM "SalesReceipt" WHERE status = 'VALID'
+              UNION ALL SELECT "documentId", -amount, date FROM "SalesRefund" WHERE status = 'VALID'
+            ) m GROUP BY 1
+          ) r ON r."documentId" = d.id
+          LEFT JOIN (
+            SELECT l."orderId", sum(l.credit) FILTER (WHERE NOT p.replace) AS credited, sum(l.credit) FILTER (WHERE p.replace) AS replaced
+            FROM "CustomerReturnLine" l JOIN "CustomerReturn" p ON p.id = l."returnId" WHERE p.status = 'DONE' GROUP BY 1
+          ) k ON k."orderId" = d.id
+          WHERE d.kind = 'ORDER' AND d.status IN ('EFFECTIVE', 'DONE') AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
+            ${filter.orderId ? Prisma.sql`AND d.id = ${filter.orderId}::uuid` : Prisma.empty}
+            ${filter.customerId ? Prisma.sql`AND d."customerId" = ${filter.customerId}::uuid` : Prisma.empty}
+            ${filter.q ? Prisma.sql`AND (d.code ILIKE ${like} OR d."customerName" ILIKE ${like} OR d."customerCode" ILIKE ${like} OR d."customerRef" ILIKE ${like})` : Prisma.empty}
+        ) o LEFT JOIN LATERAL (SELECT sum(amount) AS billed, max("shippedOn") AS "shippedOn" FROM (${shippedOf(Prisma.sql`o`)}) z) b ON true
+      ) p LEFT JOIN LATERAL (
+        SELECT min(due) FILTER (WHERE reached > p.received + p.credited + p.replaced) AS "dueDate",
+               max(reached) FILTER (WHERE due < ${today}::date) - p.received - p.credited - p.replaced AS overdue
+        FROM (
+          SELECT due, least(greatest(sum(amount) OVER w, round(p.deposit + (1 - p.share) * sum(amount) OVER w, p.decimals)), p.payable + p.replaced) AS reached
+          FROM (${shippedOf(Prisma.sql`p`)}) z WINDOW w AS (ORDER BY due, id)
+        ) y
+      ) t ON true`;
   }
 
   /** 客户资料上显示的:各币种还没收多少,信用额度占用多少 */
@@ -274,7 +317,7 @@ export class ReceiptsService {
     const { nameZh, nameEn, addressZh, addressEn, phone, email, logoId } = company;
     const until = { lte: new Date(`${to}T00:00:00Z`) };
     const order = { kind: 'ORDER', status: { in: ['EFFECTIVE', 'DONE'] }, customerId };
-    const [orders, receipts, refunds, credits] = await Promise.all([
+    const [orders, receipts, refunds, credits, billed] = await Promise.all([
       this.db.salesDocument.findMany({
         where: { ...order, date: until },
         select: { code: true, customerRef: true, date: true, total: true, currencyCode: true, currencyDecimals: true },
@@ -291,10 +334,15 @@ export class ReceiptsService {
         where: { return: { ...creditWhere.return, customerId, doneOn: until }, credit: { gt: 0 } },
         select: { credit: true, orderCode: true, customerRef: true, return: { select: { code: true, doneOn: true, currencyCode: true, currencyDecimals: true } } },
       }),
+      // 实际出货的发票和订单金额不一样的(溢短装、另加的运费),补一行差额
+      this.db.$queryRaw<{ code: string; shippedOn: Date; adjust: D }[]>`
+        SELECT code, "shippedOn", payable - total AS adjust FROM (${await this.rows(actor, { customerId }, to)}) y
+        WHERE payable <> total AND "shippedOn" <= ${to}::date AND date <= ${to}::date`,
     ]);
     const turn = (e: { debit: D | null; refund: boolean }) => (e.refund ? 2 : e.debit === null ? 1 : 0);
     const entries = [
       ...orders.map((o) => ({ ...o, reference: '', debit: o.total, credit: null, refund: false })),
+      ...billed.map((b) => ({ ...orders.find((o) => o.code === b.code)!, date: b.shippedOn, reference: 'Adjusted to invoiced amount', debit: b.adjust, credit: null, refund: false })),
       ...receipts.map(({ document, amount, ...r }) => ({ ...r, ...document, debit: null, credit: amount, refund: false })),
       ...refunds.map(({ document, amount, ...r }) => ({ ...r, ...document, reference: `Refund ${r.reference}`.trim(), debit: amount, credit: null, refund: true })),
       ...credits.map(({ credit, orderCode, customerRef, return: r }) => ({
@@ -323,8 +371,9 @@ export class ReceiptsService {
             code: e.code,
             customerRef: e.customerRef,
             reference: e.reference,
-            debit: e.debit?.toFixed() ?? null,
-            credit: e.credit?.toFixed() ?? null,
+            // 差额是负数时写在贷方
+            debit: e.debit?.isNegative() ? null : (e.debit?.toFixed() ?? null),
+            credit: e.debit?.isNegative() ? e.debit.negated().toFixed() : (e.credit?.toFixed() ?? null),
             balance: balance.toFixed(),
           };
         }),

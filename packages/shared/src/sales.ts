@@ -109,8 +109,8 @@ export const refundSchema = z.object({
   reference: optionalText(100),
   reason: text(500),
 });
-/** 应收款的筛选:还没收齐、定金没到、已收齐、全部 */
-export const RECEIVABLE_FILTERS = ['OPEN', 'DEPOSIT', 'PAID', 'ALL'] as const;
+/** 应收款的筛选:还没收齐、过了付款期、定金没到、已收齐、全部 */
+export const RECEIVABLE_FILTERS = ['OPEN', 'OVERDUE', 'DEPOSIT', 'PAID', 'ALL'] as const;
 
 /** 标准售价的一档:数量达到 minQuantity 时的单价 */
 export interface PriceTier {

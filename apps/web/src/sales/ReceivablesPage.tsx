@@ -17,10 +17,11 @@ export function ReceivablesPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const today = localToday();
   const query = new URLSearchParams([...params, ['pageSize', String(PAGE_SIZE)]]).toString();
   const list = useQuery({
-    queryKey: ['sales', 'receivables', query],
-    queryFn: () => api<{ items: Row[]; total: number; totals: { currencyCode: string; outstanding: string }[] }>('GET', `/sales-receipts?${query}`),
+    queryKey: ['sales', 'receivables', query, today],
+    queryFn: () => api<{ items: Row[]; total: number; totals: { currencyCode: string; outstanding: string; overdue: string }[] }>('GET', `/sales-receipts?${query}&today=${today}`),
     placeholderData: keepPreviousData,
   });
   const change = (values: Record<string, string | null>) =>
@@ -42,6 +43,7 @@ export function ReceivablesPage() {
   }, [search]);
   const status = params.get('status') ?? 'OPEN';
   const owed = (list.data?.totals ?? []).filter((x) => x.outstanding !== '0');
+  const late = (list.data?.totals ?? []).filter((x) => x.overdue !== '0');
   const to = (r: Row) => `/orders?open=${r.id}&tab=receipts`;
 
   return (
@@ -53,6 +55,7 @@ export function ReceivablesPage() {
             <span className="num">
               {t('ui.total', { n: list.data.total })}
               {owed.length > 0 && ` · ${t('receipt.outstanding')} ${owed.map((x) => `${grouped(x.outstanding)} ${x.currencyCode}`).join(' + ')}`}
+              {late.length > 0 && <b className="negative">{` · ${t('receipt.late', { amount: late.map((x) => `${grouped(x.overdue)} ${x.currencyCode}`).join(' + ') })}`}</b>}
             </span>
           )
         }
@@ -137,8 +140,29 @@ export function ReceivablesPage() {
                   </a>
                 ),
               },
-              { title: t('f.deliveryDate'), width: 120, render: (_, r) => <span className="num nowrap">{r.deliveryDate}</span> },
-              { title: t('receipt.total'), align: 'right', render: (_, r) => <span className="num nowrap">{`${grouped(r.total)} ${r.currencyCode}`}</span> },
+              {
+                title: t('receipt.dueDate'),
+                width: 130,
+                render: (_, r) =>
+                  r.dueDate ? (
+                    <span className="num nowrap">
+                      {r.dueDate}
+                      {r.overdue !== '0' && <small className="block negative">{t('receipt.late', { amount: grouped(r.overdue) })}</small>}
+                    </span>
+                  ) : (
+                    <small className="muted nowrap">{r.outstanding !== '0' && !r.outstanding.startsWith('-') && t('receipt.notShipped', { date: r.deliveryDate })}</small>
+                  ),
+              },
+              {
+                title: t('receipt.payable'),
+                align: 'right',
+                render: (_, r) => (
+                  <span className="num nowrap">
+                    {`${grouped(r.payable)} ${r.currencyCode}`}
+                    {r.payable !== r.total && <small className="muted block">{t('receipt.ordered', { amount: grouped(r.total) })}</small>}
+                  </span>
+                ),
+              },
               {
                 title: t('receipt.received'),
                 align: 'right',

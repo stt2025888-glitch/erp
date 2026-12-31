@@ -195,6 +195,37 @@ describe('订单和权限', () => {
     expect([await listed('DUE'), await listed('SHIPPED')]).toEqual([[false], []]);
   });
 
+  it('按付款条件算到期日和过期的钱;短装出完以后按发票收钱,对账单补一行差额', async () => {
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const terms = await ctx.boss.make('payment-terms', { code: 'TT30-BL30', nameZh: '30% 定金，提单日后 30 天', nameEn: '30% deposit, balance 30 days after B/L', depositPercent: '30', balanceTrigger: 'BL_DATE', balanceDays: 30 });
+    await ctx.boss.make('exchange-rates', { currencyCode: 'USD', date: day(-90), rate: '7' });
+    const [p, c] = [await ctx.boss.make('products', product()), await buyerOf()];
+    const order = await orderFor(c.id, [{ productId: p.id, quantity: '100' }], { tolerancePercent: '5', paymentTermId: terms.id, date: day(-60) });
+    await ok(ctx.boss.post('/stock/documents', { id: randomUUID(), kind: 'IN', date: day(-60), remark: '期初', lines: [{ productId: p.id, locationId: shelf, quantity: '100', unitCost: '30' }] }));
+    const pay = (amount: string) => ok(ctx.boss.post('/sales-receipts', { id: randomUUID(), documentId: order.id, date: today, amount, bankFee: '0' }));
+    const state = async () => (await ctx.boss.get(`/sales-receipts/order/${order.id}`)).body;
+    await pay('300');
+    expect(await state()).toMatchObject({ payable: '1000', outstanding: '700', dueDate: null, overdue: '0' });
+    // 第一批 600:定金 300 + 余款 70% × 600 = 720,已经收了 300
+    const first = await ready(order, [{ quantity: '60' }]);
+    await ok(ship(first, [{ quantity: '60' }], { date: day(-40) }));
+    expect(await state()).toMatchObject({ payable: '1000', outstanding: '700', dueDate: day(-10), overdue: '420' });
+    const overdue = async () => (await ctx.boss.get(`/sales-receipts?status=OVERDUE&customerId=${c.id}&today=${today}`)).body;
+    expect(await overdue()).toMatchObject({ total: 1, totals: [{ currencyCode: 'USD', overdue: '420' }] });
+    // 第二批短装 5 个:一共只该收 950
+    const second = await ready(order, [{ quantity: '35' }]);
+    await ok(ship(second, [{ quantity: '35' }]));
+    expect(await state()).toMatchObject({ total: '1000', payable: '950', outstanding: '650', dueDate: day(-10), overdue: '420' });
+    await pay('420');
+    expect(await state()).toMatchObject({ outstanding: '230', dueDate: day(30), overdue: '0' });
+    expect((await overdue()).total).toBe(0);
+    const { accounts } = (await ctx.boss.get(`/sales-receipts/statement/${c.id}?from=${day(-60)}&to=${today}`)).body;
+    expect(accounts).toMatchObject([{ ordered: '950', received: '720', closing: '230' }]);
+    expect(accounts[0].rows.find((r: Json) => r.reference.startsWith('Adjusted'))).toMatchObject({ debit: null, credit: '50' });
+    await pay('230');
+    expect(await state()).toMatchObject({ outstanding: '0', dueDate: null, overdue: '0' });
+  });
+
   it('仓库看不到售价;业务员只看到自己客户的发货单;单证不能出库', async () => {
     const [p, c] = [await ctx.boss.make('products', product()), await buyerOf()];
     const order = await orderFor(c.id, [{ productId: p.id, quantity: '2' }]);

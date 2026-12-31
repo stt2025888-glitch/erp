@@ -481,7 +481,7 @@ describe('收款', () => {
     expect(await list('OPEN')).toMatchObject({ total: 2, items: [{ id: first.id, outstanding: '500', lastDate: today }, { id: second.id }], totals: [{ currencyCode: 'USD', outstanding: '950' }] });
     const balance = (who: Client) => who.get(`/sales-receipts/balance/${c.id}`);
     expect(ok(await balance(sales))).toEqual({
-      totals: [{ currencyCode: 'USD', outstanding: '950' }],
+      totals: [{ currencyCode: 'USD', outstanding: '950', overdue: '0' }],
       credit: { limit: '1000', currencyCode: 'USD', used: '950', over: false },
     });
     expect([(await balance(other)).status, (await balance(await app.as('WAREHOUSE'))).status]).toEqual([404, 403]);

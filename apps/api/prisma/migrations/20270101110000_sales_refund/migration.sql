@@ -30,6 +30,9 @@ CREATE TABLE "SalesRefund" (
 -- CreateIndex
 CREATE INDEX "SalesRefund_documentId_idx" ON "SalesRefund"("documentId");
 
+-- CreateIndex
+CREATE INDEX "ShipmentLine_orderId_idx" ON "ShipmentLine"("orderId");
+
 -- AddForeignKey
 ALTER TABLE "SalesRefund" ADD CONSTRAINT "SalesRefund_documentId_fkey" FOREIGN KEY ("documentId") REFERENCES "SalesDocument"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 

@@ -57,6 +57,12 @@ export function Receipts({ order }: { order: Row }) {
             <dt>{t('receipt.total')}</dt>
             <dd>{money(s.total)}</dd>
           </div>
+          {s.payable !== s.total && (
+            <div>
+              <dt>{t('receipt.invoiced')}</dt>
+              <dd>{money(s.payable)}</dd>
+            </div>
+          )}
           {s.deposit !== '0' && (
             <div>
               <dt>{t('receipt.deposit', { percent: s.depositPercent })}</dt>
@@ -82,6 +88,8 @@ export function Receipts({ order }: { order: Row }) {
             <dt>{t(over ? 'receipt.over' : 'receipt.outstanding')}</dt>
             <dd>
               <b>{money(s.outstanding.replace('-', ''))}</b>
+              {s.dueDate && <small className="muted block">{t('receipt.dueOn', { date: s.dueDate })}</small>}
+              {s.overdue !== '0' && <small className="block negative">{t('receipt.late', { amount: money(s.overdue) })}</small>}
             </dd>
           </div>
         </dl>

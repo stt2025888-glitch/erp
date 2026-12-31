@@ -71,7 +71,7 @@ it('没有数据时也能打开;按月和按客户加总,跟订单利润一致;�
     { id: b.customer.id, name: 'Beta', revenue: '280', profit: '140', percent: '50' },
   ]);
   expect((await finance.get(`/finance/order-profit?from=${day(30)}`)).body.totals).toMatchObject({ revenue: '840', cost: '360', expense: '70', profit: '410' });
-  expect(seen.receivables).toEqual([{ currencyCode: 'USD', amount: '120' }]); // 100 - 20 - 30,加 40 和旧的 30
+  expect(seen.receivables).toMatchObject([{ currencyCode: 'USD', amount: '120' }]); // 100 - 20 - 30,加 40 和旧的 30
   expect(seen.payables).toEqual([{ currencyCode: 'CNY', amount: '130', overdue: '0' }]);
   expect(seen.stock).toMatchObject({ value: '60', slowCount: 0 });
 

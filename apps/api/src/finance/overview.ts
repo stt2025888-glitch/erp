@@ -91,7 +91,7 @@ export class OverviewService {
         .map((id) => ({ id, name: names.get(id)!, ...summary(parts.filter((p) => p.customerId === id), new D(0)) }))
         .sort((a, b) => new D(b.profit).comparedTo(a.profit) || a.name.localeCompare(b.name))
         .map(({ id, name, revenue, profit, percent }) => ({ id, name, revenue, profit, percent })),
-      receivables: receivables.totals.filter((r) => r.outstanding !== '0').map((r) => ({ currencyCode: r.currencyCode, amount: r.outstanding })),
+      receivables: receivables.totals.filter((r) => r.outstanding !== '0').map((r) => ({ currencyCode: r.currencyCode, amount: r.outstanding, overdue: r.overdue })),
       payables: [...owed].sort(([a], [b]) => a.localeCompare(b)).map(([currencyCode, o]) => ({ currencyCode, amount: o.amount.toFixed(), overdue: o.overdue.toFixed() })),
       stock: {
         value: money(new D(stock._sum.amount ?? 0)),

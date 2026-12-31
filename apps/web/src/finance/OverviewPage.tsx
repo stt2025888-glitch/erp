@@ -24,7 +24,7 @@ interface Overview {
   months: Month[];
   total: Omit<Month, 'month'>;
   customers: { id: string; name: string; revenue: string; profit: string; percent: string | null }[];
-  receivables: { currencyCode: string; amount: string }[];
+  receivables: { currencyCode: string; amount: string; overdue: string }[];
   payables: { currencyCode: string; amount: string; overdue: string }[];
   stock: { value: string; slowDays: number; slowValue: string; slowCount: number; slow: Row[] };
 }
@@ -55,6 +55,7 @@ export function OverviewPage() {
   const column = (key: keyof Omit<Month, 'month' | 'percent'>, title: Key, strong?: boolean) => ({ title: t(title), align: 'right' as const, render: (_: unknown, m: Month) => num(m[key], strong) });
   const most = Math.max(1, ...s.customers.map((c) => Number(c.profit)));
   const overdue = s.payables.filter((p) => p.overdue !== '0').map((p) => ({ currencyCode: p.currencyCode, amount: p.overdue }));
+  const late = s.receivables.filter((p) => p.overdue !== '0').map((p) => ({ currencyCode: p.currencyCode, amount: p.overdue }));
   const better = Number(now.revenue) >= Number(before.revenue);
   return (
     <>
@@ -72,6 +73,7 @@ export function OverviewPage() {
         </p>
         <p className="overview-owed">
           <Link to="/receivables">{t('overview.receivables', { amount: amounts(s.receivables) })}</Link>
+          {late.length > 0 && <Link to="/receivables?status=OVERDUE">{t('overview.late', { amount: amounts(late) })}</Link>}
           <Link to="/payables">{t('overview.payables', { amount: amounts(s.payables) })}</Link>
           {overdue.length > 0 && <Link to="/payables?status=OVERDUE">{t('overview.overdue', { amount: amounts(overdue) })}</Link>}
         </p>

@@ -1342,6 +1342,7 @@ model ShipmentLine {
   returnLines CustomerReturnLine[]
 
   @@unique([shipmentId, salesLineId])
+  @@index([orderId])
   @@index([salesLineId])
   @@index([productId])
 }

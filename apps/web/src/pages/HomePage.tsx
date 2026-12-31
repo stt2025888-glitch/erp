@@ -53,6 +53,7 @@ export function HomePage() {
           <Inquiries />
           <ToContact />
           <WaitingSamples />
+          <OverdueReceivables />
           <Deposits />
           <OverduePayables />
           <Recent />
@@ -238,7 +239,8 @@ function Business() {
   const base = data.baseCurrencyCode;
   const owed = (list: { currencyCode: string; amount: string }[]) =>
     list.length ? list.map((x) => <b className={list.length > 1 ? 'several' : undefined} key={x.currencyCode}>{whole(x.amount)}<i>{x.currencyCode}</i></b>) : <b>0</b>;
-  const overdue = data.payables.filter((x) => x.overdue !== '0');
+  const late = (list: { currencyCode: string; overdue: string }[]) => list.filter((x) => x.overdue !== '0').map((x) => `${whole(x.overdue)} ${x.currencyCode}`).join(' + ');
+  const [toCollect, toPay] = [late(data.receivables), late(data.payables)];
   return (
     <section className="panel panel-pad home-business">
       <Head title={t('home.business')} to="/overview" />
@@ -256,11 +258,12 @@ function Business() {
         <Link to="/receivables">
           <small>{t('home.toCollect')}</small>
           {owed(data.receivables)}
+          {toCollect && <small className="negative">{t('home.lateReceivables', { amount: toCollect })}</small>}
         </Link>
         <Link to="/payables">
           <small>{t('home.toPay')}</small>
           {owed(data.payables)}
-          {overdue.length > 0 && <small className="negative">{t('home.overdue', { amount: overdue.map((x) => `${whole(x.overdue)} ${x.currencyCode}`).join(' + ') })}</small>}
+          {toPay && <small className="negative">{t('home.overdue', { amount: toPay })}</small>}
         </Link>
       </div>
     </section>
@@ -386,6 +389,32 @@ function WaitingSamples() {
         <Link className="news" key={r.id} to={`/samples?open=${r.id}`}>
           <TitleCell mark title={r.customerName} sub={`${r.code} · ${itemsText(r.items)}`} />
           <span className="push num muted">{t('sample.sentOn', { date: r.sentDate })}</span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 按付款条件已经过期、还没收到的钱,最早到期的排前面 */
+function OverdueReceivables() {
+  const { t } = useI18n();
+  const allowed = useCan()('order.view');
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['sales', 'receivables', 'home-late', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales-receipts?status=OVERDUE&pageSize=4&today=${today}`),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('receipt.lateHome')} (${list.data.total})`} to="/receivables?status=OVERDUE" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/orders?open=${r.id}&tab=receipts`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.overdue)} ${r.currencyCode}`} />
+          <span className="push">
+            <DaysLeft date={r.dueDate} />
+          </span>
         </Link>
       ))}
     </section>
