@@ -714,6 +714,21 @@ describe('权限', () => {
   });
 });
 
+describe('很久没下单的老客户', () => {
+  it('90 天以上没下单的列出来,约好下次联系的和别人的不列', async () => {
+    const mine = await app.as('SALES');
+    const c = await app.boss.make('customers', customer(mine.userId));
+    const quiet = async (today: string, client: Client = mine) => ok(await client.get(`/sales-stats/quiet?today=${today}`));
+    await effective('orders', { customerId: c.id, date: '2026-01-10' }, mine);
+    expect(await quiet('2026-04-10')).toEqual({ items: [], total: 0 }); // 正好 90 天
+    expect(await quiet('2026-04-11')).toMatchObject({ items: [{ id: c.id, days: 91, count: 1, last: '2026-01-10' }], total: 1 });
+    expect((await quiet('2026-04-11', other)).items.map((r: Json) => r.id)).not.toContain(c.id);
+    ok(await mine.post('/follow-ups', { id: randomUUID(), customerId: c.id, date: '2026-04-01', kind: 'CALL', content: 'x', nextDate: '2026-04-20' }));
+    expect((await quiet('2026-04-11')).total).toBe(0);
+    expect((await quiet('2026-04-21')).total).toBe(1);
+  });
+});
+
 describe('销售目标', () => {
   it('老板设目标,业务员只看到自己的进度;同时第一次设只有一个成功', async () => {
     const mine = await app.as('SALES');

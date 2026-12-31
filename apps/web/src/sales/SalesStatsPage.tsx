@@ -3,11 +3,11 @@ import { DatePicker, Result, Segmented, Skeleton } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link, useSearchParams } from 'react-router';
-import { api } from '../api';
+import { api, useCan, type Row } from '../api';
 import { countryName } from '../countries';
 import { errorText, localName, useI18n, type Key } from '../i18n';
 import { everyMonth, MonthChart, Ring, Stat } from '../stats';
-import { grouped, PageHead } from '../ui';
+import { grouped, PageHead, TitleCell } from '../ui';
 import { CustomerSelect, localToday } from './common';
 
 interface Group {
@@ -180,9 +180,33 @@ export function SalesStatsPage() {
                 ))}
               </section>
             )}
+            <Quiet base={base} />
           </div>
         </>
       )}
     </>
+  );
+}
+
+/** 90 天以上没再下单的老客户,买得多的排前面。和上面选的日期无关 */
+function Quiet({ base }: { base: string }) {
+  const { t } = useI18n();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['sales', 'stats', 'quiet', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales-stats/quiet?today=${today}`),
+    enabled: useCan()('customer.view'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <h2>{`${t('sales.stat.quiet')} (${list.data.total})`}</h2>
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/customers?open=${r.id}&tab=follow`}>
+          <TitleCell mark title={r.name} sub={t('sales.stat.quietText', { n: r.count, amount: `${grouped(r.amount)} ${base}`, owner: r.ownerName })} />
+          <span className="push num nowrap muted" title={r.last}>{t('sales.stat.quietDays', { n: r.days })}</span>
+        </Link>
+      ))}
+    </section>
   );
 }

@@ -137,6 +137,9 @@ test('生效后建立新版本,旧版本变成历史', async () => {
   await button(boss, '生效').click();
   await confirm('生效');
   await expect(drawer().getByText('用料和工序已锁定')).toBeVisible();
+  await boss.getByRole('tab', { name: '版本对比' }).click();
+  await expect(drawer().locator('.diff-new', { hasText: '48' })).toBeVisible();
+  if (process.env.SHOTS) await boss.screenshot({ path: `${process.env.SHOTS}/BOM版本对比.png` });
 
   await boss.goto('/boms?status=RETIRED');
   await expect(boss.getByRole('row', { name: /BC-500.*V1.*历史版本/ })).toBeVisible();

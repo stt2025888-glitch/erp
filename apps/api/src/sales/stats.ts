@@ -15,6 +15,9 @@ const statsQuery = z.object({
   to: day().optional(),
   customerId: idField().optional(),
 });
+/** 使用者那里的今天 */
+const quietQuery = z.object({ today: day().default(() => new Date().toISOString().slice(0, 10)) });
+const QUIET_DAYS = 90;
 type Filter = z.output<typeof statsQuery>;
 
 interface Group {
@@ -80,6 +83,27 @@ export class SalesStatsService {
     };
   }
 
+  /** 下过单、但 90 天以上没再下单的客户。已经约好下次联系的不列,那边会提醒 */
+  async quiet(actor: Actor, query: unknown) {
+    const { today } = parse(quietQuery, query);
+    const rows = Prisma.sql`
+      SELECT c.id, c.code, c.name, u.name AS "ownerName", max(d.date) AS last, count(*)::int AS count, sum(d."baseTotal") AS amount
+      FROM "Customer" c
+      JOIN "User" u ON u.id = c."ownerId"
+      JOIN "SalesDocument" d ON d."customerId" = c.id AND d.kind = 'ORDER' AND d.status IN ('EFFECTIVE', 'DONE')
+      WHERE c.active AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
+        AND NOT EXISTS (SELECT 1 FROM "CustomerFollowUp" f WHERE f."customerId" = c.id AND f.status = 'VALID' AND f."nextDate" >= ${today}::date)
+      GROUP BY c.id, u.name
+      HAVING max(d.date) < ${today}::date - ${QUIET_DAYS}::int`;
+    const [items, [count]] = await Promise.all([
+      this.db.$queryRaw`
+        SELECT id, code, name, "ownerName", last::text, (${today}::date - last)::int AS days, count, round(amount, 0)::text AS amount
+        FROM (${rows}) q ORDER BY q.amount DESC, code LIMIT 10`,
+      this.db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM (${rows}) q`,
+    ]);
+    return { items, total: count!.total };
+  }
+
   /** 查询条件里总是带上数据范围 */
   private documents(actor: Actor, kind: 'ORDER' | 'QUOTATION', { from, to, customerId }: Filter) {
     const and = [
@@ -129,6 +153,12 @@ export class SalesStatsService {
 @Controller('sales-stats')
 export class SalesStatsController {
   constructor(private readonly stats: SalesStatsService) {}
+
+  @Need('order.view', 'customer.view')
+  @Get('quiet')
+  quiet(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.stats.quiet(actor, query);
+  }
 
   @Need('order.view')
   @Get()

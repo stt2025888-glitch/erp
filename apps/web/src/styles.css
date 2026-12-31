@@ -579,3 +579,12 @@ small.block { display: block; }
 .target-amount .ant-input-number-input { text-align: right; }
 .sum-row > td { background: #f7f9fc; font-weight: 600; }
 .home-target { display: grid; grid-template-columns: minmax(80px, 20%) 1fr auto; align-items: center; gap: 16px; padding: 8px 0; }
+
+/* BOM 版本对比 */
+.compare-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 18px; }
+.compare-tools .push { margin-left: auto; }
+.code-chip.diff-added { background: #e0f2ea; color: #1c7a51; }
+.code-chip.diff-removed { background: #fae7e3; color: #b0452f; }
+.code-chip.diff-changed { background: #fbf0dc; color: #96660f; }
+.diff-old { color: #b0452f; text-decoration: line-through; }
+.diff-new { color: #1c7a51; font-weight: 600; }

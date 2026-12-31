@@ -45,7 +45,7 @@ export function useSubmit(form: FormInstance) {
     setBusy(true);
     try {
       const result = await send();
-      if (saved) void message.success(t('ui.saved'));
+      if (saved) void message.success({ key: 'saved', content: t('ui.saved') });
       await queryClient.invalidateQueries();
       return { result };
     } catch (e) {
@@ -97,7 +97,7 @@ export function useAction() {
   return async (run: () => Promise<unknown>) => {
     try {
       await run();
-      void message.success(t('ui.saved'));
+      void message.success({ key: 'saved', content: t('ui.saved') });
       return true;
     } catch (e) {
       if (!(e instanceof ApiFailure)) throw e;
