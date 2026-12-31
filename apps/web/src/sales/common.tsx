@@ -80,6 +80,7 @@ export const englishDate = (d: string) =>
 export function SheetHead({ seller }: { seller: Record<string, string> }) {
   return (
     <header>
+      {seller.logoId && <img src={`/api/company-images/${seller.logoId}`} alt="" />}
       <h1>{seller.nameEn || seller.nameZh}</h1>
       <p>{seller.addressEn || seller.addressZh}</p>
       <p>{[seller.phone && `Tel: ${seller.phone}`, seller.email && `Email: ${seller.email}`].filter(Boolean).join('   ')}</p>

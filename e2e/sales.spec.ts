@@ -73,6 +73,42 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(() => expect(problems).toEqual([]));
 
+test('公司资料里放标志、印章和固定备注', async () => {
+  await boss.goto('/company');
+  // 现画两张图:方形标志和透明底的圆章
+  const draw = async (kind: string) => {
+    const url = await boss.evaluate((k) => {
+      const c = Object.assign(document.createElement('canvas'), { width: 360, height: k === 'logo' ? 120 : 360 });
+      const g = c.getContext('2d')!;
+      if (k === 'logo') {
+        g.fillStyle = 'navy';
+        g.fillRect(0, 0, 360, 120);
+        g.fillStyle = 'white';
+        g.font = 'bold 56px sans-serif';
+        g.fillText('YUANHANG', 20, 80);
+      } else {
+        g.strokeStyle = 'red';
+        g.lineWidth = 12;
+        g.arc(180, 180, 160, 0, 7);
+        g.stroke();
+      }
+      return c.toDataURL('image/png');
+    }, kind);
+    return { name: `${kind}.png`, mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64') };
+  };
+  await boss.getByLabel(/^报价单备注/).fill('Prices are valid for the quantities stated.');
+  for (const [label, kind] of [['公司标志', 'logo'], ['公司印章', 'seal']]) {
+    await boss.locator('input[type=file]').and(boss.getByLabel(label)).setInputFiles(await draw(kind));
+    await expect(boss.getByRole('img', { name: label })).toBeVisible();
+  }
+  // 换图不会冲掉还没保存的文字
+  await expect(boss.getByLabel(/^报价单备注/)).toHaveValue('Prices are valid for the quantities stated.');
+  await button(boss, '保存').click();
+  await expect(boss.getByText('已保存')).toBeVisible();
+  await shot(boss, '公司标志和印章');
+  await sales.reload();
+});
+
 test('老板设参考成本和最低利润率', async () => {
   await boss.goto('/sales-costs');
   await boss.getByLabel('最低利润率(%)').fill('20');
@@ -218,6 +254,7 @@ test('打印形式发票', async () => {
   await expect(print.getByText('SAY US DOLLAR TWENTY-FOUR THOUSAND FOUR HUNDRED ONLY')).toBeVisible(); // 16750 + 7350 + 300
   await expect(print.getByText('0000 1111 2222')).toBeVisible();
   await expect(print.locator('.sheet td img')).not.toHaveCount(0);
+  await expect(print.locator('.sheet header img, .sheet footer img')).toHaveCount(2);
   await expect(print.getByText(/打印前请补充/)).toHaveCount(0);
   if (SHOTS) {
     await print.pdf({ path: `${SHOTS}/PI.pdf`, preferCSSPageSize: true, printBackground: true });

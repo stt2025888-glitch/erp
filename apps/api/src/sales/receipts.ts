@@ -212,7 +212,7 @@ export class ReceiptsService {
     });
     if (!customer) throw notFound();
     const company = await this.db.company.findUniqueOrThrow({ where: { id: 1 } });
-    const { nameZh, nameEn, addressZh, addressEn, phone, email } = company;
+    const { nameZh, nameEn, addressZh, addressEn, phone, email, logoId } = company;
     const until = { lte: new Date(`${to}T00:00:00Z`) };
     const order = { kind: 'ORDER', status: { in: ['EFFECTIVE', 'DONE'] }, customerId };
     const [orders, receipts] = await Promise.all([
@@ -259,7 +259,7 @@ export class ReceiptsService {
     });
     return {
       customer,
-      seller: { nameZh, nameEn, addressZh, addressEn, phone, email },
+      seller: { nameZh, nameEn, addressZh, addressEn, phone, email, logoId: logoId ?? '' },
       // 这段时间没有往来、余额也是 0 的币种不用列
       accounts: accounts.filter((a) => a.rows.length || a.opening !== '0'),
     };

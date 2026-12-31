@@ -532,6 +532,10 @@ small.rate-stale { color: #96660f; }
 .sheet tr, .sheet .keep { break-inside: avoid; }
 .sheet footer { margin-top: 28px; }
 .sheet footer > div { padding-bottom: 60px; border-bottom: 1px solid #8494a4; }
+.sheet header img { float: right; max-width: 60mm; height: 18mm; object-fit: contain; object-position: right; }
+.sheet header::after { content: ''; display: block; clear: both; }
+.sheet footer > div { position: relative; }
+.sheet footer img { position: absolute; left: 54%; bottom: -8mm; width: 32mm; height: 32mm; object-fit: contain; object-position: left bottom; }
 .sheet footer > div:empty { border: 0; }
 @page { size: A4; margin: 12mm; }
 @media print {
@@ -558,10 +562,11 @@ small.block { display: block; }
 .follow-ups .void p { color: var(--soft); text-decoration: line-through; }
 
 /* 产品图片 */
-.product-photo { display: flex; align-items: center; gap: 20px; padding-bottom: 22px; }
-.product-photo img, .no-photo { box-sizing: border-box; flex: none; width: 120px; height: 120px; border: 1px solid var(--line); border-radius: 12px; object-fit: contain; background: #fff; }
+.product-photo { padding-bottom: 22px; }
+.one-photo { display: flex; align-items: center; gap: 20px; }
+.one-photo img, .no-photo { box-sizing: border-box; flex: none; width: 120px; height: 120px; border: 1px solid var(--line); border-radius: 12px; object-fit: contain; background: #fff; }
 .no-photo { display: grid; place-items: center; border-style: dashed; background: #f7fafd; color: #a3b0be; font-size: 28px; }
-.product-photo p { margin: 0 0 10px; }
+.one-photo p { margin: 0 0 10px; }
 .photo-pick { position: relative; padding: 5px 14px; border: 1px solid #cdd8e4; border-radius: 8px; background: #fff; cursor: pointer; }
 .photo-pick:hover { border-color: var(--blue); color: var(--blue); }
 .photo-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }

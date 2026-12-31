@@ -137,11 +137,35 @@ model Company {
   phone                String    @default("")
   email                String    @default("")
   taxNo                String    @default("")
+  // 打印单据用的标志和印章
+  logoId               String?   @db.Uuid
+  sealId               String?   @db.Uuid
+  // 新报价单和新订单自动带出的备注
+  quotationRemark      String    @default("")
+  orderRemark          String    @default("")
   baseCurrencyCode     String
   baseCurrencyLockedAt DateTime? @db.Timestamptz(3)
   version              Int       @default(1)
   updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
   baseCurrency         Currency  @relation(fields: [baseCurrencyCode], references: [code], onUpdate: Restrict)
+  logo                 CompanyImage? @relation("logo", fields: [logoId], references: [id], onDelete: Restrict)
+  seal                 CompanyImage? @relation("seal", fields: [sealId], references: [id], onDelete: Restrict)
+}
+
+// 公司标志和印章。只增加,不能改(触发器保护):单据抄下的是当时那张的 id
+model CompanyImage {
+  id            String    @id @db.Uuid
+  // LOGO 标志;SEAL 印章
+  kind          String
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  logoOf        Company[] @relation("logo")
+  sealOf        Company[] @relation("seal")
 }
 
 model CompanyBankAccount {

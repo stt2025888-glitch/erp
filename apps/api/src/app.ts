@@ -24,6 +24,7 @@ import { SalesController, SalesService } from './sales/sales.js';
 import { TargetsController, TargetsService } from './sales/targets.js';
 import { SalesStatsController, SalesStatsService } from './sales/stats.js';
 import { AccessService, RolesController, UsersController } from './system/access.js';
+import { CompanyImagesController, CompanyImagesService } from './system/company-images.js';
 import { CompanyController, CompanyService } from './system/company.js';
 import { ExportsController, ExportsService } from './system/exports.js';
 import { QueriesController } from './system/queries.js';
@@ -32,6 +33,7 @@ import { QueriesController } from './system/queries.js';
   controllers: [
     AuthController,
     CompanyController,
+    CompanyImagesController,
     UsersController,
     RolesController,
     QueriesController,
@@ -52,6 +54,7 @@ import { QueriesController } from './system/queries.js';
     Db,
     AuthService,
     CompanyService,
+    CompanyImagesService,
     AccessService,
     MasterService,
     FollowUpsService,

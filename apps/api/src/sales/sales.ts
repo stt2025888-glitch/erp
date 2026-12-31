@@ -627,10 +627,13 @@ export class SalesService {
       const content = contentOf(source);
       const { lines, charges, discount } = mode === 'all' ? content : await this.restOf(tx, source.id, content);
       if (lines.length === 0) throw new AppError(422, 'quotationAllOrdered');
+      // 备注还是报价单的那段固定文字时,换成订单的
+      const { quotationRemark, orderRemark } = await tx.company.findUniqueOrThrow({ where: { id: 1 } });
       const input = parse(salesSchema, {
         ...content,
         date,
         customerRef: '',
+        remark: content.remark === quotationRemark ? orderRemark : content.remark,
         charges,
         discount,
         lines: lines.map((l) => ({ ...l, id: crypto.randomUUID() })),
@@ -1042,6 +1045,8 @@ export class SalesService {
         addressEn: company.addressEn,
         phone: company.phone,
         email: company.email,
+        logoId: company.logoId ?? '',
+        sealId: company.sealId ?? '',
       },
       validUntil: kind === 'quotations' ? input.validUntil : null,
       deliveryDate: kind === 'orders' ? input.deliveryDate : null,

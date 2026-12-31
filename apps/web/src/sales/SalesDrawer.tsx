@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router';
 import { compareDecimal, salesSchema, text, type AuditEntry, type BomProduct, type SalesAction, type SalesKind } from '@erp/shared';
-import { api, newId, useCan, type Row } from '../api';
+import { api, newId, useCan, useMe, type Row } from '../api';
 import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
@@ -45,6 +45,7 @@ export function SalesDrawer({
   const { modal } = App.useApp();
   const navigate = useNavigate();
   const can = useCan();
+  const { company } = useMe().data!;
   const canApprove = can('sales.approve');
   const canComplete = kind === 'orders' && (can('order.complete') || canApprove);
   const [form] = Form.useForm();
@@ -257,7 +258,7 @@ export function SalesDrawer({
         form={form}
         layout="vertical"
         initialValues={
-          id === null ? { date: localToday(), discount: '0', tolerancePercent: '0', lines: [{ id: newId() }], charges: [] } : undefined
+          id === null ? { date: localToday(), discount: '0', tolerancePercent: '0', lines: [{ id: newId() }], charges: [], remark: company[kind === 'orders' ? 'orderRemark' : 'quotationRemark'] } : undefined
         }
         onFinish={save}
         onValuesChange={(changed: Row) => {

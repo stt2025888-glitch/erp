@@ -672,6 +672,42 @@ describe('产品图片', () => {
     const { imageId } = ok(await upload(app.boss, p.id, 1));
     expect((await fetch(`${(app.boss as any).base}/api/product-images/${imageId}`)).status).toBe(401);
   });
+
+  it('公司标志和印章:单据记住当时的,换了不影响旧单据;备注自动带到订单', async () => {
+    const send = async (client: Client, kind: string, version: number, id = randomUUID(), content = PNG) => {
+      const params = new URLSearchParams({ id, kind, version: String(version), name: 'a.png' });
+      const res = await fetch(`${(client as any).base}/api/company-images?${params}`, {
+        method: 'POST',
+        headers: { 'content-type': 'image/png', cookie: client.cookie },
+        body: new Uint8Array(content),
+      });
+      return { status: res.status, body: (await res.json()) as Json };
+    };
+    const version = async () => ok(await app.boss.get('/company')).version as number;
+    const [logo, seal] = [randomUUID(), randomUUID()];
+    expect((await send(sales, 'LOGO', await version())).status).toBe(403);
+    expect((await send(app.boss, 'LOGO', await version(), randomUUID(), Buffer.from('<svg/>'))).body.code).toBe('fileType');
+    const v = await version();
+    expect((await Promise.all([send(app.boss, 'LOGO', v, logo), send(app.boss, 'LOGO', v, logo)])).map((r) => r.status)).toEqual([201, 201]);
+    expect((await send(app.boss, 'SEAL', v, seal)).status).toBe(409);
+    ok(await send(app.boss, 'SEAL', v + 1, seal));
+
+    const q = await effective('quotations', { remark: 'Quote terms' });
+    expect(q.seller).toMatchObject({ logoId: logo, sealId: seal });
+    ok(await app.boss.post('/company-images/remove', { kind: 'SEAL', version: await version() }));
+    expect(ok(await sales.get(`/sales/quotations/${q.id}`)).seller.sealId).toBe(seal);
+    expect((await effective('quotations')).seller.sealId).toBe('');
+    await expect(app.db.companyImage.delete({ where: { id: seal } })).rejects.toThrow(/locked/);
+    const image = (who: Client) => fetch(`${(who as any).base}/api/company-images/${seal}`, { headers: { cookie: who.cookie } });
+    expect([(await image(sales)).status, (await image(await app.as('WAREHOUSE'))).status]).toEqual([200, 403]);
+
+    ok(await app.boss.patch('/company', { version: await version(), quotationRemark: 'Quote terms', orderRemark: 'Order terms' }));
+    const convert = async (from: Json) => ok(await sales.post(`/sales/quotations/${from.id}/order`, { id: randomUUID(), date: today })).id as string;
+    expect(ok(await sales.get(`/sales/orders/${await convert(q)}`)).remark).toBe('Order terms');
+    const own = await effective('quotations', { remark: 'Special' });
+    expect(ok(await sales.get(`/sales/orders/${await convert(own)}`)).remark).toBe('Special');
+    ok(await app.boss.patch('/company', { version: await version(), quotationRemark: '', orderRemark: '' }));
+  });
 });
 
 describe('权限', () => {

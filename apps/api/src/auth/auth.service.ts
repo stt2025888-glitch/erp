@@ -162,6 +162,8 @@ export class AuthService {
         nameZh: company.nameZh,
         nameEn: company.nameEn,
         baseCurrencyCode: company.baseCurrencyCode,
+        quotationRemark: company.quotationRemark,
+        orderRemark: company.orderRemark,
       },
     };
   }

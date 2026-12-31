@@ -22,6 +22,7 @@ export function SalesPrint() {
   });
   const lookups = useLookups();
   const doc = record.data;
+  const [seal, setSeal] = useState(true);
   const [pictures, setPictures] = useState(true);
   useEffect(() => {
     if (doc) document.title = `${doc.code}${doc.revision > 1 ? ` Rev.${doc.revision}` : ''}`; // 存成 PDF 时的文件名
@@ -63,6 +64,11 @@ export function SalesPrint() {
         {lines.some((l: Row) => l.imageId) && (
           <Checkbox checked={pictures} onChange={(e) => setPictures(e.target.checked)}>
             {t('photo.print')}
+          </Checkbox>
+        )}
+        {seller.sealId && (
+          <Checkbox checked={seal} onChange={(e) => setSeal(e.target.checked)}>
+            {t('photo.seal')}
           </Checkbox>
         )}
         <span className="muted">{t('sales.printHint')}</span>
@@ -211,7 +217,10 @@ export function SalesPrint() {
           </div>
         )}
         <footer className="sheet-two keep">
-          <div>For and on behalf of the Seller</div>
+          <div>
+            For and on behalf of the Seller
+            {seller.sealId && seal && <img src={`/api/company-images/${seller.sealId}`} alt="" />}
+          </div>
           <div>{kind === 'orders' ? 'Confirmed by the Buyer' : ''}</div>
         </footer>
       </article>
