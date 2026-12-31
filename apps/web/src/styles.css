@@ -358,6 +358,7 @@ a.bar:hover { background: #f6f9fd; }
 
 .drawer-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .drawer-foot .first { margin-right: auto; }
+.drawer-foot div.first { display: flex; flex-wrap: wrap; gap: 8px; }
 .tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nowrap { white-space: nowrap; }
 

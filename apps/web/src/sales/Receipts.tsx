@@ -122,8 +122,8 @@ function NewReceipt({ order, summary, onClose }: { order: Row; summary: Row; onC
   const [form] = Form.useForm();
   const [id] = useState(newId);
   const { submit, busy, failure, clearErrors } = useSubmit(form);
-  const banks = useQuery({ queryKey: ['options', 'banks', 'orders'], queryFn: () => api<Row[]>('GET', '/sales/orders/options/banks') }).data ?? [];
-  const usable = banks.filter((b) => b.active);
+  const banks = useQuery({ queryKey: ['options', 'banks', 'orders'], queryFn: () => api<Row[]>('GET', '/sales/orders/options/banks') }).data;
+  const usable = (banks ?? []).filter((b) => b.active);
   // 能直接点的金额:定金还差多少、一共还差多少。金额由后端算好,这里只在一分钱都没收时给定金
   const quick = [
     ...(summary.received === '0' && summary.deposit !== '0' && summary.deposit !== summary.total
@@ -131,6 +131,8 @@ function NewReceipt({ order, summary, onClose }: { order: Row; summary: Row; onC
       : []),
     ...(!summary.outstanding.startsWith('-') && summary.outstanding !== '0' ? [{ name: t('receipt.fillRest'), value: summary.outstanding }] : []),
   ];
+  // 等账户读到了再显示,才能默认选上订单的收款账户
+  if (!banks) return null;
   return (
     <Modal open title={t('receipt.newTitle', { name: order.code })} okText={t('act.save')} okButtonProps={{ loading: busy }} onOk={() => form.submit()} onCancel={onClose}>
       <FailureAlert code={failure === 'validation' ? null : failure} />

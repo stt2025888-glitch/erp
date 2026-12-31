@@ -217,6 +217,7 @@ test('老板登记定金,业务员看得到还差多少', async () => {
   await expect(drawer(boss).getByText('还没有收款记录。')).toBeVisible();
   await button(boss, '登记收款').click();
   const modal = boss.locator('.ant-modal');
+  await expect(modal.getByText(/BOC-USD-2/)).toBeVisible(); // 默认是订单上的账户
   await modal.getByLabel('客户付款金额').fill('99999');
   await modal.getByRole('button', { name: '保存' }).click();
   await expect(modal.getByText(/超过了订单金额/)).toBeVisible();
