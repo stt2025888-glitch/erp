@@ -166,6 +166,25 @@ describe('客户移交', () => {
     expect(log[0]).toMatchObject({ action: 'HANDOVER', changes: { customerCount: [2, 0] } });
   });
 
+  it('还没有客户的询盘也一起交,作废的不动', async () => {
+    const [from, to] = [await app.as('SALES'), await app.as('SALES')];
+    const inquiry = async () => {
+      const id = randomUUID();
+      const res = await from.post('/inquiries', { id, date: '2026-06-01', replyBy: '2026-06-02', companyName: 'New Co', need: 'cups' });
+      expect(res.status).toBe(201);
+      return id;
+    };
+    const [open, voided] = [await inquiry(), await inquiry()];
+    expect((await from.post(`/inquiries/${voided}/void`, { version: 1, reason: 'x' })).status).toBe(200);
+    const users = (await app.boss.get('/users')).body as unknown as Json[];
+    expect(users.find((u) => u.id === from.userId)).toMatchObject({ customerCount: 0, inquiryCount: 1 });
+    const res = await app.boss.post(`/users/${from.userId}/handover`, { toUserId: to.userId });
+    expect(res.body).toEqual({ moved: 0, inquiries: 1 });
+    expect((await from.get(`/inquiries/${open}`)).status).toBe(404);
+    expect((await to.get(`/inquiries/${open}`)).body).toMatchObject({ version: 2 });
+    expect((await to.get(`/inquiries/${voided}`)).status).toBe(404);
+  });
+
   it('不能交给已停用的账号', async () => {
     const [from, to] = [await app.as('SALES'), await app.as('SALES')];
     await app.boss.post(`/users/${to.userId}/active`, { version: 1, active: false });
