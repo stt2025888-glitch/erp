@@ -423,6 +423,51 @@ describe('收款', () => {
     await expect(app.db.salesReceipt.delete({ where: { id } })).rejects.toThrow(/locked/);
   });
 
+  it('退款:不能退得比收到的多,重复提交只退一笔;退清以后订单可以作废;占用的额度和对账单跟着变', async () => {
+    const back = (o: Json, amount: string, extra: Json = {}, client: Client = finance) =>
+      client.post('/sales-receipts/refunds', { id: randomUUID(), documentId: o.id, date: today, amount, reason: '客户多付', ...extra });
+    const c = await app.boss.make('customers', customer(sales.userId, { currencyCode: 'USD', creditLimit: '1000' }));
+    const o = await effective('orders', { customerId: c.id, tolerancePercent: '10', lines: [line('10', '10')] });
+    expect(fieldCode(await back(o, '1'), 'amount')).toBe('refundTooMuch');
+    const receipt = ok(await pay(o, '110'));
+    expect(fieldCode(await back(o, '10', { reason: '' }), 'reason')).toBe('required');
+    expect((await back(o, '10', {}, sales)).status).toBe(403);
+    const id = randomUUID();
+    const twice = await Promise.all([1, 2, 3].map(() => back(o, '10', { id, bankFee: '15', bankAccountId: bank.id, reference: 'RF-1' })));
+    expect(twice.map((r) => r.status)).toEqual([201, 201, 201]);
+    expect(twice[0]!.body).toMatchObject({ amount: '10', bankFee: '15', bank: 'USD1 Test Bank', reason: '客户多付', status: 'VALID' });
+    expect(await state(o)).toMatchObject({ received: '100', refunded: '10', outstanding: '0', items: [{}], refunds: [{ id }] });
+    const paper = ok(await sales.get(`/sales-receipts/statement/${c.id}?from=${o.date}&to=${today}`));
+    expect(paper.accounts).toMatchObject([{ ordered: '100', received: '100', closing: '0', rows: [{ debit: '100' }, { credit: '110' }, { debit: '10', reference: 'Refund RF-1' }] }]);
+    // 退过款以后,收款不能随便作废
+    expect((await finance.post(`/sales-receipts/${receipt.id}/void`, { version: 1, reason: '录错' })).body.code).toBe('receiptRefunded');
+    // 同时退两笔,只有一笔够退
+    const both = await Promise.all([back(o, '60', { reason: '取消订单' }), back(o, '60', { reason: '取消订单' })]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 422]);
+    expect((await act('orders', o, 'VOID', sales, '取消')).body.code).toBe('orderHasReceipts');
+    ok(await back(o, '40', { reason: '取消订单' }));
+    expect(ok(await sales.get(`/sales-receipts/balance/${c.id}`)).credit.used).toBe('100');
+    ok(await act('orders', o, 'VOID', sales, '客户取消'));
+    // 订单作废后钱已经结清,不能只作废其中一笔
+    expect((await finance.post(`/sales-receipts/refunds/${id}/void`, { version: 1, reason: '录错' })).body.code).toBe('salesStatus');
+    await expect(app.db.salesRefund.update({ where: { id }, data: { amount: '1' } })).rejects.toThrow(/locked/);
+    const log = ok(await sales.get(`/sales/orders/${o.id}/history`)) as unknown as Json[];
+    expect(log.map((e) => e.action)).toContain('REFUND');
+  });
+
+  it('作废退款后按没退过算;锁账以前的日期不能收退款', async () => {
+    const o = await effective('orders', { lines: [line('10', '10')] });
+    ok(await pay(o, '50'));
+    const r = ok(await finance.post('/sales-receipts/refunds', { id: randomUUID(), documentId: o.id, date: today, amount: '20', reason: '退定金' }));
+    expect(await state(o)).toMatchObject({ received: '30', outstanding: '70' });
+    ok(await finance.post(`/sales-receipts/refunds/${r.id}/void`, { version: 1, reason: '录错' }));
+    expect(await state(o)).toMatchObject({ received: '50', refunded: '0', refunds: [{ status: 'VOID' }] });
+    const period = ok(await app.boss.get('/finance/period'));
+    const locked = ok(await app.boss.patch('/finance/period', { version: period.version, lockedThrough: '2020-01-31', reason: '' }));
+    expect(fieldCode(await pay(o, '1', { date: '2020-01-31' }), 'date')).toBe('periodLocked');
+    ok(await app.boss.patch('/finance/period', { version: locked.version, lockedThrough: null, reason: '测试完' }));
+  });
+
   it('应收款列表按范围和状态筛选;已收的钱不再占用信用额度', async () => {
     const c = await app.boss.make('customers', customer(sales.userId, { currencyCode: 'USD', creditLimit: '1000' }));
     const at = (amount: string, extra: Json = {}) => ({ customerId: c.id, lines: [line('1', amount)], ...extra });

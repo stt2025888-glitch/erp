@@ -19,7 +19,7 @@ import { can, RESOURCE_KEYS, RESOURCES, type Permission } from '@erp/shared';
 import { api, ApiFailure, useMe, type Row } from './api';
 import { errorText, localName, useI18n, type Key } from './i18n';
 import { ExpensesPage } from './finance/ExpensesPage';
-import { OverviewPage } from './finance/OverviewPage';
+import { OVERVIEW_PERMISSIONS, OverviewPage } from './finance/OverviewPage';
 import { PayablesPage } from './finance/PayablesPage';
 import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
@@ -63,7 +63,7 @@ import { Monogram } from './ui';
 interface Page {
   key: Key;
   /** 几个权限都要有才看得到 */
-  permission: Permission | Permission[];
+  permission: Permission | readonly Permission[];
   element: React.ReactNode;
 }
 
@@ -136,7 +136,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     group: 'nav.finance',
     icon: <AccountBookOutlined />,
     pages: [
-      { key: 'overview', permission: ['sales.margin', 'customer.viewAll', 'payment.view', 'stock.cost'], element: <OverviewPage /> },
+      { key: 'overview', permission: OVERVIEW_PERMISSIONS, element: <OverviewPage /> },
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },

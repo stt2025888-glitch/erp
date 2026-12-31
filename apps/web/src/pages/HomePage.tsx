@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { compareDecimal, RESOURCES, SALES_KINDS, SALES_PERMISSION, type AuditEntry, type Locale, type ResourceKey } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
 import { isKey, localName, useI18n, type Key } from '../i18n';
+import { OVERVIEW_PERMISSIONS, useOverview, whole } from '../finance/OverviewPage';
 import { TargetBar, useTargets } from '../sales/TargetsPage';
 import { DaysLeft, grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
 import { itemsText } from '../sales/SamplesPage';
@@ -43,21 +44,24 @@ export function HomePage() {
       </section>
       <Entries />
       {me.isBoss && <Preparation />}
+      <Business />
       <div className="home-grid">
-        <Recent />
         <div className="home-side">
           <Approvals />
           <ReturnApprovals />
-          <PurchaseTodo />
-          <WarehouseTodo />
-          <LateProduction />
-          <OverduePayables />
-          <Target />
+          <SalesDue />
           <Inquiries />
           <ToContact />
           <WaitingSamples />
           <Deposits />
-          <SalesDue />
+          <OverduePayables />
+          <Recent />
+        </div>
+        <div className="home-side">
+          <Target />
+          <PurchaseTodo />
+          <WarehouseTodo />
+          <LateProduction />
           <QualityTodo />
           <Drafts />
           <Rates />
@@ -219,6 +223,46 @@ function Recent() {
           <small className="news-time">{ago(locale, e.at)}</small>
         </Link>
       ))}
+    </section>
+  );
+}
+
+/** 本月赚了多少、还有多少钱没收没付。只给能看经营概况的人 */
+function Business() {
+  const { t } = useI18n();
+  const can = useCan();
+  const { data } = useOverview(OVERVIEW_PERMISSIONS.every((p) => can(p)));
+  // 还没有出过货、也没有往来的钱,就不占地方
+  if (!data || (data.total.revenue === '0' && data.receivables.length === 0 && data.payables.length === 0)) return null;
+  const [before, now] = data.months.slice(-2) as [(typeof data.months)[0], (typeof data.months)[0]];
+  const base = data.baseCurrencyCode;
+  const owed = (list: { currencyCode: string; amount: string }[]) =>
+    list.length ? list.map((x) => <b className={list.length > 1 ? 'several' : undefined} key={x.currencyCode}>{whole(x.amount)}<i>{x.currencyCode}</i></b>) : <b>0</b>;
+  const overdue = data.payables.filter((x) => x.overdue !== '0');
+  return (
+    <section className="panel panel-pad home-business">
+      <Head title={t('home.business')} to="/overview" />
+      <div>
+        <Link to="/order-profit">
+          <small>{t('home.revenue')}</small>
+          <b>{whole(now.revenue)}<i>{base}</i></b>
+          <small>{t('home.lastMonth', { amount: whole(before.revenue) })}</small>
+        </Link>
+        <Link to="/overview">
+          <small>{t('home.profit')}</small>
+          <b className={now.profit.startsWith('-') ? 'negative' : undefined}>{whole(now.profit)}<i>{base}</i></b>
+          <small>{t('home.lastMonth', { amount: whole(before.profit) })}</small>
+        </Link>
+        <Link to="/receivables">
+          <small>{t('home.toCollect')}</small>
+          {owed(data.receivables)}
+        </Link>
+        <Link to="/payables">
+          <small>{t('home.toPay')}</small>
+          {owed(data.payables)}
+          {overdue.length > 0 && <small className="negative">{t('home.overdue', { amount: overdue.map((x) => `${whole(x.overdue)} ${x.currencyCode}`).join(' + ') })}</small>}
+        </Link>
+      </div>
     </section>
   );
 }

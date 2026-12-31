@@ -100,6 +100,15 @@ export const receiptSchema = z
     remark: optionalText(500),
   })
   .refine((v) => compareDecimal(v.bankFee, v.amount) <= 0, { path: ['bankFee'], error: 'receiptFee' });
+/** 退钱给客户:多收的,或者订单取消后退定金 */
+export const refundSchema = z.object({
+  date: day(),
+  amount: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
+  bankFee: zeroIfBlank(18, 4),
+  bankAccountId: optionalRef(),
+  reference: optionalText(100),
+  reason: text(500),
+});
 /** 应收款的筛选:还没收齐、定金没到、已收齐、全部 */
 export const RECEIVABLE_FILTERS = ['OPEN', 'DEPOSIT', 'PAID', 'ALL'] as const;
 

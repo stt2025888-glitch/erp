@@ -32,7 +32,7 @@ import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { lockBaseCurrency } from '../system/company.js';
-import { beforeOrderChange, checkNotShipped, releaseReservations } from './follow.js';
+import { beforeOrderChange, checkNotShipped, receivedByOrder, releaseReservations, shippedInFull } from './follow.js';
 
 // 报价单和销售订单。业务规则见 docs/sales.md,字段和金额算法在 @erp/shared 的 sales.ts
 
@@ -53,7 +53,7 @@ const listQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).default(''),
   /** 默认不列作废的。PENDING 也包括有变更等待审批的;CONFIRMED 是已生效和已完成;LOST 是没成交的报价 */
-  status: z.enum([...SALES_STATUSES, 'DUE', 'CONFIRMED', 'LOST', 'all']).optional(),
+  status: z.enum([...SALES_STATUSES, 'DUE', 'SHIPPED', 'CONFIRMED', 'LOST', 'all']).optional(),
   /** 只有 DUE 用:以使用者那里的今天为准 */
   today: day().default(() => new Date().toISOString().slice(0, 10)),
   customerId: idField().optional(),
@@ -321,11 +321,12 @@ export class SalesService {
     this.authorize(actor, kind, 'view');
     const { page, pageSize, q, status, today, customerId, productId, from, to } = parse(listQuery, query);
     const soon = new Date(toDate(today)!.getTime() + DUE_DAYS * 86_400_000);
-    // 快到期:报价快过有效期、还没转订单;订单快到交期或已经过了、还没完成
+    const done = kind === 'orders' && (status === 'DUE' || status === 'SHIPPED') ? await shippedInFull(this.db) : [];
+    // 快到期:报价快过有效期、还没转订单;订单快到交期或已经过了、货还没出够
     const due: Prisma.SalesDocumentWhereInput =
       kind === 'quotations'
         ? { status: 'EFFECTIVE', validUntil: { gte: toDate(today)!, lte: soon }, orders: { none: { status: { not: 'VOID' } } }, losses: { none: { status: 'VALID' } } }
-        : { status: 'EFFECTIVE', deliveryDate: { lte: soon } };
+        : { status: 'EFFECTIVE', deliveryDate: { lte: soon }, id: { notIn: done } };
     const contains = { contains: q, mode: 'insensitive' as const };
     const pendingChange = { changes: { some: { status: 'PENDING' } } };
     const where: Prisma.SalesDocumentWhereInput = {
@@ -343,6 +344,8 @@ export class SalesService {
               ? {}
               : status === 'DUE'
                 ? due
+                : status === 'SHIPPED'
+                  ? { id: { in: done } }
                 : status === 'LOST'
                   ? { status: 'EFFECTIVE', losses: { some: { status: 'VALID' } } }
                 : status === 'CONFIRMED'
@@ -396,9 +399,11 @@ export class SalesService {
       }),
       this.db.salesDocument.count({ where }),
     ]);
+    const shipped = new Set(kind === 'orders' ? await shippedInFull(this.db, rows.map((d) => d.id)) : []);
     return {
       items: rows.map(({ customer, _count, lines, losses, ...d }) => ({
         ...d,
+        allShipped: shipped.has(d.id),
         lossReason: losses[0]?.reason ?? null,
         ...(lines && { lines: lines.map((l) => ({ ...l, quantity: l.quantity.toFixed(), unitPrice: l.unitPrice.toFixed() })) }),
         date: dayOf(d.date),
@@ -825,8 +830,8 @@ export class SalesService {
         COMPLETE: 'DONE',
         REOPEN: 'EFFECTIVE',
       }[action];
-      // 收了钱的订单要先处理收款(退款后作废那笔收款),否则钱就对不上了
-      if (action === 'VOID' && (await tx.salesReceipt.count({ where: { documentId: id, status: 'VALID' } }))) {
+      // 收了钱的订单要先把钱退掉(登记退款),否则钱就对不上了
+      if (action === 'VOID' && (await receivedByOrder(tx, [id])).get(id)?.isZero() === false) {
         throw new AppError(422, 'orderHasReceipts');
       }
       if (action === 'REOPEN' && !can(actor.permissions, 'sales.approve')) {
@@ -1187,11 +1192,7 @@ export class SalesService {
       select: { id: true, currencyCode: true, total: true, baseTotal: true },
     });
     const D = Prisma.Decimal;
-    const paid = await tx.salesReceipt.groupBy({
-      by: ['documentId'],
-      where: { status: 'VALID', documentId: { in: [id, ...open.map((o) => o.id)] } },
-      _sum: { amount: true },
-    });
+    const paid = await receivedByOrder(tx, [id, ...open.map((o) => o.id)]);
     const credits = await tx.customerReturnLine.groupBy({
       by: ['orderId'],
       where: { return: { status: 'DONE', replace: false }, orderId: { in: [id, ...open.map((o) => o.id)] } },
@@ -1199,7 +1200,7 @@ export class SalesService {
     });
     // 占用的是还没收到的部分,减掉退货和扣款。本位币金额按没收的比例算
     const orders = [...open, { id, currencyCode: c.currencyCode, total: c.total, baseTotal: c.baseTotal }].map((o) => {
-      const settled = new D(paid.find((p) => p.documentId === o.id)?._sum.amount ?? 0).plus(credits.find((c) => c.orderId === o.id)?._sum.credit ?? 0);
+      const settled = new D(paid.get(o.id) ?? 0).plus(credits.find((c) => c.orderId === o.id)?._sum.credit ?? 0);
       const total = new D(o.total);
       if (settled.isZero()) return { currencyCode: o.currencyCode, total, baseTotal: new D(o.baseTotal!) };
       const left = D.max(0, total.minus(settled));

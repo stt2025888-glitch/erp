@@ -102,7 +102,9 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
             options={[
               { value: '', label: t('sales.notVoid') },
               { value: 'DUE', label: t(`sales.due.${kind}`) },
-              kind === 'orders' ? { value: 'CONFIRMED', label: t('sales.status.CONFIRMED') } : { value: 'LOST', label: t('loss.mark') },
+              ...(kind === 'orders'
+                ? [{ value: 'SHIPPED', label: t('sales.status.SHIPPED') }, { value: 'CONFIRMED', label: t('sales.status.CONFIRMED') }]
+                : [{ value: 'LOST', label: t('loss.mark') }]),
               ...SALES_STATUSES.filter((s) => s !== 'DONE' || kind === 'orders').map((s) => ({
                 value: s,
                 label: t(`sales.status.${s}`),
@@ -192,7 +194,8 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
                     {kind === 'quotations' && r.status === 'EFFECTIVE' && r.orderCount === 0 && !r.lossReason && r.validUntil < today && (
                       <span className="code-chip">{t('sales.expired')}</span>
                     )}
-                    {kind === 'orders' && r.status === 'EFFECTIVE' && r.deliveryDate && r.deliveryDate < today && (
+                    {r.allShipped && <span className="code-chip kind-in">{t('sales.allShipped')}</span>}
+                    {kind === 'orders' && r.status === 'EFFECTIVE' && !r.allShipped && r.deliveryDate && r.deliveryDate < today && (
                       <span className="code-chip warn">{t('sales.late')}</span>
                     )}
                   </span>

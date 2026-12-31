@@ -179,6 +179,22 @@ describe('订单和权限', () => {
     expect(await failed(ctx.boss.post(`/sales/orders/${order.id}/status`, { version, action: 'VOID', note: '不要了' }))).toBe('orderShipped');
   });
 
+  it('货出够了就不再提醒交期,改列在“货已出完”;短装以内也算出够,冲回后又提醒', async () => {
+    const [p, c] = [await ctx.boss.make('products', product()), await buyerOf()];
+    const order = await orderFor(c.id, [{ productId: p.id, quantity: '100' }], { tolerancePercent: '5' });
+    await stockIn(p.id, '100');
+    const listed = async (status: string) =>
+      (await ctx.boss.get(`/sales/orders?status=${status}&today=${today}&customerId=${c.id}`)).body.items.map((o: Json) => o.allShipped);
+    const s = await ready(order, [{ quantity: '60' }]);
+    await ok(ship(s, [{ quantity: '60' }]));
+    expect([await listed('DUE'), await listed('SHIPPED')]).toEqual([[false], []]);
+    const rest = await ready(order, [{ quantity: '35' }]);
+    await ok(ship(rest, [{ quantity: '35' }]));
+    expect([await listed('DUE'), await listed('SHIPPED')]).toEqual([[], [true]]);
+    await ok(keeper.post(`/deliveries/${rest.id}/reverse`, { id: randomUUID(), date: today, reason: '没装上船' }));
+    expect([await listed('DUE'), await listed('SHIPPED')]).toEqual([[false], []]);
+  });
+
   it('仓库看不到售价;业务员只看到自己客户的发货单;单证不能出库', async () => {
     const [p, c] = [await ctx.boss.make('products', product()), await buyerOf()];
     const order = await orderFor(c.id, [{ productId: p.id, quantity: '2' }]);

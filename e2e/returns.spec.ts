@@ -149,3 +149,24 @@ test('经营概况按月算出收入和利润', async () => {
   await expect(page.getByRole('link', { name: /Fjordhus/ })).toBeVisible();
   await shot(page, '经营概况');
 });
+
+test('客户按原来的金额付了款,把多收的退回去', async () => {
+  const { page } = finance;
+  await page.goto(`/orders?open=${orderId}`);
+  await page.getByRole('tab', { name: '收款' }).click();
+  await button(page, '登记收款').click();
+  await modal(page).getByLabel(/客户付款金额/).fill('3950');
+  await confirm(page, '保存');
+  await expect(drawer(page)).toContainText('多收');
+  await button(page, '退款给客户').click();
+  await modal(page).getByRole('button', { name: '多收 288' }).click();
+  await confirm(page, '保存');
+  await expect(modal(page).getByText('必填')).toBeVisible(); // 要写原因
+  await modal(page).getByLabel('退款原因').fill('退货的货款，客户已经付过');
+  await modal(page).getByLabel('银行水单号').fill('RF-20261231');
+  await shot(page, '登记退款');
+  await confirm(page, '保存');
+  await expect(drawer(page).getByText('已扣掉退款 288 USD')).toBeVisible();
+  await expect(drawer(page).getByText('−288 USD')).toBeVisible();
+  await shot(page, '退款');
+});

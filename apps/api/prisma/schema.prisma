@@ -613,6 +613,7 @@ model SalesDocument {
   lines             SalesLine[]
   changes           SalesChange[]
   receipts          SalesReceipt[]
+  refunds           SalesRefund[]
   qualityCases      QualityCase[]
   expenses          Expense[]
   losses            QuotationLoss[]
@@ -766,6 +767,36 @@ model SalesReceipt {
   // 银行水单号
   reference        String        @default("")
   remark           String        @default("")
+  version          Int           @default(1)
+  createdById      String?       @db.Uuid
+  createdByName    String
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  voidReason       String        @default("")
+  voidedByName     String        @default("")
+  voidedAt         DateTime?     @db.Timestamptz(3)
+  document         SalesDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([documentId])
+}
+
+// 退给客户的钱:多收的,或者订单取消后退定金。登记后不能改,只能作废重录
+model SalesRefund {
+  id               String        @id @db.Uuid
+  documentId       String        @db.Uuid
+  // VALID 有效;VOID 已作废
+  status           String        @default("VALID")
+  date             DateTime      @db.Date
+  // 币种和订单一样。amount 是退给客户的,银行手续费由公司另付
+  currencyCode     String
+  amount           Decimal       @db.Decimal(18, 4)
+  bankFee          Decimal       @default(0) @db.Decimal(18, 4)
+  baseCurrencyCode String
+  rate             Decimal       @db.Decimal(18, 8)
+  baseAmount       Decimal       @db.Decimal(18, 4)
+  bankAccountId    String?       @db.Uuid
+  bank             String        @default("")
+  reference        String        @default("")
+  reason           String
   version          Int           @default(1)
   createdById      String?       @db.Uuid
   createdByName    String

@@ -120,21 +120,29 @@ export function NeedsPage({ making }: { making?: boolean }) {
                 ),
               },
               { title: t('needs.needed'), align: 'right', render: (_, n) => <Quantity value={n.needed} /> },
-              { title: t('needs.stock'), align: 'right', render: (_, n) => <Quantity value={n.stock} /> },
-              ...(rows.some((n) => n.pending !== '0')
-                ? [{ title: t('needs.pending'), align: 'right' as const, render: (_: unknown, n: Row) => <Quantity value={n.pending} /> }]
-                : []),
-              { title: t('stock.incoming'), align: 'right', render: (_, n) => <Quantity value={n.incoming} /> },
-              ...(rows.some((n) => n.making !== '0')
-                ? [{ title: t('needs.making'), align: 'right' as const, render: (_: unknown, n: Row) => <Quantity value={n.making} /> }]
-                : []),
-              { title: t('needs.date'), render: (_, n) => <span className="num nowrap">{n.date}</span> },
               {
-                title: t('needs.orders'),
+                title: t('needs.stock'),
+                align: 'right',
+                render: (_, n) => {
+                  // 除了仓库里的,还有待检、在路上和在做的
+                  const coming = ([['needs.pending', n.pending], ['stock.incoming', n.incoming], ['needs.making', n.making]] as const).filter(([, v]) => v !== '0');
+                  return (
+                    <>
+                      <Quantity value={n.stock} />
+                      {coming.map(([key, v]) => (
+                        <small className="muted num nowrap" style={{ display: 'block' }} key={key}>{`${t(key)} ${grouped(v)}`}</small>
+                      ))}
+                    </>
+                  );
+                },
+              },
+              {
+                title: t('needs.date'),
                 render: (_, n) => (
-                  <span className="ellipsis" title={n.orders.join(', ')}>
-                    {n.orders.join(', ')}
-                  </span>
+                  <>
+                    <span className="num nowrap">{n.date}</span>
+                    <small className="muted needs-orders" title={n.orders.join(', ')}>{n.orders.join(', ')}</small>
+                  </>
                 ),
               },
               ...(can('production.edit') && show === 'make'

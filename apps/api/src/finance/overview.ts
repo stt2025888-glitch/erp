@@ -52,7 +52,10 @@ export class OverviewService {
       this.db.$queryRaw<{ month: string; amount: D }[]>`
         SELECT to_char(date, 'YYYY-MM') AS month, sum("baseAmount") AS amount FROM "SalesReceipt" WHERE status = 'VALID' AND date >= ${from} GROUP BY 1`,
       this.db.$queryRaw<{ month: string; amount: D }[]>`
-        SELECT to_char(date, 'YYYY-MM') AS month, sum("baseAmount") AS amount FROM "Payment" WHERE status = 'VALID' AND date >= ${from} GROUP BY 1`,
+        SELECT to_char(date, 'YYYY-MM') AS month, sum("baseAmount") AS amount FROM (
+          SELECT date, "baseAmount" FROM "Payment" WHERE status = 'VALID' AND date >= ${from}
+          UNION ALL SELECT date, "baseAmount" FROM "SalesRefund" WHERE status = 'VALID' AND date >= ${from}
+        ) p GROUP BY 1`,
       this.receipts.receivables(actor, { status: 'OPEN', pageSize: 1 }),
       payableOrders(this.db),
       payableExpenses(this.db),

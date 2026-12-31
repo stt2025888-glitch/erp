@@ -9,10 +9,13 @@ let boss: Session;
 let finance: Session;
 let order: { id: string; code: string };
 let shipment: { id: string; code: string };
+/** 别的测试留下来的应付 */
+let owedBefore = 0;
 
 test.beforeAll(async ({ browser }) => {
   boss = await bossSession(browser, problems);
   finance = await roleSession(browser, problems, boss, 'FINANCE', 'finance-xu', '徐会计');
+  owedBefore = Number((await boss.get('/finance/payables')).totals.find((x: { currencyCode: string }) => x.currencyCode === 'CNY')?.owed ?? 0);
   const bins = await makeWarehouse(boss, 'CW1', '财务测试仓', ['K-01']);
   await boss.make('exchange-rates', { currencyCode: 'EUR', date: today(), rate: '7.8' }).catch(() => undefined);
   await boss.make('bank-accounts', { code: 'CNY-01', bankName: '示例银行宁波分行', accountName: '远航进出口有限公司', accountNo: '6222 0000 0000', currencyCode: 'CNY' });
@@ -69,7 +72,7 @@ test('应付里勾选同一家的几张单,一次付款', async () => {
   const { page } = finance;
   await page.goto('/payables');
   await expect(page.getByRole('row', { name: /景德陶瓷厂/ })).toHaveCount(2);
-  await expect(page.locator('.list-summary')).toContainText('36,800 CNY'); // 19200 货款 + 14400 定金 + 3200 运费
+  await expect(page.locator('.list-summary')).toContainText(`${(36_800 + owedBefore).toLocaleString('en')} CNY`); // 19200 货款 + 14400 定金 + 3200 运费
   const rows = page.getByRole('row', { name: /景德陶瓷厂/ });
   await rows.nth(0).getByRole('checkbox').click();
   await expect(page.getByRole('row', { name: /海通国际货代/ }).getByRole('checkbox')).toBeDisabled();

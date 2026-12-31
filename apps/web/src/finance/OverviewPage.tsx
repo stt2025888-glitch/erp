@@ -3,6 +3,7 @@ import { FallOutlined, RiseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link } from 'react-router';
+import type { Permission } from '@erp/shared';
 import { api, type Row } from '../api';
 import { errorText, localName, useI18n, type Key } from '../i18n';
 import { MonthChart, Ring, Stat } from '../stats';
@@ -28,6 +29,8 @@ interface Overview {
   stock: { value: string; slowDays: number; slowValue: string; slowCount: number; slow: Row[] };
 }
 
+/** 四个都有才看得到 */
+export const OVERVIEW_PERMISSIONS = ['sales.margin', 'customer.viewAll', 'payment.view', 'stock.cost'] as const satisfies readonly Permission[];
 export const useOverview = (enabled = true) => useQuery({ queryKey: ['finance', 'overview'], queryFn: () => api<Overview>('GET', '/finance/overview'), enabled });
 /** 大数字只写到元,明细里有完整的 */
 export const whole = (v: string) => signed(v.split('.')[0]!.replace(/^-0$/, '0'));

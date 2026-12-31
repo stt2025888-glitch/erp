@@ -1,3 +1,4 @@
+import { Prisma } from '../generated/prisma/client.js';
 import type { Db, Tx } from '../db.js';
 import { D } from '../decimal.js';
 import { AppError, fieldError } from '../errors.js';
@@ -37,6 +38,38 @@ export async function shippedByLine(client: Db | Tx, lineIds: string[]): Promise
   });
   const replaced = new Map(again.map((r) => [r.salesLineId, r._sum.quantity ?? 0]));
   return new Map(rows.map((r) => [r.salesLineId, new D(r._sum.quantity ?? 0).minus(replaced.get(r.salesLineId) ?? 0)]));
+}
+
+/** 每张订单实际收到的钱:有效的收款减掉退给客户的 */
+export async function receivedByOrder(client: Db | Tx, orderIds: string[]): Promise<Map<string, D>> {
+  const where = { status: 'VALID', documentId: { in: orderIds } };
+  const receipts = await client.salesReceipt.groupBy({ by: ['documentId'], where, _sum: { amount: true } });
+  const refunds = await client.salesRefund.groupBy({ by: ['documentId'], where, _sum: { amount: true } });
+  const net = new Map(receipts.map((r) => [r.documentId, new D(r._sum.amount ?? 0)]));
+  for (const r of refunds) net.set(r.documentId, (net.get(r.documentId) ?? new D(0)).minus(r._sum.amount ?? 0));
+  return net;
+}
+
+/** 生效中、货已经出够的订单:每一行都达到了合同允许的最少数量(溢短装),只等标为完成 */
+export async function shippedInFull(client: Db | Tx, ids?: string[]): Promise<string[]> {
+  const rows = await client.$queryRaw<{ id: string }[]>`
+    SELECT d.id
+    FROM "SalesDocument" d
+    JOIN "SalesLine" l ON l."documentId" = d.id
+    LEFT JOIN (
+      SELECT x."salesLineId", sum(x.quantity) AS quantity
+      FROM "ShipmentLine" x JOIN "Shipment" s ON s.id = x."shipmentId" AND s.status = 'SHIPPED'
+      GROUP BY 1
+    ) out ON out."salesLineId" = l.id
+    LEFT JOIN (
+      SELECT r."salesLineId", sum(r.quantity) AS quantity
+      FROM "CustomerReturnLine" r JOIN "CustomerReturn" c ON c.id = r."returnId" AND c.replace AND c.status = 'DONE'
+      GROUP BY 1
+    ) again ON again."salesLineId" = l.id
+    WHERE d.kind = 'ORDER' AND d.status = 'EFFECTIVE' ${ids ? Prisma.sql`AND d.id = ANY(${ids}::uuid[])` : Prisma.empty}
+    GROUP BY d.id
+    HAVING bool_and(coalesce(out.quantity, 0) - coalesce(again.quantity, 0) >= l.quantity * (100 - d."tolerancePercent") / 100)`;
+  return rows.map((r) => r.id);
 }
 
 /** 已经出货,或者已经通知仓库准备出货的订单不能作废 */

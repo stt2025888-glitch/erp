@@ -94,6 +94,13 @@ export const financeTexts = {
   'profit.percent': ['利润率', 'Margin'],
 
   overview: ['经营概况', 'Overview'],
+  'home.business': ['经营概况', 'Business overview'],
+  'home.revenue': ['本月出货收入', 'Shipped this month'],
+  'home.profit': ['本月利润', 'Profit this month'],
+  'home.lastMonth': ['上个月 {amount}', 'Last month {amount}'],
+  'home.toCollect': ['还没收的钱', 'To collect'],
+  'home.toPay': ['现在该付的钱', 'To pay now'],
+  'home.overdue': ['过期没付 {amount}', '{amount} overdue'],
   'overview.note': ['最近 12 个月，按出货月份算，单位 {base}', 'Last 12 months by shipping month, in {base}'],
   'overview.margin': ['利润率', 'Margin'],
   'overview.revenueNow': ['本月出货收入 ({base})', 'Shipped this month ({base})'],
