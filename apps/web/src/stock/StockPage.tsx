@@ -79,11 +79,12 @@ export function StockPage() {
           ),
         },
         { title: t('stock.usable'), align: 'right', width: 120, render: (_, r) => <Quantity value={r.usable} /> },
-        // 看低于安全库存的产品时,把两个数放在一起比
-        ...(params.get('show') === 'low' ? [{ title: t('f.minStock'), align: 'right' as const, width: 120, render: (_: unknown, r: Row) => <Quantity value={r.minStock} /> }] : []),
         { title: t('stock.reserved'), align: 'right', width: 120, render: (_, r) => <Quantity value={r.reserved} /> },
         { title: t('stock.hold'), align: 'right', width: 130, render: (_, r) => <Quantity value={r.hold} /> },
-        { title: t('stock.outside'), align: 'right', width: 120, render: (_, r) => <Quantity value={r.outside} /> },
+        // 看低于安全库存的产品时,把安全库存列出来比
+        params.get('show') === 'low'
+          ? { title: t('f.minStock'), align: 'right', width: 120, render: (_, r) => <Quantity value={r.minStock} strong /> }
+          : { title: t('stock.outside'), align: 'right', width: 120, render: (_, r) => <Quantity value={r.outside} /> },
         { title: t('stock.incoming'), align: 'right', width: 120, render: (_, r) => <Quantity value={r.incoming} /> },
         ...(showCost
           ? [

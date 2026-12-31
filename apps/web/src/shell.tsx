@@ -56,6 +56,7 @@ import { DeliveryPage } from './shipping/DeliveryPage';
 import { ShipmentPage } from './shipping/ShipmentPage';
 import { ShipmentPrint } from './shipping/ShipmentPrint';
 import { DocumentsPage } from './stock/DocumentsPage';
+import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
 import { SamplePrint } from './sales/SamplePrint';
 import { CatalogPrint } from './sales/CatalogPrint';
@@ -212,6 +213,7 @@ export function Root() {
   return (
     <Routes>
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
+      <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
       <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />
       <Route path="/print/customer-returns/:id" element={<CreditNotePrint />} />

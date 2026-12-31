@@ -64,7 +64,7 @@ export function SupplierStatementPrint() {
           onChange={(v) => v?.[0] && v[1] && setParams({ from: v[0].format('YYYY-MM-DD'), to: v[1].format('YYYY-MM-DD') })}
         />
         <span className="muted">{t('statement.supplier')}</span>
-        {!data.withExpenses && <span className="late">{t('statement.noExpenses')}</span>}
+        {!data.withExpenses && <span className="negative">{t('statement.noExpenses')}</span>}
       </div>
       <article className="sheet">
         <header>

@@ -40,6 +40,7 @@ export const stockTexts = {
   ],
   'stock.newCost': ['新的单位成本', 'New unit cost'],
 
+  'stock.notPrintable': ['调整成本的单据不能打印。', 'Cost adjustments cannot be printed.'],
   'stock.kind.IN': ['入库', 'Receipt'],
   'stock.kind.OUT': ['出库', 'Issue'],
   'stock.kind.TRANSFER': ['移仓', 'Transfer'],

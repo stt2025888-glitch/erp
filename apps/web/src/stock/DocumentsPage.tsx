@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DownOutlined, PlusOutlined } from '@ant-design/icons';
+import { DownOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Alert, Button, Drawer, Dropdown, Result, Select, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -12,6 +12,7 @@ import { ListPage, OpenLink } from '../ListPage';
 import { grouped, Info, Person, TitleCell } from '../ui';
 import { Quantity, ReasonModal, StockKindTag } from './common';
 import { DocumentForm, type FormKind } from './DocumentForm';
+import { canPrintStock } from './StockDocumentPrint';
 
 const FORM_KINDS = ['IN', 'OUT', 'TRANSFER', 'COUNT'] as const;
 
@@ -123,6 +124,11 @@ export function DocumentDrawer({ id, onOpen, onClose }: { id: string; onOpen: (i
             )}
           </div>
           <Button onClick={onClose}>{t('act.close')}</Button>
+          {row && canPrintStock(row.kind) && (
+            <Button icon={<PrinterOutlined />} href={`/print/stock-documents/${id}`} target="_blank">
+              {t('sales.print')}
+            </Button>
+          )}
         </div>
       }
     >

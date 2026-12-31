@@ -45,6 +45,12 @@ test('仓库录期初入库:批次、序列号和普通产品', async () => {
   await expect(drawer(page).getByText('LMP0001~LMP0012')).toBeVisible();
   await expect(drawer(page).getByText('+850.5')).toBeVisible();
   await expect(drawer(page).getByText('AL2612-1')).toBeVisible();
+  const [paper] = await Promise.all([page.waitForEvent('popup'), drawer(page).getByRole('link', { name: '打印' }).click()]);
+  await expect(paper.getByRole('heading', { name: '入库单 STOCK RECEIPT' })).toBeVisible();
+  await expect(paper.getByRole('row', { name: /铝型材 6063/ })).toContainText('850.5 KG');
+  await expect(paper.getByRole('row', { name: /LED 台灯/ })).toContainText('LMP0001~LMP0012');
+  await shot(paper, '打印入库单');
+  await paper.close();
 });
 
 test('移仓只能选有货的仓位和序列号', async () => {
@@ -75,6 +81,9 @@ test('盘点只记差异,录错可以冲回', async () => {
   await modal(page).getByLabel('原因').fill('数错了');
   await confirm(page, '冲回');
   await expect(drawer(page).getByText('已被')).toBeVisible();
+  const [paper] = await Promise.all([page.waitForEvent('popup'), drawer(page).getByRole('link', { name: '打印' }).click()]);
+  await expect(paper.getByText('不再有效')).toBeVisible();
+  await paper.close();
 });
 
 test('老板补成本,看现存量和流水', async () => {
