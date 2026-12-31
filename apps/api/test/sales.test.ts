@@ -377,6 +377,43 @@ describe('变更', () => {
   });
 });
 
+describe('复制和上次的价格', () => {
+  it('复制成新草稿:日期、有效期和客户参考号重新填,品名和汇率按现在的,重复点击只建一张', async () => {
+    const p = await app.boss.make('products', product({ nameEn: 'Before' }));
+    const q = await effective('quotations', {
+      date: '2026-01-02', customerRef: 'RFQ-7', lines: [line('5', '2', { productId: p.id })],
+      charges: [{ id: randomUUID(), name: '模具费', amount: '30' }],
+    });
+    await app.boss.patch(`/master/products/${p.id}`, { version: 1, nameEn: 'After' });
+    const id = randomUUID();
+    const twice = await Promise.all([1, 2].map(() => sales.post(`/sales/quotations/${q.id}/copy`, { id, date: today })));
+    const copy = ok(twice[0]!);
+    expect(ok(twice[1]!).code).toBe(copy.code);
+    expect(copy).toMatchObject({ status: 'DRAFT', revision: 1, date: today, total: '40', validUntil: null, customerRef: '', source: null });
+    expect(copy.lines[0]).toMatchObject({ nameEn: 'After', quantity: '5', sourceLineId: null });
+    expect(copy.lines[0].id).not.toBe(q.lines[0].id);
+    const [log] = ok(await sales.get(`/sales/quotations/${id}/history`)) as unknown as Json[];
+    expect(log!.changes.copiedFrom).toEqual([null, q.code]);
+    const at = `/sales/quotations/${q.id}/copy`;
+    expect((await other.post(at, { id: randomUUID(), date: today })).status).toBe(404);
+    expect((await finance.post(at, { id: randomUUID(), date: today })).status).toBe(403);
+  });
+
+  it('上次的价格:同一客户、同一币种、生效过的最近一张,看不到的客户查不到', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId));
+    const at = (unitPrice: string) => ({ customerId: c.id, lines: [line('10', unitPrice)] });
+    await effective('quotations', { ...at('3'), date: '2026-01-05' });
+    const newest = await effective('orders', { ...at('2.8'), date: '2026-01-06' });
+    await effective('orders', { ...at('9'), currencyCode: 'CNY' });
+    await create('orders', at('1'));
+    const ask = async (who: Client, extra: Json = {}) =>
+      ok(await who.post('/sales/quotations/options/prices', { customerId: c.id, currencyCode: 'USD', productIds: [cup.id], ...extra }));
+    expect(await ask(sales)).toEqual([{ productId: cup.id, unitPrice: '2.8', quantity: '10', code: newest.code, date: '2026-01-06' }]);
+    expect(await ask(sales, { exceptId: newest.id })).toMatchObject([{ unitPrice: '3' }]);
+    expect(await ask(other)).toEqual([]);
+  });
+});
+
 describe('客户订单号', () => {
   it('同一个客户的订单号重复时列出另一张,作废的和别的客户不算', async () => {
     const c = await app.boss.make('customers', customer(sales.userId));

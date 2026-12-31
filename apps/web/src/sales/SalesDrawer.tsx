@@ -48,6 +48,7 @@ export function SalesDrawer({
   const [showing, setShowing] = useState<'now' | 'after'>('after');
   const [newDocId] = useState(newId);
   const [orderId] = useState(newId);
+  const [copyId] = useState(newId);
   const [changeId, setChangeId] = useState(newId);
   const [known, setKnown] = useState<Record<string, BomProduct>>({});
   const { submit, busy, failure, clearFailure, clearErrors } = useSubmit(form);
@@ -135,6 +136,15 @@ export function SalesDrawer({
       okText: t(`sales.${name}` as Key),
       // 提交时没填好的格子要标红,所以走表单的提交流程
       onOk: () => (action === 'SUBMIT' ? submit(null, {}, () => setStatus(action)) : act(() => setStatus(action))),
+    });
+  const copy = () =>
+    modal.confirm({
+      title: t('sales.copyTitle', { name: row!.code }),
+      content: t('sales.copyText'),
+      okText: t('sales.copy'),
+      onOk: async () => {
+        if (await act(() => api('POST', `${path}/copy`, { id: copyId, date: localToday() }))) onOpen(copyId);
+      },
     });
   const convert = () => {
     const orders: Row[] = row!.orders.filter((o: Row) => o.status !== 'VOID');
@@ -244,6 +254,7 @@ export function SalesDrawer({
           doc={row}
           known={known}
           onKnown={(p) => setKnown((k) => ({ ...k, [p.id]: p }))}
+          onTouched={() => setDirty(true)}
         />
       </Form>
       {row?.status === 'DRAFT' && !dirty && <MarginLine margin={row.margin} base={row.baseCurrencyCode} />}
@@ -278,6 +289,7 @@ export function SalesDrawer({
       {canComplete && row.status === 'EFFECTIVE' && (
         <Button onClick={() => confirm('COMPLETE', 'complete')}>{t('sales.complete')}</Button>
       )}
+      {canEdit && <Button onClick={copy}>{t('sales.copy')}</Button>}
       {(canComplete || canEdit) && row.status === 'DONE' && <Button onClick={() => confirm('REOPEN', 'reopen')}>{t('sales.reopen')}</Button>}
     </>
   );

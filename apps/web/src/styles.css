@@ -121,6 +121,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .edit-table .ant-form-item { margin: 0; }
 .edit-table .ant-table-tbody > tr > td { vertical-align: top; }
 .edit-table .cell-text { line-height: 36px; white-space: nowrap; }
+.last-price.ant-btn { height: 22px; padding: 0 2px; font-size: 12.5px; }
 .edit-table .ant-input-number, .edit-table .ant-select { width: 100%; }
 
 /* 资料卡:只看不改 */

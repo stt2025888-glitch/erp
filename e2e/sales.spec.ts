@@ -211,6 +211,26 @@ test('打印形式发票', async () => {
   await print.close();
 });
 
+test('复制订单,上次的价格点一下填进来', async () => {
+  await button(sales, '复制').click();
+  await shot(sales, '复制订单');
+  await confirm(sales, '复制');
+  await expect(drawer(sales).locator('.ant-drawer-header').getByText('草稿')).toBeVisible();
+  await expect(drawer(sales).getByLabel('客户订单号')).toHaveValue('');
+  await drawer(sales).getByLabel('单价').first().fill('3.5');
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('25,150 USD');
+  await shot(sales, '上次的价格');
+  await button(sales, '上次 3.35').click();
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('24,400 USD');
+  await expect(button(sales, '提交')).toHaveCount(0); // 有没保存的改动
+  await button(sales, '保存').click();
+  await expect(button(sales, '提交')).toBeVisible();
+  await button(sales, '作废').click();
+  await sales.getByLabel('原因').fill('试一下复制');
+  await confirm(sales, '作废');
+  await expect(drawer(sales).locator('.ant-drawer-header').getByText('已作废')).toBeVisible();
+});
+
 test('列表和首页搜索', async () => {
   await sales.goto('/orders');
   await expect(sales.getByRole('row', { name: /Nordwind.*V2.*24,400 USD/ })).toBeVisible();

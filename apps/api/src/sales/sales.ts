@@ -42,6 +42,7 @@ const versionInput = z.object({ version: z.number().int().min(1) });
 const newIdInput = z.object({ id: idField() });
 const statusInput = versionInput.extend({ action: z.enum(SALES_ACTIONS), note: optionalText(500) });
 const changeInput = versionInput.extend({ id: idField(), reason: text(500) });
+const copyInput = newIdInput.extend({ date: day() });
 /** rest 只带出还没下单的数量;all 照整张报价再下一次 */
 const convertInput = newIdInput.extend({ date: day(), mode: z.enum(['rest', 'all']).default('rest') });
 const listQuery = z.object({
@@ -53,6 +54,13 @@ const listQuery = z.object({
   customerId: idField().optional(),
 });
 const optionQuery = z.object({ q: z.string().trim().max(100).default(''), id: idField().optional() });
+const pricesInput = z.object({
+  customerId: idField(),
+  currencyCode: currencyField(),
+  productIds: z.array(idField()).max(200),
+  /** 正在编辑的这一张不算 */
+  exceptId: idField().optional(),
+});
 const rateQuery = z.object({ currencyCode: currencyField(), date: day() });
 
 const full = {
@@ -471,12 +479,62 @@ export class SalesService {
     return this.findRate(this.db, currencyCode, baseCurrencyCode, date);
   }
 
+  /** 上次给这个客户、同一币种的价格。只看生效过的单据,每个产品取最近一条 */
+  async prices(actor: Actor, kind: SalesKind, body: unknown) {
+    this.authorize(actor, kind, 'view');
+    const { customerId, currencyCode, productIds, exceptId } = parse(pricesInput, body);
+    const kinds = SALES_KINDS.filter((k) => can(actor.permissions, `${SALES_PERMISSION[k]}.view`)).map((k) => DB_KIND[k]);
+    const rows = await this.db.salesLine.findMany({
+      where: {
+        productId: { in: productIds },
+        document: {
+          kind: { in: kinds },
+          status: { in: ['EFFECTIVE', 'DONE'] },
+          customerId,
+          currencyCode,
+          customer: scope(actor),
+          ...(exceptId && { id: { not: exceptId } }),
+        },
+      },
+      distinct: ['productId'],
+      orderBy: [{ document: { date: 'desc' } }, { document: { createdAt: 'desc' } }, { position: 'asc' }],
+      select: { productId: true, unitPrice: true, quantity: true, document: { select: { code: true, date: true } } },
+    });
+    return rows.map((r) => ({
+      productId: r.productId,
+      unitPrice: r.unitPrice.toFixed(),
+      quantity: r.quantity.toFixed(),
+      code: r.document.code,
+      date: dayOf(r.document.date),
+    }));
+  }
+
   // ───────────── 草稿 ─────────────
 
   async create(actor: Actor, kind: SalesKind, body: unknown) {
     this.authorize(actor, kind, 'edit');
     const { id } = parse(newIdInput, body);
     return this.insert(actor, kind, id, async () => ({ input: parse(salesSchema, body), source: null }));
+  }
+
+  /** 照一张旧单据再做一张草稿:内容一样,日期是今天,汇率、品名和成本按现在的 */
+  async copy(actor: Actor, kind: SalesKind, sourceId: string, body: unknown) {
+    this.authorize(actor, kind, 'edit');
+    const { id, date } = parse(copyInput, body);
+    return this.insert(actor, kind, id, async (tx) => {
+      const source = await this.find(tx, actor, kind, sourceId);
+      const content = contentOf(source);
+      const input = parse(salesSchema, {
+        ...content,
+        date,
+        customerRef: '',
+        validUntil: null,
+        deliveryDate: null,
+        charges: content.charges.map((c) => ({ ...c, id: crypto.randomUUID() })),
+        lines: content.lines.map((l) => ({ ...l, id: crypto.randomUUID() })),
+      });
+      return { input, source: null, copiedFrom: source };
+    });
   }
 
   /** 报价单转订单,成为订单草稿。一张报价单可以转几次,后面的只带出剩下的数量、费用和折扣 */
@@ -545,7 +603,7 @@ export class SalesService {
     actor: Actor,
     kind: SalesKind,
     id: string,
-    prepare: (tx: Tx) => Promise<{ input: SalesInput; source: FullDocument | null; sourceLineIds?: string[] }>,
+    prepare: (tx: Tx) => Promise<{ input: SalesInput; source: FullDocument | null; sourceLineIds?: string[]; copiedFrom?: FullDocument }>,
   ) {
     const alreadyCreated = async () => {
       const row = await this.db.salesDocument.findUnique({ where: { id }, include: full });
@@ -557,10 +615,11 @@ export class SalesService {
     if (created) return created;
     try {
       return await this.db.$transaction(async (tx) => {
-        const { input, source, sourceLineIds } = await prepare(tx);
+        const { input, source, sourceLineIds, copiedFrom } = await prepare(tx);
         await lockBaseCurrency(tx);
-        const from = source && contentOf(source);
-        const content = await this.resolve(tx, actor, kind, input, from, 'draft');
+        // 原来就选着的停用资料可以先留在草稿里,提交时再拦
+        const from = source ?? copiedFrom;
+        const content = await this.resolve(tx, actor, kind, input, from ? contentOf(from) : null, 'draft');
         if (sourceLineIds) content.lines.forEach((l, i) => (l.sourceLineId = sourceLineIds[i]!));
         await tx.salesDocument.create({
           data: {
@@ -576,6 +635,7 @@ export class SalesService {
         const row = await this.find(tx, actor, kind, id);
         await this.audit(tx, actor, kind, row, 'CREATE', {
           ...(source && { sourceId: [null, source.code] }),
+          ...(copiedFrom && { copiedFrom: [null, copiedFrom.code] }),
           ...diff(null, describe(content)),
         });
         return serialize(row, actor);
@@ -1105,6 +1165,13 @@ export class SalesController {
     return this.sales.rate(actor, kind, query);
   }
 
+  /** 只读,用 POST 是因为产品可能很多,放不进网址 */
+  @Post('options/prices')
+  @HttpCode(200)
+  prices(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Body() body: unknown) {
+    return this.sales.prices(actor, kind, body);
+  }
+
   @Post()
   create(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Body() body: unknown) {
     return this.sales.create(actor, kind, body);
@@ -1150,6 +1217,11 @@ export class SalesController {
     @Body() body: unknown,
   ) {
     return this.sales.change(actor, kind, id, body);
+  }
+
+  @Post(':id/copy')
+  copy(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Param('id') id: string, @Body() body: unknown) {
+    return this.sales.copy(actor, kind, id, body);
   }
 
   @Post(':id/order')
