@@ -21,7 +21,7 @@ test.beforeAll(async ({ browser }) => {
   await boss.send('patch', '/company', {
     ...(await boss.get('/company')), nameEn: 'Yuanhang Import & Export Co., Ltd.', addressEn: 'No. 18 Example Road, Ningbo, China', phone: '+86 574 0000 0000', email: 'sales@example.com',
   });
-  await boss.make('exchange-rates', { currencyCode: 'USD', date: today(), rate: '7.1' }).catch(() => undefined);
+  await boss.make('exchange-rates', { currencyCode: 'USD', date: '2026-01-02', rate: '7.1' }).catch(() => undefined);
   const mug = await boss.make('products', { code: 'MUG-R1', type: 'FINISHED', nameZh: '陶瓷马克杯', nameEn: 'Ceramic mug', spec: '350ml 白色', specEn: '350 ml, white', unitCode: 'PCS', trackBatch: true });
   const tray = await boss.make('products', { code: 'TRAY-R2', type: 'FINISHED', nameZh: '竹托盘', nameEn: 'Bamboo tray', spec: '30×20cm', specEn: '30 x 20 cm', unitCode: 'PCS' });
   const customer = await makeCustomer(boss, { code: 'RET-01', name: 'Fjordhus Interior AS', currencyCode: 'USD' });

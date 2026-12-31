@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { compareDecimal, currencyCode, day, decimal, isZero, optionalDecimal, optionalRef, optionalText, text } from './fields.js';
+import type { Permission } from './permissions.js';
 
 // 供应商付款、费用和锁账的字段,规则见 docs/finance.md
+
+/** 资金流水里有全部客户的收款,几个权限都要有 */
+export const CASH_PERMISSIONS = ['payment.view', 'order.view', 'customer.viewAll'] as const satisfies readonly Permission[];
 
 export const EXPENSE_TYPES = ['PROCESSING', 'FREIGHT', 'CUSTOMS', 'INSURANCE', 'COMMISSION', 'INSPECTION', 'EXPRESS', 'TRAVEL', 'OTHER'] as const;
 export type ExpenseType = (typeof EXPENSE_TYPES)[number];

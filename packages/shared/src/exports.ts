@@ -1,7 +1,7 @@
 /** 能导出到 Excel 的列表 */
 export const EXPORTS = [
   'customers', 'suppliers', 'products', 'quotations', 'orders', 'receivables', 'inquiries', 'samples',
-  'stock', 'purchase-orders', 'shipments', 'payables', 'payments', 'expenses', 'order-profit',
+  'stock', 'purchase-orders', 'shipments', 'payables', 'payments', 'expenses', 'order-profit', 'cash-flow',
 ] as const;
 export type ExportName = (typeof EXPORTS)[number];
 /** 一次最多导出这么多条,再多请先筛选 */

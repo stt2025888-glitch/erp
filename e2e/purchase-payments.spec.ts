@@ -110,6 +110,19 @@ test('供应商对账单:收货、付款和余额,换日期重新算', async () 
   await paper.close();
 });
 
+test('资金流水:按账户看钱进出', async () => {
+  const { page } = finance;
+  await page.goto('/cash-flow');
+  await page.locator('.panel-tools').getByRole('combobox', { name: '银行账户' }).click();
+  await page.getByText('CNY-01 示例银行宁波分行').last().click();
+  const row = page.getByRole('row', { name: /B20261231-07/ });
+  await expect(row).toContainText('−33,600');
+  await expect(page.locator('.list-summary')).toContainText('33,600');
+  await shot(page, '资金流水');
+  await row.getByRole('link').click();
+  await expect(page).toHaveURL(/payments\?open=/);
+});
+
 test('订单利润:收入减成本减运费', async () => {
   const { page } = finance;
   await page.goto('/order-profit');
@@ -132,7 +145,7 @@ test('采购单、发货单能放附件;老板把各个列表导出到 Excel', a
     await expect(drawer(page).getByText(name)).toBeVisible();
   }
   await shot(page, '发货单附件');
-  for (const path of ['/stock', '/purchase-orders', '/shipments', '/payables', '/payments', '/expenses', '/order-profit']) {
+  for (const path of ['/stock', '/purchase-orders', '/shipments', '/payables', '/payments', '/expenses', '/order-profit', '/cash-flow']) {
     await page.goto(path);
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /导出$/ }).click()]);
     expect(await file.failure()).toBeNull();

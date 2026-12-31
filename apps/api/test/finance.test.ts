@@ -212,6 +212,35 @@ describe('锁账和权限', () => {
     expect(await failed(finance.get(`/finance/statement/${vendor.id}?from=${today}&to=${ago(1)}`))).toEqual({ path: 'to', code: 'beforeDate' });
   });
 
+  it('资金流水:收付款按账户里实际进出的钱列出来,作废的不算', async () => {
+    const bank = await ctx.boss.make('bank-accounts', { code: 'CASH-1', bankName: '流水测试银行', accountName: '公司', accountNo: '1', currencyCode: 'CNY' });
+    const vendor = await ctx.boss.make('suppliers', supplier());
+    const po = await bought(vendor, '10', '10', '10');
+    await ok(pay(vendor, [{ purchaseOrderId: po.id, amount: '60' }], { bankAccountId: bank.id, bankFee: '2.5', reference: 'CASH-OUT' }));
+    const wrong = await ok(pay(vendor, [{ purchaseOrderId: po.id, amount: '1' }], { bankAccountId: bank.id }));
+    await ok(finance.post(`/finance/payments/${wrong.id}/void`, { version: 1, reason: '录错' }));
+    const c = await ctx.boss.make('customers', customer(meId, { currencyCode: 'CNY', contacts: [], addresses: [] }));
+    const id = randomUUID();
+    await ok(ctx.boss.post('/sales/orders', {
+      id, customerId: c.id, date: today, currencyCode: 'CNY', tradeTerm: 'FOB', paymentTermId: term.id, deliveryDate: '2099-01-01',
+      lines: [{ id: randomUUID(), productId: po.product.id, quantity: '10', unitPrice: '20' }],
+    }));
+    let order = await ok(ctx.boss.post(`/sales/orders/${id}/status`, { version: 1, action: 'SUBMIT' }));
+    if (order.status === 'PENDING') order = await ok(ctx.boss.post(`/sales/orders/${id}/status`, { version: order.version, action: 'APPROVE' }));
+    const money = (extra: Json) => ({ id: randomUUID(), documentId: id, date: today, bankAccountId: bank.id, ...extra });
+    await ok(finance.post('/sales-receipts', money({ amount: '100', bankFee: '3', reference: 'CASH-IN' })));
+    await ok(finance.post('/sales-receipts/refunds', money({ amount: '20', bankFee: '1', reason: '多收' })));
+
+    const all = await ok(finance.get(`/finance/cash?accountId=${bank.id}`));
+    expect(all.items.map((r: Json) => [r.kind, r.amount]).sort()).toEqual([['PAYMENT', '-62.5'], ['RECEIPT', '97'], ['REFUND', '-21']]);
+    expect(all.totals).toEqual([{ currencyCode: 'CNY', income: '97', spent: '83.5', net: '13.5' }]);
+    expect((await ok(finance.get(`/finance/cash?accountId=${bank.id}&status=OUT&q=cash-out`))).items).toMatchObject([{ party: vendor.name, bankFee: '2.5', bank: expect.stringContaining('CASH-1') }]);
+    expect((await ok(finance.get(`/finance/cash?accountId=${bank.id}&to=${ago(1)}`))).total).toBe(0);
+    expect((await ok(finance.get('/finance/cash?accountId=NONE'))).items.every((r: Json) => r.bank === '')).toBe(true);
+    // 采购能看付款,但不能看客户的收款
+    for (const role of ['PURCHASE', 'SALES', 'SHIPPING']) expect((await (await ctx.as(role)).get('/finance/cash')).status).toBe(403);
+  });
+
   it('采购看得到应付但不能付款,也看不到费用和利润;业务员都看不到', async () => {
     const [buyer, sales] = [await ctx.as('PURCHASE'), await ctx.as('SALES')];
     const seen = (await buyer.get('/finance/payables?status=ALL&pageSize=100')).body.items;
@@ -271,8 +300,8 @@ describe('附件和导出', () => {
     expect(stock.length).toBeGreaterThan(2);
     expect(JSON.stringify(stock)).not.toMatch(/averageCost|"value"/);
     expect((await ok(run(ctx.boss, 'stock'))).items[0]).toHaveProperty('averageCost');
-    for (const name of ['expenses', 'shipments', 'order-profit']) expect((await run(buyer, name)).status).toBe(403);
-    for (const name of ['payments', 'expenses', 'shipments', 'order-profit']) expect((await run(ctx.boss, name)).status).toBe(200);
+    for (const name of ['expenses', 'shipments', 'order-profit', 'cash-flow']) expect((await run(buyer, name)).status).toBe(403);
+    for (const name of ['payments', 'expenses', 'shipments', 'order-profit', 'cash-flow']) expect((await run(ctx.boss, name)).status).toBe(200);
     const log = (await ctx.boss.get('/audit?entity=order-profit')).body.items[0];
     expect(log).toMatchObject({ action: 'EXPORT', entityId: 'export' });
   });

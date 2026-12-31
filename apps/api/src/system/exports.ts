@@ -1,5 +1,5 @@
 import { Body, Controller, HttpCode, Injectable, Param, Post } from '@nestjs/common';
-import { can, EXPORT_MAX, EXPORTS, type ExportName } from '@erp/shared';
+import { can, CASH_PERMISSIONS, EXPORT_MAX, EXPORTS, type ExportName } from '@erp/shared';
 import { z } from 'zod';
 import { writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
@@ -12,6 +12,7 @@ import { SalesService } from '../sales/sales.js';
 import { SamplesService } from '../sales/samples.js';
 import { ExpensesService } from '../finance/expenses.js';
 import { PaymentsService } from '../finance/payments.js';
+import { CashService } from '../finance/cash.js';
 import { ProfitService } from '../finance/profit.js';
 import { PurchaseService } from '../purchase/purchase.js';
 import { ShippingService } from '../shipping/shipping.js';
@@ -36,6 +37,7 @@ export class ExportsService {
     private readonly payments: PaymentsService,
     private readonly expenses: ExpensesService,
     private readonly profit: ProfitService,
+    private readonly cash: CashService,
   ) {}
 
   async run(actor: Actor, what: string, body: unknown) {
@@ -109,6 +111,9 @@ export class ExportsService {
       case 'order-profit':
         if (!can(actor.permissions, 'sales.margin')) throw forbidden();
         return this.profit.orders(actor, filters, take);
+      case 'cash-flow':
+        if (!CASH_PERMISSIONS.every((p) => can(actor.permissions, p))) throw forbidden();
+        return this.cash.list(filters, take);
       default:
         return this.master.list(name, actor, filters, take);
     }

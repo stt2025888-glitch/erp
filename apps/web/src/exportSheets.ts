@@ -64,6 +64,10 @@ const COLUMNS = {
     text('f.code', 'code'), text('f.date', 'date'), status('sales.status'), text('f.customer', 'customerName'), text('f.owner', 'ownerName'),
     amount('profit.revenue', 'revenue'), amount('profit.cost', 'cost'), amount('profit.expense', 'expense'), amount('profit.exchange', 'exchange'), amount('profit.profit', 'profit'), amount('profit.percent', 'percent'),
   ],
+  'cash-flow': [
+    text('f.date', 'date'), ['f.type', (r, t) => t(`cash.kind.${r.kind}` as Key)], text('f.documentCode', 'code'), text('f.partner', 'party'), text('f.bankAccount', 'bank'), text('f.reference', 'reference'),
+    text('f.currencyCode', 'currencyCode'), amount('cash.amount', 'amount'), amount('cash.fee', 'bankFee'),
+  ],
 } satisfies Partial<Record<ExportName, Column[]>>;
 
 export type OperationExport = keyof typeof COLUMNS;

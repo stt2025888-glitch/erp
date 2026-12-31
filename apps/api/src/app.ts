@@ -13,6 +13,7 @@ import { config } from './config.js';
 import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
 import { ExpensesController, ExpensesService } from './finance/expenses.js';
+import { CashController, CashService } from './finance/cash.js';
 import { OverviewController, OverviewService } from './finance/overview.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
@@ -88,6 +89,7 @@ import { QueriesController } from './system/queries.js';
     PaymentsController,
     ProfitController,
     OverviewController,
+    CashController,
   ],
   providers: [
     Db,
@@ -125,6 +127,7 @@ import { QueriesController } from './system/queries.js';
     PaymentsService,
     ProfitService,
     OverviewService,
+    CashService,
     ExportsService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },

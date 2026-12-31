@@ -15,10 +15,11 @@ import {
 import { Button, Dropdown, Result, Spin } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { can, RESOURCE_KEYS, RESOURCES, type Permission } from '@erp/shared';
+import { can, CASH_PERMISSIONS, RESOURCE_KEYS, RESOURCES, type Permission } from '@erp/shared';
 import { api, ApiFailure, useMe, type Row } from './api';
 import { errorText, localName, useI18n, type Key } from './i18n';
 import { ExpensesPage } from './finance/ExpensesPage';
+import { CashPage } from './finance/CashPage';
 import { OVERVIEW_PERMISSIONS, OverviewPage } from './finance/OverviewPage';
 import { PayablesPage } from './finance/PayablesPage';
 import { PaymentsPage } from './finance/PaymentsPage';
@@ -144,6 +145,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
+      { key: 'cash-flow', permission: CASH_PERMISSIONS, element: <CashPage /> },
       { key: 'order-profit', permission: 'sales.margin', element: <ProfitPage /> },
     ],
   },

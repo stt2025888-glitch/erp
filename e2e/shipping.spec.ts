@@ -19,7 +19,7 @@ test.beforeAll(async ({ browser }) => {
   await boss.send('patch', '/company', {
     ...company, nameEn: 'Yuanhang Import & Export Co., Ltd.', addressEn: 'No. 18 Example Road, Ningbo, China', phone: '+86 574 0000 0000', email: 'sales@example.com',
   });
-  await boss.make('exchange-rates', { currencyCode: 'USD', date: today(), rate: '7.1' }).catch(() => undefined);
+  await boss.make('exchange-rates', { currencyCode: 'USD', date: '2026-01-02', rate: '7.1' }).catch(() => undefined);
   const bank = await boss.make('bank-accounts', {
     code: 'SH-USD', bankName: 'Example Bank Ningbo Branch', accountName: 'Yuanhang Import & Export Co., Ltd.', accountNo: '0000 1111 2222', swift: 'EXAMPLEXXX', currencyCode: 'USD',
   });

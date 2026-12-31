@@ -1,3 +1,4 @@
+import { CASH_PERMISSIONS } from './finance.js';
 import type { Permission } from './permissions.js';
 import type { ResourceKey } from './resources.js';
 
@@ -34,6 +35,7 @@ export const AUDIT_ACCESS = {
   payments: ['payment.view'],
   payables: ['payment.view'],
   'order-profit': ['sales.margin'],
+  'cash-flow': CASH_PERMISSIONS,
   expenses: ['expense.view'],
   'period-lock': ['stock.view'],
   'production-orders': ['production.view'],
