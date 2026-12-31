@@ -17,7 +17,7 @@ test.beforeAll(async ({ browser }) => {
   maker = await roleSession(browser, problems, boss, 'PRODUCTION', 'maker-zhou', '周主管');
   keeper = await roleSession(browser, problems, boss, 'WAREHOUSE', 'keeper-he', '何仓管');
   const bins = await makeWarehouse(boss, 'MW1', '生产测试仓', ['L-01']);
-  await boss.make('exchange-rates', { currencyCode: 'USD', date: today(), rate: '7.1' });
+  await boss.make('exchange-rates', { currencyCode: 'USD', date: today(), rate: '7.1' }).catch(() => undefined);
   const plater = await boss.make('suppliers', { code: 'PLT-01', name: '光华电镀厂', country: 'CN', currencyCode: 'CNY', isSubcontract: true });
   lamp = await boss.make('products', { code: 'LAMP-T8', type: 'FINISHED', nameZh: '铝制台灯', nameEn: 'Aluminium desk lamp', unitCode: 'PCS', trackBatch: true });
   const steel = await boss.make('products', { code: 'AL-SHEET', type: 'MATERIAL', nameZh: '铝板 1.2mm', nameEn: 'Aluminium sheet', unitCode: 'KG', trackBatch: true });

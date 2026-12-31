@@ -4,6 +4,8 @@ export const productionTexts = {
   'production-needs': ['要生产的', 'To produce'],
   trace: ['追溯', 'Traceability'],
 
+  'perm.production': ['生产单', 'Production orders'],
+  'perm.report': ['登记', 'Report'],
   'perm.production.view': ['查看生产单', 'View production orders'],
   'perm.production.edit': ['开生产单、下达和完成', 'Create, release and complete production orders'],
   'perm.production.report': ['报工，外加工发出和收回', 'Report operations and subcontracting'],

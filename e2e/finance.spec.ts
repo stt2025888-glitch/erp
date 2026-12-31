@@ -14,7 +14,7 @@ test.beforeAll(async ({ browser }) => {
   boss = await bossSession(browser, problems);
   finance = await roleSession(browser, problems, boss, 'FINANCE', 'finance-xu', '徐会计');
   const bins = await makeWarehouse(boss, 'CW1', '财务测试仓', ['K-01']);
-  await boss.make('exchange-rates', { currencyCode: 'EUR', date: today(), rate: '7.8' });
+  await boss.make('exchange-rates', { currencyCode: 'EUR', date: today(), rate: '7.8' }).catch(() => undefined);
   await boss.make('bank-accounts', { code: 'CNY-01', bankName: '示例银行宁波分行', accountName: '远航进出口有限公司', accountNo: '6222 0000 0000', currencyCode: 'CNY' });
   const term = await boss.make('payment-terms', { code: 'D30N30', nameZh: '30% 定金，收货后 30 天', nameEn: '30% deposit, balance in 30 days', depositPercent: '30', balanceTrigger: 'DELIVERY', balanceDays: 30 });
   const atOnce = await boss.make('payment-terms', { code: 'COD', nameZh: '货到付款', nameEn: 'Cash on delivery', depositPercent: '0', balanceTrigger: 'DELIVERY', balanceDays: 0 });

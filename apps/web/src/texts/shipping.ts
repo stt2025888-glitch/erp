@@ -3,7 +3,9 @@ export const shippingTexts = {
   shipments: ['发货单', 'Shipments'],
   deliveries: ['配货出库', 'Pick and ship'],
 
-  'perm.shipping': ['出货', 'Shipping'],
+  'nav.shipping': ['出货', 'Shipping'],
+  'perm.shipment': ['发货单', 'Shipments'],
+  'perm.ship': ['出库', 'Ship'],
   'perm.shipment.view': ['查看发货单（范围跟客户一样，看得到售价）', 'View shipments of visible customers, with prices'],
   'perm.shipment.edit': ['做发货单和船务资料', 'Create shipments and logistics details'],
   'perm.shipment.ship': ['按发货单配货出库（看不到售价）', 'Pick and ship goods (no prices)'],

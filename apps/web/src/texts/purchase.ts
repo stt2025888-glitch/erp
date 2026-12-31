@@ -7,6 +7,7 @@ export const purchaseTexts = {
   receiving: ['收货', 'Receiving'],
 
   'perm.purchase': ['采购', 'Purchasing'],
+  'perm.receive': ['收货', 'Receive'],
   'perm.purchase.edit': ['新建和修改采购单', 'Create and edit purchase orders'],
   'perm.purchase.approve': ['审批采购单，设置审批额度', 'Approve purchase orders and set the limit'],
   'perm.purchase.receive': ['收货和退货（看不到采购价）', 'Receive and return goods (no prices)'],

@@ -7,7 +7,10 @@ export const financeTexts = {
   'order-profit': ['订单利润', 'Order profit'],
   'period-lock': ['锁账', 'Period lock'],
 
-  'perm.finance': ['财务', 'Finance'],
+  'perm.payment': ['付款', 'Payments'],
+  'perm.expense': ['费用', 'Expenses'],
+  'perm.period': ['账期', 'Periods'],
+  'perm.lock': ['锁定', 'Lock'],
   'perm.payment.view': ['查看应付和付款', 'View payables and payments'],
   'perm.payment.edit': ['登记和作废付款', 'Record and void payments'],
   'perm.expense.view': ['查看费用', 'View expenses'],

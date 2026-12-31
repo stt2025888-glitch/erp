@@ -28,7 +28,7 @@ describe('权限清单', () => {
   });
 
   it('取消查看时,连带的权限一起取消', () => {
-    expect(dependents('bom.view')).toEqual(['bom.edit', 'bom.cost']);
+    expect(dependents('bom.view')).toEqual(['bom.edit', 'bom.cost', 'production.edit']);
     expect(dependents('bom.cost')).toEqual([]);
   });
 
