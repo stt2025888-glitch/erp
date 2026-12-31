@@ -193,12 +193,23 @@ describe('提交和状态', () => {
   it('作废要写原因;完成后可以重新打开;报价单不能完成', async () => {
     const o = await effective('orders');
     expect(fieldCode(await act('orders', o, 'VOID'), 'note')).toBe('required');
-    const done = ok(await act('orders', o, 'COMPLETE'));
+    const done = ok(await act('orders', o, 'COMPLETE', finance));
     expect(done.status).toBe('DONE');
     expect((await act('orders', done, 'VOID', sales, 'x')).body.code).toBe('salesStatus');
     const open = ok(await act('orders', done, 'REOPEN'));
     expect(ok(await act('orders', open, 'VOID', sales, '客户取消')).statusNote).toBe('客户取消');
     expect((await act('quotations', await effective('quotations'), 'COMPLETE')).body.code).toBe('salesStatus');
+  });
+
+  it('业务员不能自己标已完成,财务和审批人可以', async () => {
+    const o = await effective('orders');
+    expect((await act('orders', o, 'COMPLETE')).status).toBe(403);
+    expect((await act('orders', o, 'COMPLETE', shipping)).status).toBe(403);
+    const done = ok(await act('orders', o, 'COMPLETE', finance));
+    expect((await act('orders', done, 'REOPEN', shipping)).status).toBe(403);
+    expect(ok(await act('orders', done, 'REOPEN', finance)).status).toBe('EFFECTIVE');
+    // 其他操作财务仍然不能做
+    expect((await act('orders', done, 'VOID', finance, 'x')).status).toBe(403);
   });
 });
 
@@ -246,7 +257,7 @@ describe('审批', () => {
     const first = results.find((r) => r.body.status === 'EFFECTIVE')!.body;
     const second = results.find((r) => r.body.status === 'PENDING')!.body;
     expect(second.approvalReasons).toEqual(['CREDIT']);
-    ok(await act('orders', first, 'COMPLETE'));
+    ok(await act('orders', first, 'COMPLETE', finance));
     const retry = ok(await act('orders', ok(await act('orders', second, 'WITHDRAW')), 'SUBMIT'));
     expect(retry.status).toBe('EFFECTIVE');
     // 其他币种折算:1068.51 CNY = 150 USD,250 + 150 刚好 400
@@ -265,13 +276,13 @@ describe('审批', () => {
 
   it('重新打开订单会超过额度时,只有能审批的人可以打开', async () => {
     const c = await app.boss.make('customers', customer(sales.userId, { creditLimit: '400' }));
-    const first = ok(await act('orders', await effective('orders', { customerId: c.id }), 'COMPLETE'));
+    const first = ok(await act('orders', await effective('orders', { customerId: c.id }), 'COMPLETE', finance));
     const second = await effective('orders', { customerId: c.id });
     const refused = await act('orders', first, 'REOPEN');
     expect(refused).toMatchObject({ status: 422, body: { code: 'reopenOverCredit' } });
     expect(ok(await sales.get(`/sales/orders/${first.id}`)).status).toBe('DONE');
     // 额度够了,业务员自己就能打开
-    const closed = ok(await act('orders', second, 'COMPLETE'));
+    const closed = ok(await act('orders', second, 'COMPLETE', finance));
     const open = ok(await act('orders', first, 'REOPEN'));
     expect(open.status).toBe('EFFECTIVE');
     expect(ok(await act('orders', closed, 'REOPEN', app.boss)).status).toBe('EFFECTIVE');

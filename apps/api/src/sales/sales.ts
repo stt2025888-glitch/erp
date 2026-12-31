@@ -599,7 +599,10 @@ export class SalesService {
     if (action === 'APPROVE' || action === 'REJECT') {
       this.authorize(actor, kind, 'view');
       if (!can(actor.permissions, 'sales.approve')) throw forbidden();
-    } else this.authorize(actor, kind, 'edit');
+    } else if (kind === 'orders' && (action === 'COMPLETE' || action === 'REOPEN') && this.canComplete(actor)) {
+      this.authorize(actor, kind, 'view');
+    } else if (kind === 'orders' && action === 'COMPLETE') throw forbidden();
+    else this.authorize(actor, kind, 'edit');
 
     return this.db.$transaction(async (tx) => {
       const found = await this.find(tx, actor, kind, id);
@@ -751,6 +754,11 @@ export class SalesService {
   }
 
   // ───────────── 内部 ─────────────
+
+  /** 完成会释放信用额度,所以由收款的人或审批人决定,不由业务员自己标 */
+  private canComplete(actor: Actor) {
+    return can(actor.permissions, 'order.complete') || can(actor.permissions, 'sales.approve');
+  }
 
   private authorize(actor: Actor, kind: SalesKind, action: 'view' | 'edit') {
     if (!SALES_KINDS.includes(kind)) throw notFound();

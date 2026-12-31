@@ -40,6 +40,7 @@ export function SalesDrawer({
   const navigate = useNavigate();
   const can = useCan();
   const canApprove = can('sales.approve');
+  const canComplete = kind === 'orders' && (can('order.complete') || canApprove);
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -250,9 +251,9 @@ export function SalesDrawer({
   );
 
   const waiting = row && (row.status === 'PENDING' || pending);
-  const first = row && !dirty && !changing && canEdit && !waiting && (
+  const first = row && !dirty && !changing && !waiting && (
     <>
-      {['DRAFT', 'EFFECTIVE'].includes(row.status) && (
+      {canEdit && ['DRAFT', 'EFFECTIVE'].includes(row.status) && (
         <Button
           danger
           onClick={() =>
@@ -267,10 +268,10 @@ export function SalesDrawer({
           {t('act.void')}
         </Button>
       )}
-      {kind === 'orders' && row.status === 'EFFECTIVE' && (
+      {canComplete && row.status === 'EFFECTIVE' && (
         <Button onClick={() => confirm('COMPLETE', 'complete')}>{t('sales.complete')}</Button>
       )}
-      {row.status === 'DONE' && <Button onClick={() => confirm('REOPEN', 'reopen')}>{t('sales.reopen')}</Button>}
+      {(canComplete || canEdit) && row.status === 'DONE' && <Button onClick={() => confirm('REOPEN', 'reopen')}>{t('sales.reopen')}</Button>}
     </>
   );
   const main = (

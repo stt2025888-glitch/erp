@@ -34,6 +34,7 @@ describe('权限清单', () => {
 
   it('成本、审批、全部客户和分配权限都算敏感', () => {
     expect(PERMISSIONS.filter(isSensitive)).toEqual([
+      'order.complete',
       'sales.approve',
       'sales.margin',
       'quality.viewAll',
