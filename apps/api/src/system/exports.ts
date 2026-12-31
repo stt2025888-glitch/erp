@@ -7,7 +7,9 @@ import { Db } from '../db.js';
 import { AppError, forbidden, notFound, parse } from '../errors.js';
 import { MasterService } from '../master/master.service.js';
 import { ReceiptsService } from '../sales/receipts.js';
+import { InquiriesService } from '../sales/inquiries.js';
 import { SalesService } from '../sales/sales.js';
+import { SamplesService } from '../sales/samples.js';
 
 // 把列表导出到 Excel:筛选条件和列表一样,只是不分页。每次都留下记录。规则见 docs/access.md
 
@@ -20,6 +22,8 @@ export class ExportsService {
     private readonly master: MasterService,
     private readonly sales: SalesService,
     private readonly receipts: ReceiptsService,
+    private readonly inquiries: InquiriesService,
+    private readonly samples: SamplesService,
   ) {}
 
   async run(actor: Actor, what: string, body: unknown) {
@@ -65,6 +69,12 @@ export class ExportsService {
       case 'receivables':
         if (!can(actor.permissions, 'order.view')) throw forbidden(); // 那边写在 @Need 里
         return this.receipts.receivables(actor, filters, take) as unknown as Promise<{ items: Record<string, unknown>[] }>;
+      case 'inquiries':
+        if (!can(actor.permissions, 'inquiry.view')) throw forbidden();
+        return this.inquiries.list(actor, filters, take);
+      case 'samples':
+        if (!can(actor.permissions, 'sample.view')) throw forbidden();
+        return this.samples.list(actor, filters, take);
       default:
         return this.master.list(name, actor, filters, take);
     }

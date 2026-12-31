@@ -68,7 +68,8 @@ export class InquiriesService {
     private readonly sales: SalesService,
   ) {}
 
-  async list(actor: Actor, query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, q, status, customerId, today } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.InquiryWhereInput = {
@@ -85,8 +86,8 @@ export class InquiriesService {
         include: full,
         // 待处理的按回复日期,越急的越前面
         orderBy: ['OPEN', 'LATE'].includes(status) ? [{ replyBy: 'asc' }, { code: 'asc' }] : [{ date: 'desc' }, { code: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       this.db.inquiry.count({ where }),
     ]);

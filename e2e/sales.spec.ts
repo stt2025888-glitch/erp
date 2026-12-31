@@ -538,6 +538,11 @@ test('老板导出订单到 Excel,业务员没有这个按钮', async () => {
   await boss.goto('/customers');
   const [customers] = await Promise.all([boss.waitForEvent('download'), boss.getByRole('button', { name: /导出$/ }).click()]);
   await customers.saveAs(`${SHOTS ?? 'test-results'}/customers.xlsx`);
+  for (const [name, path] of [['inquiries', '/inquiries?status=QUOTED'], ['samples', '/samples?status=CLOSED']] as const) {
+    await boss.goto(path);
+    const [list] = await Promise.all([boss.waitForEvent('download'), boss.getByRole('button', { name: /导出$/ }).click()]);
+    await list.saveAs(`${SHOTS ?? 'test-results'}/${name}.xlsx`);
+  }
 });
 
 test('列表和首页搜索', async () => {

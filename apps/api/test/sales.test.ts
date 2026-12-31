@@ -1119,6 +1119,10 @@ describe('导出', () => {
     expect(JSON.stringify(out)).not.toMatch(/cost|margin/i);
     expect(ok(await run(mine, 'customers')).items.map((r: Json) => r.id)).toEqual([c.id]);
     expect(ok(await run(mine, 'receivables', { status: 'ALL' })).items.map((r: Json) => r.id)).toEqual([o.id]);
+    const lead = { id: randomUUID(), date: '2026-01-05', replyBy: '2026-01-06', companyName: 'Export Lead', need: 'x' };
+    ok(await mine.post('/inquiries', lead));
+    expect(ok(await run(mine, 'inquiries', { status: 'OPEN' })).items.map((r: Json) => r.id)).toEqual([lead.id]);
+    expect(ok(await run(mine, 'samples')).items).toEqual([]);
     expect((await run(mine, 'suppliers')).status).toBe(403); // 不能看就不能导出
     expect((await run(mine, 'users')).status).toBe(404);
     const log = ok(await app.boss.get('/audit?entity=orders')).items.find((e: Json) => e.action === 'EXPORT');

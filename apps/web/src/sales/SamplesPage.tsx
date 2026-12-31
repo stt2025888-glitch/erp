@@ -5,6 +5,7 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { SAMPLE_VIEWS, SAMPLE_WAITING_DAYS, type SampleStatus } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
+import { ExportButton } from '../ExportButton';
 import { errorText, useI18n } from '../i18n';
 import { EmptyList, grouped, PageHead, Person, TitleCell } from '../ui';
 import { localToday } from './common';
@@ -64,6 +65,7 @@ export function SamplesPage() {
   return (
     <>
       <PageHead title={t('samples')} note={list.data && t('ui.total', { n: list.data.total })}>
+        <ExportButton name="samples" query={new URLSearchParams({ status: view, today, q, ...(customerId && { customerId }) }).toString()} />
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
             {t('sample.new')}
