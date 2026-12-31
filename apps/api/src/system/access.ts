@@ -15,6 +15,7 @@ import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { hashPassword } from '../auth/password.js';
 import { Db, lockAccess, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, notFound, parse } from '../errors.js';
+import { canOwnCustomers, ownerRoles } from '../master/registry.js';
 
 const versionInput = z.object({ version: z.number().int().min(1) });
 const activeInput = versionInput.extend({ active: z.boolean() });
@@ -169,7 +170,9 @@ export class AccessService {
   async setUserActive(actor: Actor, id: string, body: unknown) {
     const { version, active } = parse(activeInput, body);
     if (id === actor.id) throw new AppError(422, 'ownAccount');
-    await this.changeUser(actor, id, async (tx) => {
+    await this.changeUser(actor, id, async (tx, user) => {
+      // 停用的部门里不能有启用的用户
+      if (active && user.department && !user.department.active) throw new AppError(422, 'userDepartmentInactive');
       await this.saveUser(tx, id, version, { active });
       if (!active) await tx.session.deleteMany({ where: { userId: id } });
       return { action: active ? 'ACTIVATE' : 'DEACTIVATE' };
@@ -216,9 +219,10 @@ export class AccessService {
     return this.db.$transaction(
       async (tx) => {
         await lockAccess(tx);
-        const to = await tx.user.findUnique({ where: { id: toUserId } });
+        const to = await tx.user.findUnique({ where: { id: toUserId }, include: ownerRoles });
         if (!to) throw fieldError('toUserId', 'reference');
         if (!to.active) throw fieldError('toUserId', 'referenceInactive');
+        if (!canOwnCustomers(to)) throw fieldError('toUserId', 'ownerNoAccess');
         // 先锁住这些客户,避免同时有人在改其中一个
         await tx.$queryRaw`SELECT id FROM "Customer" WHERE "ownerId" = ${id}::uuid ORDER BY id FOR UPDATE`;
         const customers = await tx.customer.findMany({

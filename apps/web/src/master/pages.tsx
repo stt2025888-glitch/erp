@@ -64,10 +64,12 @@ export interface PageConfig {
 const byCode = (lookup: LookupName): Source => ({ lookup, by: 'code' });
 const byId = (lookup: LookupName, filter?: (o: Option, me: Me) => boolean): Source => ({ lookup, by: 'id', filter });
 /** 可以当负责人的同事:能看全部客户的选所有人,部门主管选本部门的人 */
-const colleagues = byId(
-  'users',
-  (o, me) => can(me.permissions, 'customer.viewAll') || o.id === me.id || (!!me.departmentId && o.departmentId === me.departmentId),
-);
+const inScope = (o: Option, me: Me) =>
+  can(me.permissions, 'customer.viewAll') || o.id === me.id || (!!me.departmentId && o.departmentId === me.departmentId);
+const colleagues = byId('users', inScope);
+
+/** 新选的负责人还必须看得到客户。筛选时不限,才找得到以前交错人的客户 */
+const owners = byId('users', (o, me) => o.canOwnCustomers === true && inScope(o, me));
 
 /** 第一栏:名称加编号。mark 会在前面加一个彩色字头,用于客户、供应商这类有很多家的资料 */
 const title = (name: 'name' | 'local', mark?: boolean): Column => ({
@@ -132,7 +134,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           codeField(true),
           { name: 'shortName' },
           { name: 'country', kind: 'select', source: 'countries', required: true },
-          { name: 'ownerId', kind: 'select', source: colleagues, required: true, permission: ['customer.viewDept', 'customer.viewAll'] },
+          { name: 'ownerId', kind: 'select', source: owners, required: true, permission: ['customer.viewDept', 'customer.viewAll'] },
           { name: 'taxNo' },
           { name: 'website' },
         ],

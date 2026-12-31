@@ -255,6 +255,45 @@ describe('审批', () => {
     // 报价不占用额度
     await effective('quotations', { customerId: c.id });
   });
+
+  it('单价不是 0,但金额四舍五入后是 0,也要审批', async () => {
+    const o = ok(await act('orders', await create('orders', { lines: [line(), line('1', '0.004')] }), 'SUBMIT'));
+    expect(o.lines[1].amount).toBe('0');
+    expect(o).toMatchObject({ status: 'PENDING', approvalReasons: ['ZERO_PRICE'] });
+    await effective('orders', { lines: [line('1', '0.005')] }); // 0.01
+  });
+
+  it('重新打开订单会超过额度时,只有能审批的人可以打开', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId, { creditLimit: '400' }));
+    const first = ok(await act('orders', await effective('orders', { customerId: c.id }), 'COMPLETE'));
+    const second = await effective('orders', { customerId: c.id });
+    const refused = await act('orders', first, 'REOPEN');
+    expect(refused).toMatchObject({ status: 422, body: { code: 'reopenOverCredit' } });
+    expect(ok(await sales.get(`/sales/orders/${first.id}`)).status).toBe('DONE');
+    // 额度够了,业务员自己就能打开
+    const closed = ok(await act('orders', second, 'COMPLETE'));
+    const open = ok(await act('orders', first, 'REOPEN'));
+    expect(open.status).toBe('EFFECTIVE');
+    expect(ok(await act('orders', closed, 'REOPEN', app.boss)).status).toBe('EFFECTIVE');
+  });
+
+  it('待审批的订单显示现在的额度占用,不是提交时的', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId, { creditLimit: '400' }));
+    const free = { customerId: c.id, lines: [line(), line('1', '0')] };
+    const waiting = ok(await act('orders', await create('orders', free), 'SUBMIT'));
+    expect(waiting.approvalReasons).toEqual(['ZERO_PRICE']);
+    const credit = async (id: string) => ok(await app.boss.get(`/sales/orders/${id}`)).credit;
+    expect(await credit(waiting.id)).toEqual({ limit: '400', currencyCode: 'USD', used: '250', over: false });
+    const other = await effective('orders', { customerId: c.id });
+    expect(await credit(waiting.id)).toEqual({ limit: '400', currencyCode: 'USD', used: '500', over: true });
+    // 变更按改后的金额算,自己原来的金额不重复算
+    expect(await credit(other.id)).toBeUndefined();
+    ok(await change('orders', other, { lines: [{ ...other.lines[0], quantity: '200' }] }));
+    expect(await credit(other.id)).toMatchObject({ used: '500', over: true });
+    // 没设额度的客户不显示
+    const none = ok(await act('orders', await create('orders', { lines: [line('1', '0')] }), 'SUBMIT'));
+    expect(await credit(none.id)).toBeNull();
+  });
 });
 
 describe('变更', () => {

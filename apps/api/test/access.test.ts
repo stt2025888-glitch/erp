@@ -111,6 +111,27 @@ describe('部门和数据范围', () => {
     expect(await seen(boss1)).toEqual([ofC.id]);
   });
 
+  it('部门停用后,原来在里面的停用账号要先换部门才能启用', async () => {
+    const department = await makeDepartment();
+    const sales = await app.as('SALES');
+    await setDepartment(sales.userId, department.id);
+    const setActive = async (active: boolean) =>
+      app.boss.post(`/users/${sales.userId}/active`, { version: (await user(sales.userId)).version, active });
+    expect((await setActive(false)).status).toBe(204);
+    expect((await app.boss.post(`/master/departments/${department.id}/active`, { version: 1, active: false })).status).toBe(200);
+    expect((await setActive(true)).body.code).toBe('userDepartmentInactive');
+    await setDepartment(sales.userId, null);
+    expect((await setActive(true)).status).toBe(204);
+  });
+
+  it('不能把客户移交给看不到客户的人', async () => {
+    const [from, warehouse] = [await app.as('SALES'), await app.as('WAREHOUSE')];
+    await from.make('customers', customer(from.userId));
+    const res = await app.boss.post(`/users/${from.userId}/handover`, { toUserId: warehouse.userId });
+    expect(res.body.fields).toEqual([{ path: 'toUserId', code: 'ownerNoAccess' }]);
+    expect(await app.db.customer.count({ where: { ownerId: from.userId } })).toBe(1);
+  });
+
   it('还有人的部门不能停用,停用的部门不能新选', async () => {
     const department = await makeDepartment();
     const sales = await app.as('SALES');

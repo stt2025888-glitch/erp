@@ -553,7 +553,7 @@ function HandoverModal({ user, onClose }: { user: Row; onClose: () => void }) {
       <p>{t('users.handoverText', { name: user.name, n: user.customerCount })}</p>
       <Form form={form} layout="vertical" onFinish={save}>
         <Form.Item name="toUserId" label={t('f.toUserId')} required>
-          <SourceSelect source={{ lookup: 'users', by: 'id', filter: (o) => o.id !== user.id }} />
+          <SourceSelect source={{ lookup: 'users', by: 'id', filter: (o) => o.id !== user.id && o.canOwnCustomers === true }} />
         </Form.Item>
       </Form>
     </Modal>

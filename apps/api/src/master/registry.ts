@@ -1,5 +1,5 @@
 import { BOM_PRODUCT_TYPES, can, type ResourceKey } from '@erp/shared';
-import type { Actor } from '../audit.js';
+import { diff, writeAudit, type Actor } from '../audit.js';
 import { ownerScope } from '../auth/scope.js';
 import { lockAccess, type Tx } from '../db.js';
 import { AppError, fieldError } from '../errors.js';
@@ -72,6 +72,11 @@ const checkProductUse = async (tx: Tx, input: Row, existing: Row) => {
   }
 };
 
+/** 客户的负责人必须有“查看客户”权限,否则客户交给他之后,他自己打不开,别的业务员也看不到 */
+export const canOwnCustomers = (user: { roles: { role: { active: boolean; permissions: string[] } }[] }) =>
+  user.roles.some(({ role }) => role.active && can(role.permissions, 'customer.view'));
+export const ownerRoles = { roles: { select: { role: { select: { active: true, permissions: true } } } } } as const;
+
 export const RULES: Record<ResourceKey, ResourceRules> = {
   customers: {
     model: 'customer',
@@ -93,9 +98,17 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
       if (scope.owner && !(await tx.user.count({ where: { id: input.ownerId, ...scope.owner } }))) {
         throw fieldError('ownerId', 'departmentCustomersOnly');
       }
+      if (input.ownerId !== existing?.ownerId) {
+        const owner = await tx.user.findUniqueOrThrow({ where: { id: input.ownerId }, select: ownerRoles });
+        if (!canOwnCustomers(owner)) throw fieldError('ownerId', 'ownerNoAccess');
+      }
       const before = existing?.creditLimit ?? null;
       if (!can(actor.permissions, 'customer.credit') && input.creditLimit !== before) {
         throw fieldError('creditLimit', 'creditPermission');
+      }
+      // 额度按客户的币种算,改币种等于改额度:100 万日元会变成 100 万美元
+      if (before !== null && input.currencyCode !== existing!.currencyCode && !can(actor.permissions, 'customer.credit')) {
+        throw fieldError('currencyCode', 'creditCurrency');
       }
     },
     label: codeAndName('name'),
@@ -116,7 +129,9 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
       });
     },
     // 每家外加工厂对应“外加工厂”仓库里的一个仓位,发出去的料记在那里
-    async afterChange({ tx, row }) {
+    async afterChange({ tx, actor, row }) {
+      const log = (entityId: string, action: string, changes = {}) =>
+        writeAudit(tx, actor, { entity: 'locations', entityId, label: row.code, action, changes });
       const active = row.active && row.isSubcontract;
       const location = await tx.location.findUnique({ where: { supplierId: row.id } });
       if (location) {
@@ -125,12 +140,13 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
             where: { id: location.id },
             data: { active, version: { increment: 1 } },
           });
+          await log(location.id, active ? 'ACTIVATE' : 'DEACTIVATE');
         }
       } else if (active) {
         const warehouse = await tx.warehouse.findFirstOrThrow({ where: { type: 'SUBCONTRACT' } });
-        await tx.location.create({
-          data: { id: crypto.randomUUID(), warehouseId: warehouse.id, code: row.code, supplierId: row.id },
-        });
+        const id = crypto.randomUUID();
+        await tx.location.create({ data: { id, warehouseId: warehouse.id, code: row.code, supplierId: row.id } });
+        await log(id, 'CREATE', diff(null, { warehouseId: warehouse.code, code: row.code }));
       }
     },
     label: codeAndName('name'),
