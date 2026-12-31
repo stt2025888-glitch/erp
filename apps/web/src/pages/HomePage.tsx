@@ -7,6 +7,7 @@ import { api, useCan, useMe, type Row } from '../api';
 import { isKey, localName, useI18n, type Key } from '../i18n';
 import { TargetBar, useTargets } from '../sales/TargetsPage';
 import { DaysLeft, grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
+import { daysBetween, STALE_DAYS } from '../sales/common';
 import { itemsText } from '../sales/SamplesPage';
 import { DueDate, localToday } from '../quality/common';
 import { QuickSearch } from './QuickSearch';
@@ -441,9 +442,6 @@ function Drafts() {
   );
 }
 
-/** 超过这么多天没更新的汇率要提醒:单据自动用最新的一条,太旧了金额就不准 */
-const STALE_DAYS = 30;
-
 /** 每种外币只显示最新的一条,并和上一条比较 */
 function Rates() {
   const { t } = useI18n();
@@ -463,7 +461,7 @@ function Rates() {
       {rates?.length === 0 && <p className="muted">{t('home.ratesEmpty')}</p>}
       {rates?.map(({ currencyCode: code, date, rate, previous }) => {
         const change = previous ? compareDecimal(rate, previous) : 0;
-        const days = Math.round((Date.parse(localToday()) - Date.parse(date)) / 86_400_000);
+        const days = daysBetween(date, localToday());
         return (
           <Link className="news num" key={code} to={`/exchange-rates?currencyCode=${code}`}>
             <span className="code-chip">{code}</span>

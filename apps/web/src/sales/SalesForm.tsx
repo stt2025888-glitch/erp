@@ -8,7 +8,7 @@ import { ProductSelect } from '../bom/ProductSelect';
 import { useI18n } from '../i18n';
 import { SourceSelect } from '../master/fields';
 import { grouped } from '../ui';
-import { CustomerSelect, DateItem, type CustomerOption } from './common';
+import { CustomerSelect, DateItem, OldRate, type CustomerOption } from './common';
 import { TotalsBox } from './SalesView';
 
 const isNumber = (v: unknown): v is string => typeof v === 'string' && /^\d{1,14}(\.\d{1,6})?$/.test(v);
@@ -475,8 +475,14 @@ function Money({ kind, fixedRate }: { kind: SalesKind; fixedRate?: Row }) {
         note={
           currency && currency !== base && rate
             ? rate.rate === null
-              ? t('sales.noRate')
-              : `${totals ? `${t('sales.inBase')} ${grouped(multiply(totals.total, rate.rate!, decimalsOf(base)))} ${base} · ` : ''}${t('sales.rateLine', { rate: rate.rate!, date: rate.rateDate! })}`
+              ? (
+                t('sales.noRate')
+              ) : (
+                <>
+                  {`${totals ? `${t('sales.inBase')} ${grouped(multiply(totals.total, rate.rate!, decimalsOf(base)))} ${base} · ` : ''}${t('sales.rateLine', { rate: rate.rate!, date: rate.rateDate! })}`}
+                  {!fixedRate && <OldRate rateDate={rate.rateDate} date={date} />}
+                </>
+              )
             : undefined
         }
       />

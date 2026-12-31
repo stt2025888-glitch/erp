@@ -204,6 +204,7 @@ test('业务员新建报价单:选客户带出条件,实时算合计', async () 
   await drawer(sales).getByLabel('金额').fill('300');
   await expect(drawer(sales).locator('.totals .grand')).toContainText('23,150 USD'); // 15500 + 7350 + 300
   await expect(drawer(sales).locator('.totals')).toContainText(/CNY/);
+  await expect(drawer(sales).getByText(/这个汇率比单据日期早 \d+ 天/)).toBeVisible();
   await expect(drawer(sales).getByText('必填')).toHaveCount(0); // 填好的格子不再标红
   await shot(sales, '新建报价单');
   await button(sales, '保存').click();
