@@ -28,6 +28,7 @@ import { QualityPage } from './quality/QualityPage';
 import { StatsPage } from './quality/StatsPage';
 import { CostsPage } from './sales/CostsPage';
 import { SalesPage } from './sales/SalesPage';
+import { SalesStatsPage } from './sales/SalesStatsPage';
 import { SalesPrint } from './sales/SalesPrint';
 import { Monogram } from './ui';
 
@@ -51,6 +52,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     pages: [
       { key: 'quotations', permission: 'quotation.view', element: <SalesPage key="quotations" kind="quotations" /> },
       { key: 'orders', permission: 'order.view', element: <SalesPage key="orders" kind="orders" /> },
+      { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
       { key: 'sales-costs', permission: 'sales.margin', element: <CostsPage /> },
     ],
   },

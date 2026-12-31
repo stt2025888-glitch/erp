@@ -327,6 +327,7 @@ a.stat:hover { background: rgba(255, 255, 255, 0.17); }
 .chart-grid h2, .chart-top h2 { margin: 0 0 14px; font-size: 16px; font-weight: 600; }
 .bar { display: grid; grid-template-columns: minmax(80px, 32%) 1fr 26px 38px; align-items: center; gap: 12px; margin: 0 -8px; padding: 7px 8px; border-radius: 8px; color: var(--ink); text-decoration: none; }
 .bar.long { grid-template-columns: 1fr 26px 38px; gap: 5px 12px; }
+.bar.long.money { grid-template-columns: 1fr auto 38px; }
 .bar.long > span:first-child { grid-column: 1 / -1; }
 a.bar:hover { background: #f6f9fd; }
 .bar > span:first-child { overflow-wrap: anywhere; }
@@ -535,3 +536,7 @@ a.bar:hover { background: #f6f9fd; }
   .print-page { padding: 0; }
   .sheet { width: auto; min-height: 0; padding: 0; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* 客户和产品资料里的往来 */
+.activity { padding-bottom: 12px; }
+.activity .home-head h2 { margin-bottom: 0; }

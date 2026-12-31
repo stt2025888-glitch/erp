@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router';
 import { SEVERITIES } from '@erp/shared';
 import { api } from '../api';
 import { errorText, localName, useI18n, type Key } from '../i18n';
+import { everyMonth, MonthChart, Ring, Stat } from '../stats';
 import { PageHead } from '../ui';
 import { CustomerSelect, localToday, ProductSelect } from './common';
 
@@ -79,8 +80,7 @@ export function StatsPage() {
   const twelve = day(dayjs().subtract(11, 'month').startOf('month'));
   const preset = all ? 'all' : to !== today ? '' : from === yearStart ? 'year' : from === twelve ? 'months' : '';
   const [type, product] = [s?.defectTypes[0], s?.products[0]];
-  const months = s ? everyMonth(s.months, today) : [];
-  const most = Math.max(1, ...months.map((m) => m.count));
+  const months = s ? everyMonth(s.months, today, (month) => ({ month, count: 0 })) : [];
 
   return (
     <>
@@ -139,24 +139,16 @@ export function StatsPage() {
             )}
           </section>
           <div className="chart-top">
-            <section className="panel panel-pad chart-months">
-              <h2>{t('quality.stat.months')}</h2>
-              <div className="columns">
-                {months.map((m) => (
-                  <Link
-                    key={m.month}
-                    to={to_({ from: `${m.month}-01`, to: day(dayjs(`${m.month}-01`).endOf('month')) })}
-                    title={t('quality.stat.count', { name: m.month, n: m.count })}
-                  >
-                    {m.count || ''}
-                    <i style={{ height: `${(m.count / most) * 84}%` }} />
-                  </Link>
-                ))}
-              </div>
-              <div className="column-names" aria-hidden>
-                {months.map((m) => <span className="num" key={m.month}><i>{m.month.slice(2, 5)}</i>{m.month.slice(5)}</span>)}
-              </div>
-            </section>
+            <MonthChart
+              title={t('quality.stat.months')}
+              months={months.map((m) => ({
+                month: m.month,
+                value: m.count,
+                label: m.count || '',
+                hint: t('quality.stat.count', { name: m.month, n: m.count }),
+                to: to_({ from: `${m.month}-01`, to: day(dayjs(`${m.month}-01`).endOf('month')) }),
+              }))}
+            />
             {bars('quality.stat.defectTypes', s.defectTypes, 'defectTypeId')}
           </div>
           <div className="chart-grid">
@@ -169,45 +161,4 @@ export function StatsPage() {
       )}
     </>
   );
-}
-
-function Stat({ value, name, to, late }: { value: React.ReactNode; name: string; to?: string; late?: boolean }) {
-  const content = (
-    <>
-      <b>{value}</b>
-      {name}
-    </>
-  );
-  const className = `stat${late ? ' late' : ''}`;
-  return to ? <Link className={className} to={to}>{content}</Link> : <div className={className}>{content}</div>;
-}
-
-/** 结案率的圆环 */
-function Ring({ share, text, name }: { share: number; text: string; name: string }) {
-  const length = 2 * Math.PI * 46;
-  return (
-    <div className="ring">
-      <svg viewBox="0 0 108 108" aria-hidden>
-        <circle cx="54" cy="54" r="46" />
-        {share > 0 && <circle className="value" cx="54" cy="54" r="46" strokeDasharray={`${length * share} ${length}`} transform="rotate(-90 54 54)" />}
-      </svg>
-      <span>
-        <b className="num">{text}</b>
-        {name}
-      </span>
-    </div>
-  );
-}
-
-/** 没有反馈的月份也要占一格。至少显示 12 个月,最多 24 个月 */
-function everyMonth(list: Stats['months'], today: string) {
-  const counts = new Map(list.map((m) => [m.month, m.count]));
-  const last = [today.slice(0, 7), list.at(-1)?.month ?? ''].sort().at(-1)!;
-  const result: Stats['months'] = [];
-  for (let d = dayjs(`${last}-01`); result.length < 24; d = d.subtract(1, 'month')) {
-    const month = d.format('YYYY-MM');
-    if (result.length >= 12 && month < (list[0]?.month ?? last)) break;
-    result.unshift({ month, count: counts.get(month) ?? 0 });
-  }
-  return result;
 }

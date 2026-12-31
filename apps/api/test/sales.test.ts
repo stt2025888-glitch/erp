@@ -377,6 +377,42 @@ describe('变更', () => {
   });
 });
 
+describe('销售汇总', () => {
+  it('只算生效和完成的订单,换成本位币;折扣分摊到产品;利润只有能看成本的人拿得到', async () => {
+    const seller = await app.as('SALES');
+    const c = await app.boss.make('customers', customer(seller.userId, { country: 'FR' }));
+    const [a, b] = await Promise.all([app.boss.make('products', product()), app.boss.make('products', product())]);
+    await setCost(a, '5');
+    const at = (extra: Json) => ({ customerId: c.id, ...extra });
+    const l = (p: Json, quantity: string, unitPrice: string) => line(quantity, unitPrice, { productId: p.id });
+    // 1000 − 100 + 50 = 950 USD × 7.1234
+    const q = await effective('quotations', at({ date: '2026-01-01', lines: [l(a, '100', '1')] }), seller);
+    await effective('orders', at({
+      date: '2026-01-03', lines: [l(a, '600', '1'), l(b, '400', '1')], discount: '100', charges: [{ id: randomUUID(), name: '模具费', amount: '50' }],
+    }), seller);
+    const second = await effective('orders', at({ date: '2026-03-31', currencyCode: 'CNY', lines: [l(a, '100', '10')] }), seller);
+    ok(await act('orders', second, 'COMPLETE', finance));
+    await create('orders', at({ date: '2026-03-01' }), seller);
+    await effective('orders', at({ date: '2026-04-01' }), seller);
+    const stats = async (who: Client, more = '') => ok(await who.get(`/sales-stats?from=2026-01-01&to=2026-03-31&customerId=${c.id}${more}`));
+    const s = await stats(seller);
+    expect(s).toMatchObject({
+      baseCurrencyCode: 'CNY', count: 2, amount: '7767', open: 1, customerCount: 1,
+      months: [{ month: '2026-01', count: 1, amount: '6767' }, { month: '2026-03', count: 1, amount: '1000' }],
+      customers: [{ id: c.id, count: 2, amount: '7767' }], countries: [{ id: 'FR' }],
+      products: [{ id: a.id, count: 2, amount: '4847' }, { id: b.id, count: 1, amount: '2564' }], // 540 × 7.1234 + 1000;360 × 7.1234
+      quotations: { count: 1, ordered: 0 },
+    });
+    expect(s.margin).toBeUndefined();
+    // 第一张有产品没有成本,不算;第二张 1000 − 500
+    expect((await stats(finance)).margin).toEqual({ profit: '500', percent: '50.0', missing: 1 });
+    expect(q.status).toBe('EFFECTIVE');
+    expect(await stats(other)).toMatchObject({ count: 0, amount: '0', customers: [] });
+    expect((await (await app.as('WAREHOUSE')).get('/sales-stats')).status).toBe(403);
+    expect(ok(await seller.get(`/sales/orders?status=CONFIRMED&customerId=${c.id}&from=2026-01-01&to=2026-03-31`)).total).toBe(2);
+  });
+});
+
 describe('快到期', () => {
   it('报价 7 天内到期且没有订单;订单 7 天内交货或已超期,早的在前', async () => {
     const c = await app.boss.make('customers', customer(sales.userId));

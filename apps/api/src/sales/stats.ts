@@ -1,0 +1,136 @@
+import { Controller, Get, Injectable, Query } from '@nestjs/common';
+import { can, day, id as idField } from '@erp/shared';
+import { z } from 'zod';
+import type { Actor } from '../audit.js';
+import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { ownerScope } from '../auth/scope.js';
+import { Db } from '../db.js';
+import { parse } from '../errors.js';
+import { Prisma } from '../generated/prisma/client.js';
+
+// 销售汇总。只算已生效和已完成的订单,金额一律用单据上抄下的汇率换成本位币。规则见 docs/sales.md
+
+const statsQuery = z.object({
+  from: day().optional(),
+  to: day().optional(),
+  customerId: idField().optional(),
+});
+type Filter = z.output<typeof statsQuery>;
+
+interface Group {
+  id: string;
+  nameZh: string;
+  nameEn: string;
+  count: number;
+  amount: string;
+}
+
+@Injectable()
+export class SalesStatsService {
+  constructor(private readonly db: Db) {}
+
+  async get(actor: Actor, query: unknown) {
+    const filter = parse(statsQuery, query);
+    const orders = this.documents(actor, 'ORDER', filter);
+    const group = (id: Prisma.Sql, name: Prisma.Sql) => this.db.$queryRaw<Group[]>`
+      WITH o AS (${orders})
+      SELECT ${id} AS id, ${name} AS "nameZh", ${name} AS "nameEn", count(*)::int AS count, round(sum("baseTotal"), 0)::text AS amount
+      FROM o GROUP BY 1 ORDER BY sum("baseTotal") DESC, 1 LIMIT 10`;
+    const [[total], months, customers, owners, countries, products, quotations, margin, company] = await Promise.all([
+      this.db.$queryRaw<{ count: number; amount: string; customerCount: number; open: number; openAmount: string }[]>`
+        WITH o AS (${orders})
+        SELECT count(*)::int AS count, round(coalesce(sum("baseTotal"), 0), 0)::text AS amount,
+               count(DISTINCT "customerId")::int AS "customerCount",
+               (count(*) FILTER (WHERE status = 'EFFECTIVE'))::int AS open,
+               round(coalesce(sum("baseTotal") FILTER (WHERE status = 'EFFECTIVE'), 0), 0)::text AS "openAmount"
+        FROM o`,
+      this.db.$queryRaw<{ month: string; count: number; amount: string }[]>`
+        WITH o AS (${orders})
+        SELECT to_char(date, 'YYYY-MM') AS month, count(*)::int AS count, round(sum("baseTotal"), 0)::text AS amount
+        FROM o GROUP BY 1 ORDER BY 1`,
+      // 名称用最近一张单据上的
+      group(Prisma.sql`"customerId"::text`, Prisma.sql`(array_agg("customerName" ORDER BY date DESC, code DESC))[1]`),
+      group(Prisma.sql`"ownerName"`, Prisma.sql`"ownerName"`),
+      group(Prisma.sql`"customerCountry"`, Prisma.sql`"customerCountry"`),
+      // 整单折扣按金额分摊到每一行,其他费用不算进产品
+      this.db.$queryRaw<Group[]>`
+        WITH o AS (${orders})
+        SELECT l."productId"::text AS id,
+               (array_agg(l."productCode" || ' ' || l."nameZh" ORDER BY o.date DESC, o.code DESC))[1] AS "nameZh",
+               (array_agg(l."productCode" || ' ' || coalesce(nullif(l."nameEn", ''), l."nameZh") ORDER BY o.date DESC, o.code DESC))[1] AS "nameEn",
+               count(DISTINCT o.id)::int AS count,
+               round(sum(CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END), 0)::text AS amount
+        FROM o JOIN "SalesLine" l ON l."documentId" = o.id
+        GROUP BY 1 ORDER BY sum(CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END) DESC, 1
+        LIMIT 10`,
+      can(actor.permissions, 'quotation.view') ? this.quotations(actor, filter) : null,
+      can(actor.permissions, 'sales.margin') ? this.margin(orders) : null,
+      this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
+    ]);
+    return {
+      ...company,
+      ...total!,
+      months,
+      customers,
+      owners,
+      countries,
+      products,
+      ...(quotations && { quotations }),
+      ...(margin && { margin }),
+    };
+  }
+
+  /** 查询条件里总是带上数据范围 */
+  private documents(actor: Actor, kind: 'ORDER' | 'QUOTATION', { from, to, customerId }: Filter) {
+    const scope = ownerScope(actor, 'customer');
+    const and = [
+      from && Prisma.sql`d.date >= ${from}::date`,
+      to && Prisma.sql`d.date <= ${to}::date`,
+      customerId && Prisma.sql`d."customerId" = ${customerId}::uuid`,
+      scope.ownerId && Prisma.sql`c."ownerId" = ${scope.ownerId}::uuid`,
+      scope.owner && Prisma.sql`u."departmentId" = ${scope.owner.departmentId}::uuid`,
+    ].filter((s): s is Prisma.Sql => Boolean(s));
+    return Prisma.sql`
+      SELECT d.* FROM "SalesDocument" d
+      JOIN "Customer" c ON c.id = d."customerId"
+      JOIN "User" u ON u.id = c."ownerId"
+      WHERE d.kind = ${kind} AND d.status IN ('EFFECTIVE', 'DONE') ${and.length ? Prisma.sql`AND ${Prisma.join(and, ' AND ')}` : Prisma.empty}`;
+  }
+
+  /** 这段时间生效的报价,有多少张转成了订单(不算作废的) */
+  private async quotations(actor: Actor, filter: Filter) {
+    const [row] = await this.db.$queryRaw<{ count: number; ordered: number }[]>`
+      WITH q AS (${this.documents(actor, 'QUOTATION', filter)})
+      SELECT count(*)::int AS count,
+             (count(*) FILTER (WHERE EXISTS (
+               SELECT 1 FROM "SalesDocument" s WHERE s."sourceId" = q.id AND s.status <> 'VOID')))::int AS ordered
+      FROM q`;
+    return row!;
+  }
+
+  /** 估计利润,只给能看成本的人。有的行没有成本的订单整张不算,免得利润看起来偏高 */
+  private async margin(orders: Prisma.Sql) {
+    const [row] = await this.db.$queryRaw<{ profit: string | null; percent: string | null; missing: number }[]>`
+      WITH o AS (${orders}), m AS (
+        SELECT (o."goodsAmount" - o.discount) * o.rate AS revenue, bool_or(l."unitCost" IS NULL) AS missing,
+               sum(l."unitCost" * l.quantity) AS cost
+        FROM o JOIN "SalesLine" l ON l."documentId" = o.id GROUP BY o.id, o."goodsAmount", o.discount, o.rate
+      )
+      SELECT round(sum(revenue - cost) FILTER (WHERE NOT missing), 0)::text AS profit,
+             round(sum(revenue - cost) FILTER (WHERE NOT missing) / nullif(sum(revenue) FILTER (WHERE NOT missing), 0) * 100, 1)::text AS percent,
+             (count(*) FILTER (WHERE missing))::int AS missing
+      FROM m`;
+    return row!;
+  }
+}
+
+@Controller('sales-stats')
+export class SalesStatsController {
+  constructor(private readonly stats: SalesStatsService) {}
+
+  @Need('order.view')
+  @Get()
+  get(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.stats.get(actor, query);
+  }
+}

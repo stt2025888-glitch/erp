@@ -83,7 +83,7 @@ export function Related({ resource, id }: { resource: 'customers' | 'products'; 
     const data = lists[i]!.data;
     if (!data?.total) return null;
     return (
-      <section className="form-card related" key={b.title}>
+      <section className="form-card activity" key={b.title}>
         <div className="home-head">
           <h2>
             {t(b.title)} ({data.total})

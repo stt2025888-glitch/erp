@@ -1,0 +1,174 @@
+import { RiseOutlined } from '@ant-design/icons';
+import { DatePicker, Result, Segmented, Skeleton } from 'antd';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
+import { Link, useSearchParams } from 'react-router';
+import { api } from '../api';
+import { countryName } from '../countries';
+import { errorText, localName, useI18n, type Key } from '../i18n';
+import { everyMonth, MonthChart, Ring, Stat } from '../stats';
+import { grouped, PageHead } from '../ui';
+import { CustomerSelect, localToday } from './common';
+
+interface Group {
+  id: string;
+  nameZh: string;
+  nameEn: string;
+  count: number;
+  amount: string;
+}
+interface Stats {
+  baseCurrencyCode: string;
+  count: number;
+  amount: string;
+  customerCount: number;
+  open: number;
+  months: { month: string; count: number; amount: string }[];
+  customers: Group[];
+  products: Group[];
+  owners: Group[];
+  countries: Group[];
+  quotations?: { count: number; ordered: number };
+  margin?: { profit: string | null; percent: string | null; missing: number };
+}
+
+const day = (d: dayjs.Dayjs) => d.format('YYYY-MM-DD');
+
+/** 销售汇总。Number() 只用来画图的长短,显示的金额都是后端算好的字符串 */
+export function SalesStatsPage() {
+  const { t, locale } = useI18n();
+  const [params, setParams] = useSearchParams();
+  const today = localToday();
+  const yearStart = day(dayjs().startOf('year'));
+  const twelve = day(dayjs().subtract(11, 'month').startOf('month'));
+  const all = params.get('range') === 'all';
+  const from = params.get('from') ?? yearStart;
+  const to = params.get('to') ?? today;
+  const customerId = params.get('customerId');
+  const filter: Record<string, string> = { ...(!all && { from, to }), ...(customerId && { customerId }) };
+  const query = new URLSearchParams(filter).toString();
+  const stats = useQuery({
+    queryKey: ['sales', 'stats', query],
+    queryFn: () => api<Stats>('GET', `/sales-stats?${query}`),
+    placeholderData: keepPreviousData,
+  });
+  const change = (values: Record<string, string | null>) =>
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      for (const [name, value] of Object.entries(values)) {
+        if (value) next.set(name, value);
+        else next.delete(name);
+      }
+      return next;
+    });
+  const orders = (extra: Record<string, string> = {}) => `/orders?${new URLSearchParams({ status: 'CONFIRMED', ...filter, ...extra })}`;
+  const s = stats.data;
+  const preset = all ? 'all' : to !== today ? '' : from === yearStart ? 'year' : from === twelve ? 'months' : '';
+  const base = s?.baseCurrencyCode ?? '';
+
+  const bars = (title: Key, list: Group[], name: (g: Group) => string = (g) => localName(locale, g), link?: (g: Group) => string) => {
+    const most = Math.max(1, ...list.map((g) => Number(g.amount)));
+    const share = (g: Group) => `${Math.round((Number(g.amount) / Math.max(1, Number(s!.amount))) * 100)}%`;
+    return (
+      <section className="panel panel-pad">
+        <h2>{t(title)}</h2>
+        {list.length === 0 && <p className="muted">{t('quality.stat.none')}</p>}
+        {list.map((g) => {
+          const content = (
+            <>
+              <span>{name(g)}</span>
+              <span className="bar-track">
+                <i style={{ width: `${(Number(g.amount) / most) * 100}%` }} />
+              </span>
+              <b className="num">{grouped(g.amount)}</b>
+              <small className="muted num">{share(g)}</small>
+            </>
+          );
+          const hint = t('sales.stat.hint', { name: name(g), amount: `${grouped(g.amount)} ${base}`, n: g.count });
+          return link ? (
+            <Link className="bar long money" key={g.id} to={link(g)} title={hint}>{content}</Link>
+          ) : (
+            <div className="bar long money" key={g.id} title={hint}>{content}</div>
+          );
+        })}
+        {list.length === 10 && <small className="muted">{t('sales.stat.top')}</small>}
+      </section>
+    );
+  };
+  const won = s?.quotations?.count ? s.quotations.ordered / s.quotations.count : 0;
+  const compact = new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en', { notation: 'compact', maximumFractionDigits: 1 });
+
+  return (
+    <>
+      <PageHead title={t('sales-stats')} note={<span className="hide-small">{s && t('sales.stat.note', { base })}</span>} />
+      <div className="panel" style={{ marginBottom: 18 }}>
+        <div className="panel-tools stat-filters" style={{ paddingBottom: 16 }}>
+          <Segmented
+            value={preset}
+            onChange={(v) => change(v === 'months' ? { from: twelve, to: today, range: null } : { from: null, to: null, range: v === 'all' ? 'all' : null })}
+            options={(['year', 'months', 'all'] as const).map((v) => ({ value: v as string, label: t(`quality.range.${v}`) }))}
+          />
+          <DatePicker.RangePicker
+            allowClear={false}
+            className="range"
+            style={{ width: 250 }}
+            value={all ? null : [dayjs(from), dayjs(to)]}
+            onChange={(v) => v?.[0] && v[1] && change({ from: day(v[0]), to: day(v[1]), range: null })}
+          />
+          <CustomerSelect
+            kind="orders"
+            allowClear
+            aria-label={t('f.customer')}
+            placeholder={t('f.customer')}
+            style={{ width: 240 }}
+            value={customerId}
+            onChange={(id) => change({ customerId: id })}
+          />
+        </div>
+      </div>
+      {stats.error ? (
+        <Result status="warning" title={t('ui.loadFailed')} subTitle={errorText(t, stats.error.message)} />
+      ) : !s ? (
+        <Skeleton active />
+      ) : (
+        <>
+          <section className="hero stat-hero">
+            {s.quotations && <Ring share={won} text={s.quotations.count ? `${Math.round(won * 100)}%` : '–'} name={t('sales.stat.rate')} />}
+            <div className="stats">
+              <Stat to={orders()} value={grouped(s.amount)} name={t('sales.stat.amount', { base })} />
+              <Stat to={orders()} value={s.count} name={t('sales.stat.count')} />
+              <Stat to={orders({ status: 'EFFECTIVE' })} value={s.open} name={t('sales.stat.open')} />
+              <Stat value={s.customerCount} name={t('sales.stat.customers')} />
+            </div>
+            {(s.quotations?.count || s.margin?.profit || s.margin?.missing) ? (
+              <p>
+                <RiseOutlined />
+                {s.quotations && s.quotations.count > 0 && t('sales.stat.rateText', { ...s.quotations })}
+                {s.margin?.profit && s.margin.percent && t('sales.stat.profit', { profit: grouped(s.margin.profit), percent: s.margin.percent, base })}
+                {s.margin && s.margin.missing > 0 && t('sales.stat.noCost', { n: s.margin.missing })}
+              </p>
+            ) : null}
+          </section>
+          <div className="chart-top">
+            <MonthChart
+              title={t('sales.stat.months')}
+              months={everyMonth(s.months, today, (month) => ({ month, count: 0, amount: '0' })).map((m) => ({
+                month: m.month,
+                value: Number(m.amount),
+                label: m.count ? <small>{compact.format(Number(m.amount))}</small> : '',
+                hint: t('sales.stat.hint', { name: m.month, amount: `${grouped(m.amount)} ${base}`, n: m.count }),
+                to: orders({ from: `${m.month}-01`, to: day(dayjs(`${m.month}-01`).endOf('month')) }),
+              }))}
+            />
+            {bars('sales.stat.byOwner', s.owners)}
+          </div>
+          <div className="chart-grid">
+            {bars('sales.stat.byCustomer', s.customers, undefined, (g) => orders({ customerId: g.id }))}
+            {bars('sales.stat.byProduct', s.products, undefined, (g) => `/products?open=${g.id}`)}
+            {bars('sales.stat.byCountry', s.countries, (g) => countryName(locale, g.id))}
+          </div>
+        </>
+      )}
+    </>
+  );
+}

@@ -51,13 +51,15 @@ const listQuery = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).default(''),
-  /** 默认不列作废的。PENDING 也包括有变更等待审批的 */
-  status: z.enum([...SALES_STATUSES, 'DUE', 'all']).optional(),
+  /** 默认不列作废的。PENDING 也包括有变更等待审批的;CONFIRMED 是已生效和已完成 */
+  status: z.enum([...SALES_STATUSES, 'DUE', 'CONFIRMED', 'all']).optional(),
   /** 只有 DUE 用:以使用者那里的今天为准 */
   today: day().default(() => new Date().toISOString().slice(0, 10)),
   customerId: idField().optional(),
   /** 只看有这个产品的,并带上它的数量和单价 */
   productId: idField().optional(),
+  from: day().optional(),
+  to: day().optional(),
 });
 const optionQuery = z.object({ q: z.string().trim().max(100).default(''), id: idField().optional() });
 const pricesInput = z.object({
@@ -311,7 +313,7 @@ export class SalesService {
 
   async list(actor: Actor, kind: SalesKind, query: unknown) {
     this.authorize(actor, kind, 'view');
-    const { page, pageSize, q, status, today, customerId, productId } = parse(listQuery, query);
+    const { page, pageSize, q, status, today, customerId, productId, from, to } = parse(listQuery, query);
     const soon = new Date(toDate(today)!.getTime() + DUE_DAYS * 86_400_000);
     // 快到期:报价快过有效期、还没转订单;订单快到交期或已经过了、还没完成
     const due: Prisma.SalesDocumentWhereInput =
@@ -324,6 +326,7 @@ export class SalesService {
       kind: DB_KIND[kind],
       customer: scope(actor),
       customerId,
+      date: { gte: toDate(from ?? null) ?? undefined, lte: toDate(to ?? null) ?? undefined },
       ...(productId && { lines: { some: { productId } } }),
       AND: [
         status === undefined
@@ -334,7 +337,9 @@ export class SalesService {
               ? {}
               : status === 'DUE'
                 ? due
-                : { status },
+                : status === 'CONFIRMED'
+                  ? { status: { in: ['EFFECTIVE', 'DONE'] } }
+                  : { status },
         q
           ? {
               OR: [

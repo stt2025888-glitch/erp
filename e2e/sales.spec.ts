@@ -231,6 +231,20 @@ test('复制订单,上次的价格点一下填进来', async () => {
   await expect(drawer(sales).locator('.ant-drawer-header').getByText('已作废')).toBeVisible();
 });
 
+test('销售汇总:老板看到利润,业务员只看到自己的业绩', async () => {
+  await sales.goto('/sales-stats');
+  await expect(sales.getByText(/报价 \d+ 张，其中 \d+ 张转成了订单/)).toBeVisible();
+  await expect(sales.getByText(/估计利润/)).toHaveCount(0);
+  await expect(sales.getByText('李雷').or(sales.getByText('业务员')).first()).toBeVisible();
+  await boss.goto('/sales-stats');
+  await expect(boss.getByText(/估计利润|没有参考成本/)).toBeVisible();
+  await shot(boss, '销售汇总');
+  await boss.locator('a.bar', { hasText: 'Nordwind Handels GmbH' }).click();
+  await expect(boss).toHaveURL(/\/orders\?status=CONFIRMED/);
+  await expect(boss.getByRole('row', { name: /Nordwind.*24,400 USD/ })).toBeVisible();
+  await shot(boss, '订单列表筛选');
+});
+
 test('客户和产品资料里看到往来', async () => {
   await sales.goto('/customers');
   await sales.getByText('Nordwind Handels GmbH').first().click();

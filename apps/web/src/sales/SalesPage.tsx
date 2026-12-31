@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { Button, Input, Result, Select, Table } from 'antd';
+import dayjs from 'dayjs';
+import { Button, DatePicker, Input, Result, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { SALES_PERMISSION, SALES_STATUSES, type SalesKind } from '@erp/shared';
@@ -49,7 +50,7 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
   }, [search]);
 
   const open = params.get('open');
-  const filtered = ['q', 'status', 'customerId'].some((name) => params.get(name));
+  const filtered = ['q', 'status', 'customerId', 'from', 'to'].some((name) => params.get(name));
   const until = kind === 'quotations' ? 'validUntil' : 'deliveryDate';
   const today = localToday();
 
@@ -82,6 +83,13 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
             value={params.get('customerId')}
             onChange={(customerId) => change({ customerId })}
           />
+          <DatePicker.RangePicker
+            className="range"
+            style={{ width: 250 }}
+            allowEmpty={[true, true]}
+            value={[params.get('from'), params.get('to')].map((d) => (d ? dayjs(d) : null)) as [dayjs.Dayjs | null, dayjs.Dayjs | null]}
+            onChange={(v) => change({ from: v?.[0]?.format('YYYY-MM-DD') ?? null, to: v?.[1]?.format('YYYY-MM-DD') ?? null })}
+          />
           <Select
             className="push"
             aria-label={t('ui.status')}
@@ -91,6 +99,7 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
             options={[
               { value: '', label: t('sales.notVoid') },
               { value: 'DUE', label: t(`sales.due.${kind}`) },
+              ...(kind === 'orders' ? [{ value: 'CONFIRMED', label: t('sales.status.CONFIRMED') }] : []),
               ...SALES_STATUSES.filter((s) => s !== 'DONE' || kind === 'orders').map((s) => ({
                 value: s,
                 label: t(`sales.status.${s}`),
