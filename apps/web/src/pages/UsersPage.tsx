@@ -263,7 +263,7 @@ function UserDrawer({
     if (!u.active) return void run();
     modal.confirm({
       title: t('ui.deactivateTitle', { name: u.name }),
-      content: u.customerCount ? t('users.deactivateCustomers', { n: u.customerCount }) : t('users.deactivateText'),
+      content: u.customerCount || u.inquiryCount ? t('users.deactivateCustomers', { n: u.customerCount, m: u.inquiryCount }) : t('users.deactivateText'),
       okText: t('act.deactivate'),
       okButtonProps: { danger: true },
       onOk: run,
@@ -280,7 +280,7 @@ function UserDrawer({
   const more = !user
     ? []
     : [
-        ...(user.customerCount > 0 && can('customer.edit') && can('customer.viewAll')
+        ...((user.customerCount > 0 || user.inquiryCount > 0) && can('customer.edit') && can('customer.viewAll')
           ? [{ key: 'handover', label: t('users.handover'), onClick: () => setDialog('handover') }]
           : []),
         ...(editable && !self
@@ -374,6 +374,7 @@ function UserDrawer({
           <Info label={t('f.phone')}>{user.phone}</Info>
           <Info label={t('f.email')}>{user.email}</Info>
           <Info label={t('f.customerCount')}>{user.customerCount || null}</Info>
+          <Info label={t('f.inquiryCount')}>{user.inquiryCount || null}</Info>
           <Info label={t('f.lastLoginAt')}>{user.lastLoginAt ? time(user.lastLoginAt) : t('users.neverLoggedIn')}</Info>
           <Info label={t('f.roles')} wide>
             <RoleTags roles={user.roles} />
@@ -550,7 +551,7 @@ function HandoverModal({ user, onClose }: { user: Row; onClose: () => void }) {
       onCancel={onClose}
     >
       <FailureAlert code={failure} />
-      <p>{t('users.handoverText', { name: user.name, n: user.customerCount })}</p>
+      <p>{t('users.handoverText', { name: user.name, n: user.customerCount, m: user.inquiryCount })}</p>
       <Form form={form} layout="vertical" onFinish={save}>
         <Form.Item name="toUserId" label={t('f.toUserId')} required>
           <SourceSelect source={{ lookup: 'users', by: 'id', filter: (o) => o.id !== user.id && o.canOwnCustomers === true }} />

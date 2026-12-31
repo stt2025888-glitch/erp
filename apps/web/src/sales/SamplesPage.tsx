@@ -19,7 +19,7 @@ export function SampleStatusTag({ status }: { status: SampleStatus }) {
   return <span className={`status ${tone}`}>{t(`sample.status.${status}`)}</span>;
 }
 /** 样品内容写成一行 */
-export const itemsText = (items: Row[]) => items.map((x) => `${x.productCode || x.name} × ${grouped(x.quantity)}`).join('、');
+export const itemsText = (items: Row[]) => items.map((x) => `${x.name} × ${grouped(x.quantity)}`).join('、');
 
 export function SamplesPage() {
   const { t } = useI18n();

@@ -39,7 +39,7 @@ import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { ownerScope } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
-import { sniff } from '../files.js';
+import { disposition, sniff } from '../files.js';
 import { Prisma } from '../generated/prisma/client.js';
 
 // 客户质量反馈。业务规则见 docs/quality.md,字段和状态流程在 @erp/shared 的 quality.ts
@@ -564,10 +564,7 @@ export class QualityService {
     if (!idField().safeParse(fileId).success) throw notFound();
     const file = await this.db.qualityFile.findFirst({ where: { id: fileId, caseId, removedAt: null } });
     if (!file) throw notFound();
-    return new StreamableFile(file.content, {
-      type: file.mime,
-      disposition: `${file.mime === 'application/pdf' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16)}`)}`,
-    });
+    return new StreamableFile(file.content, { type: file.mime, disposition: disposition(file) });
   }
 
   async removeFile(actor: Actor, caseId: string, fileId: string) {

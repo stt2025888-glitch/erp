@@ -230,6 +230,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .follow-text { max-width: 520px; }
 .follow-text p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .price-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.price-row .loss { color: #b0452f; font-weight: 600; }
 .price-row .ant-input-number, .price-row > span, .price-row > b { width: 200px; }
 .price-foot { display: flex; align-items: center; gap: 14px; padding-bottom: 18px; }
 .price-foot .push { margin-left: auto; }
@@ -449,10 +450,9 @@ a.bar:hover { background: #f6f9fd; }
 
 .home-grid h2, .prepare h2, .home-business h2 { font-size: 16px; font-weight: 600; margin: 0; }
 .home-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 18px; align-items: start; }
-.home-side { display: grid; gap: 18px; min-width: 0; }
-/* 有一边没有内容时,另一边占满 */
+.home-grid:has(> .home-side:empty) { grid-template-columns: minmax(0, 1fr); }
 .home-side:empty { display: none; }
-.home-side:has(+ .home-side:empty), .home-side:empty + .home-side { grid-column: 1 / -1; }
+.home-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .home-business { margin-bottom: 18px; }
 .home-business > div:last-child { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 12px; margin: 0 -12px; }
 .home-business > div:last-child > a { display: block; padding: 8px 12px; border-radius: 10px; color: var(--ink); text-decoration: none; }
@@ -592,7 +592,17 @@ small.rate-stale { color: #96660f; }
 .sheet footer img { position: absolute; left: 54%; bottom: -8mm; width: 32mm; height: 32mm; object-fit: contain; object-position: left bottom; }
 .sheet footer > div:empty { border: 0; }
 @page { size: A4; margin: 12mm; }
+.catalog { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
+.catalog section { position: relative; padding: 4mm; border: 1px solid #dde4ec; border-radius: 3mm; }
+.catalog section.off { opacity: 0.35; }
+.catalog-photo { height: 48mm; margin-bottom: 3mm; background: #f7f9fc; border-radius: 2mm; }
+.catalog-photo img { width: 100%; height: 100%; object-fit: contain; }
+.catalog section > b { font-size: 14px; }
+.catalog dl { margin-top: 2mm; padding-top: 2mm; border-top: 1px solid #dde4ec; }
+.catalog-pick { position: absolute; top: 5mm; right: 5mm; z-index: 1; }
+
 @media print {
+  .catalog-pick, .catalog section.off { display: none; }
   body { background: #fff; }
   .print-tools { display: none; }
   .print-page { padding: 0; }

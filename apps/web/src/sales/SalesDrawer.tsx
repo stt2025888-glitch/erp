@@ -14,6 +14,7 @@ import { grouped } from '../ui';
 import { CreditLine, localToday, Reasons, SalesStatusTag } from './common';
 import { LossModal } from './LossModal';
 import { Receipts } from './Receipts';
+import { SalesFiles } from './SalesFiles';
 import { SalesForm } from './SalesForm';
 import { MarginLine, PackingLine, SalesView } from './SalesView';
 
@@ -416,6 +417,7 @@ export function SalesDrawer({
             ...(kind === 'orders' && ['EFFECTIVE', 'DONE'].includes(row!.status)
               ? [{ key: 'receipts', label: t('receipt.title'), children: <Receipts order={row!} /> }]
               : []),
+            { key: 'files', label: t('sales.files'), children: <SalesFiles kind={kind} row={row!} canEdit={canEdit} /> },
             { key: 'history', label: t('ui.history'), children: <History kind={kind} id={id} /> },
           ]}
         />

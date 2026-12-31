@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { QUALITY_FILE_TYPES } from './quality.js';
 import {
   compareDecimal,
   currencyCode,
@@ -89,6 +90,14 @@ export function missingForSubmit(kind: SalesKind, v: SalesInput) {
   return missing;
 }
 
+/** 报价单和订单的附件:图片、PDF、Excel(xlsx)和 Word(docx)。每个最多 10 MB */
+export const SALES_FILE_TYPES = [
+  ...QUALITY_FILE_TYPES,
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+] as const;
+export const SALES_FILE_COUNT = 30;
+
 /** 登记一笔收款,币种和订单一样。amount 是客户付的,bankFee 是银行从里面扣掉的 */
 export const receiptSchema = z
   .object({
@@ -129,6 +138,21 @@ export const priceSchema = z.object({
     .transform((list) => list.toSorted((a, b) => compareDecimal(a.minQuantity, b.minQuantity)))
     .refine((list) => list.every((p, i) => i === 0 || compareDecimal(p.minQuantity, list[i - 1]!.minQuantity) > 0), 'duplicate'),
 });
+/** 要赚到 marginPercent 时的外币单价:成本 ÷ (1 − 利润率) ÷ 汇率,第 4 位小数向上取整。利润率要小于 100 */
+export function priceForMargin(p: { cost: string; rate: string; marginPercent: string }) {
+  // 成本 4 位小数,汇率 8 位,利润率 2 位,结果 4 位:10^4 的成本 × 10^4(100%)× 10^8 ÷ (10^2 × 100 的利润 × 10^8 的汇率)
+  const top = toInteger(p.cost, 4) * 10_000n * 10n ** 8n;
+  const bottom = (10_000n - toInteger(p.marginPercent, 2)) * toInteger(p.rate, 8);
+  return fromInteger((top + bottom - 1n) / bottom, 4);
+}
+/** 这个单价的利润率,四舍五入到 1 位小数,可以是负数。单价不能是 0 */
+export function marginPercentOf(p: { cost: string; rate: string; unitPrice: string }) {
+  const revenue = toInteger(p.unitPrice, 6) * toInteger(p.rate, 8);
+  const cost = toInteger(p.cost, 4) * 10n ** 10n;
+  const profit = revenue - cost;
+  const size = ((profit < 0n ? -profit : profit) * 2000n + revenue) / (revenue * 2n);
+  return `${profit < 0n && size > 0n ? '-' : ''}${fromInteger(size, 1)}`;
+}
 /** 这个数量对应的标准价。不到最低一档时没有 */
 export const standardPrice = (tiers: PriceTier[], quantity: string) =>
   tiers.findLast((p) => compareDecimal(p.minQuantity, quantity) <= 0)?.unitPrice ?? null;

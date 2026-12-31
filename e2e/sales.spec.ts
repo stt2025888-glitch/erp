@@ -148,7 +148,15 @@ test('老板设标准售价,按数量分两档', async () => {
   await drawer(boss).getByLabel('单价').nth(1).fill('3.35');
   await button(boss, '保存').click();
   await expect(drawer(boss).getByText(/^王总 改于/)).toBeVisible();
+  await expect(drawer(boss).getByText(/^利润率 .*%$/).first()).toBeVisible();
   await shot(boss, '标准售价');
+  await boss.goto('/products');
+  const [catalog] = await Promise.all([boss.context().waitForEvent('page'), boss.getByRole('link', { name: '产品目录' }).click()]);
+  await catalog.goto('/print/catalog?currency=USD');
+  await expect(catalog.getByText('USD 3.35')).toBeVisible();
+  if (SHOTS) await catalog.locator('.sheet').screenshot({ path: `${SHOTS}/产品目录.png` });
+  await catalog.close();
+  await boss.goto('/products?q=TB-750');
 });
 
 test('业务员新建报价单:选客户带出条件,实时算合计', async () => {
@@ -309,6 +317,22 @@ test('老板登记定金,业务员看得到还差多少', async () => {
   await expect(drawer(sales).getByText('TT-0001')).toBeVisible();
   await expect(button(sales, '登记收款')).toHaveCount(0);
   await sales.getByRole('tab', { name: '内容' }).click();
+});
+
+test('订单附件:上传客户订单 PDF 和图片', async () => {
+  await sales.goto('/orders');
+  await sales.getByRole('row', { name: /Nordwind/ }).first().click();
+  await sales.getByRole('tab', { name: '附件' }).click();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await drawer(sales).locator('input[type=file]').setInputFiles([
+    { name: 'PO-7788.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') },
+    { name: '唛头.png', mimeType: 'image/png', buffer: png },
+  ]);
+  await expect(drawer(sales).getByText('PO-7788.pdf')).toBeVisible();
+  await expect(drawer(sales).getByRole('img', { name: '唛头.png' })).toBeVisible();
+  await shot(sales, '订单附件');
+  const [file] = await Promise.all([sales.waitForEvent('download'), drawer(sales).getByText('PO-7788.pdf').click()]);
+  expect(file.suggestedFilename()).toBe('PO-7788.pdf');
 });
 
 test('复制订单,上次的价格点一下填进来', async () => {

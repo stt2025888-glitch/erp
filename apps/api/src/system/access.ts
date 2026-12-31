@@ -36,7 +36,7 @@ const userView = {
   createdAt: true,
   department: { select: { nameZh: true, nameEn: true } },
   roles: { select: { role: { select: { id: true, code: true, nameZh: true, nameEn: true, permissions: true } } } },
-  _count: { select: { customers: true } },
+  _count: { select: { customers: true, inquiries: { where: { customerId: null, status: { not: 'VOID' } } } } },
 } as const;
 
 /** 有敏感权限的角色,以及用着这种角色的账号,只有老板能动 */
@@ -64,6 +64,8 @@ export class AccessService {
       roles: roles.map((r) => r.role),
       restricted: isRestricted(...roles.map((r) => r.role)),
       customerCount: _count.customers,
+      // 还没有客户资料的询盘;有客户的跟着客户走
+      inquiryCount: _count.inquiries,
     }));
   }
 
@@ -211,7 +213,7 @@ export class AccessService {
     });
   }
 
-  /** 把一个人负责的客户全部交给另一个人。客户的报价和订单跟着换人看 */
+  /** 把一个人负责的客户,和还没有客户资料的询盘,全部交给另一个人。客户的报价和订单跟着换人看 */
   async handover(actor: Actor, id: string, body: unknown) {
     const { toUserId } = parse(handoverSchema, body);
     if (toUserId === id) throw fieldError('toUserId', 'handoverSelf');
@@ -230,7 +232,12 @@ export class AccessService {
           select: { id: true, code: true, name: true },
           orderBy: { code: 'asc' },
         });
-        if (customers.length === 0) return { moved: 0 };
+        const inquiries = await tx.inquiry.updateManyAndReturn({
+          where: { ownerId: id, customerId: null, status: { not: 'VOID' } },
+          data: { ownerId: toUserId, version: { increment: 1 } },
+          select: { id: true, code: true, companyName: true },
+        });
+        if (customers.length + inquiries.length === 0) return { moved: 0, inquiries: 0 };
         await tx.customer.updateMany({
           where: { id: { in: customers.map((c) => c.id) } },
           data: { ownerId: toUserId, version: { increment: 1 } },
@@ -245,15 +252,26 @@ export class AccessService {
             action: 'UPDATE',
             changes: { ownerId: [from.name, to.name] as [string, string] },
           })),
+          ...inquiries.map((q) => ({
+            entity: 'inquiries' as const,
+            entityId: q.id,
+            label: `${q.code} ${q.companyName}`,
+            action: 'UPDATE',
+            changes: { ownerId: [from.name, to.name] as [string, string] },
+          })),
           {
             entity: 'users',
             entityId: id,
             label: from.username,
             action: 'HANDOVER',
-            changes: { customerCount: [customers.length, 0], toUserId: [null, to.name] },
+            changes: {
+              ...(customers.length && { customerCount: [customers.length, 0] as [number, number] }),
+              ...(inquiries.length && { inquiryCount: [inquiries.length, 0] as [number, number] }),
+              toUserId: [null, to.name],
+            },
           },
         );
-        return { moved: customers.length };
+        return { moved: customers.length, inquiries: inquiries.length };
       },
       { timeout: 30_000 },
     );

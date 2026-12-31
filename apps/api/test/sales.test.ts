@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { standardPrice } from '@erp/shared';
+import { marginPercentOf, priceForMargin, standardPrice } from '@erp/shared';
 import { customer, product, useApp, type Client, type Json } from './helpers.js';
 
 const app = useApp();
@@ -642,6 +642,19 @@ describe('标准售价和客户货号', () => {
     expect((await set(app.boss, randomUUID(), [])).status).toBe(404);
     ok(await set(app.boss, p.id, [], version));
 
+    // 利润率:成本 14 元,汇率 7。30% → 14 ÷ 0.7 ÷ 7 = 2.857142…,向上取整
+    expect(priceForMargin({ cost: '14', rate: '7', marginPercent: '30' })).toBe('2.8572');
+    expect(priceForMargin({ cost: '14', rate: '7', marginPercent: '0' })).toBe('2');
+    expect([marginPercentOf({ cost: '14', rate: '7', unitPrice: '2.8572' }), marginPercentOf({ cost: '14', rate: '7', unitPrice: '1.6' })]).toEqual(['30', '-25']);
+    await setCost(p, '14');
+    expect(ok(await finance.get(`/product-prices/${p.id}/cost`))).toMatchObject({ baseCurrencyCode: 'CNY', cost: '14', rates: { CNY: '1', USD: expect.any(String) } });
+    expect((await sales.get(`/product-prices/${p.id}/cost`)).status).toBe(403);
+
+    const catalog = ok(await sales.get(`/product-prices/catalog?currencyCode=USD&q=${p.code}`));
+    expect(catalog.items).toMatchObject([{ code: p.code, tiers: [] }]);
+    expect(JSON.stringify(catalog)).not.toMatch(/cost/i);
+    expect((await shipping.get('/product-prices/catalog')).status).toBe(403);
+
     expect(standardPrice([tier('100', '3.1'), tier('1000', '2.8')], '99.5')).toBeNull();
     expect(standardPrice([tier('100', '3.1'), tier('1000', '2.8')], '999')).toBe('3.1');
     expect(standardPrice([tier('100', '3.1'), tier('1000', '2.8')], '1000.0')).toBe('2.8');
@@ -713,6 +726,37 @@ describe('样品单', () => {
     expect(fieldCode(await sales.post('/samples', await item({ quantity: '1.5' })), 'items.0.quantity')).toBe('scale');
     expect(fieldCode(await sales.post('/samples', await item({ unitCode: 'NOPE' })), 'items.0.unitCode')).toBe('reference');
     expect(fieldCode(await sales.post('/samples', await sample({ items: [] })), 'items')).toBe('required');
+  });
+});
+
+describe('附件', () => {
+  it('按内容判断格式;能看单据就能看,能改才能加;移除后看不到,内容不能删', async () => {
+    const doc = await effective('orders');
+    const pdf = Buffer.from('%PDF-1.4 test');
+    const send = (who: Client, name: string, content: Buffer, id = randomUUID(), kind = 'orders') =>
+      who.raw(`/sales-files/${kind}/${doc.id}?${new URLSearchParams({ id, name })}`, content);
+    const id = randomUUID();
+    expect((await Promise.all([send(sales, '客户订单.pdf', pdf, id), send(sales, '客户订单.pdf', pdf, id)])).map((r) => r.status)).toEqual([201, 201]);
+    const office = (inside: string) => Buffer.from(`PK\x03\x04 [Content_Types].xml ${inside}`, 'latin1');
+    ok(await send(sales, '唛头.xlsx', office('xl/workbook.xml')));
+    for (const bad of [Buffer.from('<html>'), office('xl/workbook.xml vbaProject.bin'), office('a.txt')]) {
+      expect((await send(sales, 'x.pdf', bad)).body.code).toBe('salesFileType');
+    }
+    const list = ok(await finance.get(`/sales-files/orders/${doc.id}`));
+    expect(list.map((f: Json) => f.name)).toEqual(['客户订单.pdf', '唛头.xlsx']);
+    expect(JSON.stringify(list)).not.toContain('content');
+    expect((await send(finance, 'a.pdf', pdf)).status).toBe(403);
+    expect([(await other.get(`/sales-files/orders/${doc.id}`)).status, (await other.get(`/sales-files/orders/${doc.id}/${id}`)).status, (await send(other, 'a.pdf', pdf)).status]).toEqual([404, 404, 404]);
+    expect([(await sales.get(`/sales-files/quotations/${doc.id}`)).status, (await sales.get(`/sales-files/x/${doc.id}`)).status]).toEqual([404, 404]);
+    expect((await sales.get(`/sales-files/orders/${doc.id}/${id}`)).status).toBe(200);
+
+    ok(await sales.post(`/sales-files/orders/${doc.id}/${id}/remove`, {}));
+    expect((await sales.get(`/sales-files/orders/${doc.id}/${id}`)).status).toBe(404);
+    expect((await sales.post(`/sales-files/orders/${doc.id}/${id}/remove`, {})).status).toBe(404);
+    await expect(app.db.salesFile.delete({ where: { id } })).rejects.toThrow(/locked/);
+    expect(ok(await sales.get(`/sales/orders/${doc.id}/history`)).slice(0, 3).map((h: Json) => h.action)).toEqual(['FILE_REMOVE', 'FILE_ADD', 'FILE_ADD']);
+    ok(await act('orders', doc, 'VOID', sales, '取消'));
+    expect((await send(sales, 'a.pdf', pdf)).body.code).toBe('salesStatus');
   });
 });
 

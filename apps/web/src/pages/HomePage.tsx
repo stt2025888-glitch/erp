@@ -45,6 +45,7 @@ export function HomePage() {
       <Entries />
       {me.isBoss && <Preparation />}
       <Business />
+      {/* 左边是要做的事;右边是目标、仓库和车间的事、动态和汇率。没有权限或没有内容的那一栏自动收起 */}
       <div className="home-grid">
         <div className="home-side">
           <Approvals />
@@ -56,15 +57,15 @@ export function HomePage() {
           <OverdueReceivables />
           <Deposits />
           <OverduePayables />
-          <Recent />
+          <PurchaseTodo />
+          <QualityTodo />
+          <Drafts />
         </div>
         <div className="home-side">
           <Target />
-          <PurchaseTodo />
           <WarehouseTodo />
           <LateProduction />
-          <QualityTodo />
-          <Drafts />
+          <Recent />
           <Rates />
         </div>
       </div>

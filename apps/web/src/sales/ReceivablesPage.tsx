@@ -8,7 +8,7 @@ import { api, type Row } from '../api';
 import { ExportButton } from '../ExportButton';
 import { errorText, useI18n } from '../i18n';
 import { EmptyList, grouped, PageHead, TitleCell } from '../ui';
-import { CustomerSelect, SalesStatusTag } from './common';
+import { CustomerSelect, localToday, SalesStatusTag } from './common';
 
 const PAGE_SIZE = 20;
 

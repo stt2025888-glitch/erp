@@ -619,6 +619,7 @@ model SalesDocument {
   losses            QuotationLoss[]
 
   inquiries Inquiry[]
+  files     SalesFile[]
 
   @@index([kind, date])
   @@index([customerId])
@@ -1640,4 +1641,22 @@ model Inquiry {
   @@index([customerId])
   @@index([ownerId])
   @@index([quotationId])
+}
+
+// 报价单和订单的附件。移除只是不再显示,内容保留
+model SalesFile {
+  id            String        @id @db.Uuid
+  documentId    String        @db.Uuid
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String        @db.Uuid
+  createdByName String
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  removedAt     DateTime?     @db.Timestamptz(3)
+  removedByName String        @default("")
+  document      SalesDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([documentId, createdAt])
 }
