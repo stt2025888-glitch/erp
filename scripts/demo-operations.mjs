@@ -57,22 +57,25 @@ const C = Object.fromEntries(
     exemple: 'Exemple Maison SARL', sampleuk: 'Sample & Sons Ltd', siam: 'Siam Demo Trading Co., Ltd.', lion: 'Lion City Sample Pte. Ltd.',
   }).map(([key, name]) => [key, pick(customers, 'name', name)]),
 );
-// 常备的辅料:填了安全库存,低于这个数量就列进缺料
-await add('products', { type: 'PACKAGING', nameZh: '珍珠棉护角', nameEn: 'EPE corner protector', spec: '50 × 50 × 5 mm', unitCode: 'PCS', minStock: '5000' }, boss);
-await add('products', { type: 'PACKAGING', nameZh: '封箱胶带', nameEn: 'Packing tape', spec: '60 mm × 100 m', unitCode: 'PCS', minStock: '200' }, boss);
 const sellerOf = (key) => as[['north', 'harbor', 'sampleuk', 'siam'].includes(key) ? 'sales1' : 'sales2'];
+
 const S = Object.fromEntries(
   Object.entries({ steel: '示例不锈钢材料行', plastic: '示例塑胶制品厂', carton: '示例纸箱包装厂', textile: '示例纺织厂', coating: '示例喷涂加工厂', printing: '示例印刷加工厂' })
     .map(([key, name]) => [key, pick(suppliers, 'name', name).id]),
 );
+const shelf = (warehouse, code) => locations.find((l) => l.code === code && l.warehouseId === pick(warehouses, 'nameZh', warehouse).id).id;
+const [RAW, SEMI, GOODS, GOODS2] = [shelf('原料仓', 'A-01-01'), shelf('原料仓', 'B-01-01'), shelf('成品仓', 'A-01-01'), shelf('成品仓', 'B-01-02')];
+
+// ── 以上只查找;要用的资料有一样找不到,就什么都不会写 ──
+// 常备的辅料:填了安全库存,低于这个数量就列进缺料
+await add('products', { type: 'PACKAGING', nameZh: '珍珠棉护角', nameEn: 'EPE corner protector', spec: '50 × 50 × 5 mm', unitCode: 'PCS', minStock: '5000' }, boss);
+await add('products', { type: 'PACKAGING', nameZh: '封箱胶带', nameEn: 'Packing tape', spec: '60 mm × 100 m', unitCode: 'PCS', minStock: '200' }, boss);
 for (const [key, name, nameEn] of [['cups', '示例杯壶制造厂', 'Sample Drinkware Factory'], ['appliance', '示例小家电厂', 'Sample Appliance Factory']]) {
   S[key] = suppliers.find((x) => x.name === name)?.id ?? await add('suppliers', {
     name, nameEn, isMaterial: true, isSubcontract: false, leadTimeDays: 20, country: 'CN', currencyCode: 'CNY', address: '示例市工业区',
     contacts: [{ id: id(), name: '示例联系人', title: '销售', email: `${key}@example.com`, phone: '000-0000' }],
   }, as.purchase);
 }
-const shelf = (warehouse, code) => locations.find((l) => l.code === code && l.warehouseId === pick(warehouses, 'nameZh', warehouse).id).id;
-const [RAW, SEMI, GOODS, GOODS2] = [shelf('原料仓', 'A-01-01'), shelf('原料仓', 'B-01-01'), shelf('成品仓', 'A-01-01'), shelf('成品仓', 'B-01-02')];
 
 // ── 过去一年的汇率,每月一次 ──
 const RATE = { USD: 7.08, EUR: 8.2, GBP: 9.5, THB: 0.217 };
