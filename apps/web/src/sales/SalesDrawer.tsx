@@ -9,6 +9,7 @@ import { api, newId, useCan, type Row } from '../api';
 import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
+import { grouped } from '../ui';
 import { CreditLine, localToday, Reasons, SalesStatusTag } from './common';
 import { LossModal } from './LossModal';
 import { Receipts } from './Receipts';
@@ -137,6 +138,7 @@ export function SalesDrawer({
         <>
           <p>{t(`sales.${name}Text` as Key)}</p>
           {action === 'SUBMIT' && <SameRef rows={row!.sameRef} />}
+          {action === 'COMPLETE' && <Unpaid id={row!.id} />}
         </>
       ),
       okText: t(`sales.${name}` as Key),
@@ -417,6 +419,14 @@ export function SalesDrawer({
       {note && <NoteModal request={note} onClose={() => setNote(null)} send={(text) => setStatus(note.action, text)} />}
     </Drawer>
   );
+}
+
+/** 标为完成前提醒还有多少钱没收到,因为完成后不再占用信用额度 */
+function Unpaid({ id }: { id: string }) {
+  const { t } = useI18n();
+  const { data } = useQuery({ queryKey: ['sales', 'receipts', id], queryFn: () => api('GET', `/sales-receipts/order/${id}`) });
+  if (!data || compareDecimal(data.received, data.total) >= 0) return null;
+  return <Alert type="warning" showIcon title={t('sales.completeUnpaid', { amount: `${grouped(data.outstanding)} ${data.currencyCode}` })} />;
 }
 
 /** 同一个客户的订单号已经用在别的订单上 */

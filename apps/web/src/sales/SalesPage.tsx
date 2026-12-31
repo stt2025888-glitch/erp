@@ -192,6 +192,9 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
                     {kind === 'quotations' && r.status === 'EFFECTIVE' && r.orderCount === 0 && !r.lossReason && r.validUntil < today && (
                       <span className="code-chip">{t('sales.expired')}</span>
                     )}
+                    {kind === 'orders' && r.status === 'EFFECTIVE' && r.deliveryDate && r.deliveryDate < today && (
+                      <span className="code-chip warn">{t('sales.late')}</span>
+                    )}
                   </span>
                 ),
               },
