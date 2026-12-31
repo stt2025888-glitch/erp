@@ -786,8 +786,9 @@ describe('询盘', () => {
     expect(saved).toMatchObject({ companyName: c.name, customerCode: c.code });
     const id = randomUUID();
     const results = await Promise.all([quote(2, id), quote(2, id), quote(2)]);
-    expect(results.map((r) => r.status).sort()).toEqual([200, 200, 409]);
     const made = await app.db.inquiry.findUniqueOrThrow({ where: { id: input.id } });
+    // 哪一个先到都可能:先到的那个 id 重复提交也算成功,另一个 id 得到 conflict
+    expect(results.map((r) => r.status)).toEqual(made.quotationId === id ? [200, 200, 409] : [409, 409, 200]);
     expect(await app.db.salesDocument.count({ where: { customerId: c.id } })).toBe(1);
     expect(made).toMatchObject({ status: 'QUOTED', version: 3 });
     const doc = ok(await sales.get(`/sales/quotations/${made.quotationId}`));
