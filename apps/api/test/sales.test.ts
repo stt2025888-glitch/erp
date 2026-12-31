@@ -718,6 +718,26 @@ describe('附件', () => {
 describe('询盘', () => {
   const inquiry = (extra: Json = {}) => ({ id: randomUUID(), date: '2026-01-05', replyBy: '2026-01-06', companyName: `Neu ${randomUUID().slice(0, 6)}`, contact: 'a@b.example', need: '保温杯 5000 个', ...extra });
 
+  it('询盘和样品单也能放附件,只有看得到的人能打开,作废后不能再加', async () => {
+    const input = inquiry();
+    ok(await sales.post('/inquiries', input));
+    const base = `/sales-files/inquiries/${input.id}`;
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const id = randomUUID();
+    const send = (who: Client, at = base, fileId = id) => who.raw(`${at}?${new URLSearchParams({ id: fileId, name: '名片.png' })}`, png);
+    expect((await Promise.all([send(sales), send(sales)])).map((r) => r.status)).toEqual([201, 201]);
+    expect(ok(await sales.get(base))).toMatchObject([{ id, name: '名片.png', mime: 'image/png' }]);
+    expect([(await sales.get(`${base}/${id}`)).status, (await other.get(`${base}/${id}`)).status, (await finance.get(base)).status]).toEqual([200, 404, 403]);
+    // 换一种单据的网址也拿不到
+    expect([(await sales.get(`/sales-files/samples/${input.id}/${id}`)).status, (await send(sales, `/sales-files/samples/${input.id}`, randomUUID())).status]).toEqual([404, 404]);
+    expect(ok(await sales.get(`/inquiries/${input.id}/history`))[0]).toMatchObject({ action: 'FILE_ADD', changes: { file: [null, '名片.png'] } });
+    await expect(app.db.recordFile.delete({ where: { id } })).rejects.toThrow(/locked/);
+    ok(await sales.post(`${base}/${id}/remove`, {}));
+    expect(ok(await sales.get(base))).toEqual([]);
+    ok(await sales.post(`/inquiries/${input.id}/void`, { version: 1, reason: 'x' }));
+    expect((await send(sales, base, randomUUID())).body.code).toBe('salesStatus');
+  });
+
   it('还没有客户时先登记,选好客户才能做报价单;重复点击只做一张', async () => {
     const input = inquiry({ reference: 'RFQ-9' });
     const twice = await Promise.all([sales.post('/inquiries', input), sales.post('/inquiries', input)]);

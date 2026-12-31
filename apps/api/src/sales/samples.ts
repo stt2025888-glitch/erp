@@ -279,7 +279,7 @@ export class SamplesService {
     });
   }
 
-  private async find(client: Db | Tx, actor: Actor, id: string) {
+  async find(client: Db | Tx, actor: Actor, id: string) {
     if (!idField().safeParse(id).success) throw notFound();
     const row = await client.sample.findFirst({ where: { id, customer: ownerScope(actor, 'customer') } });
     if (!row) throw notFound();

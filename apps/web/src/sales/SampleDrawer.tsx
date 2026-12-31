@@ -12,6 +12,7 @@ import { SourceSelect } from '../master/fields';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 import { grouped, Info } from '../ui';
 import { DateItem, localToday, type CustomerOption } from './common';
+import { SalesFiles } from './SalesFiles';
 import { SampleStatusTag } from './SamplesPage';
 
 const COURIERS = ['DHL', 'FedEx', 'UPS', 'TNT', 'SF Express', 'EMS', 'Aramex'];
@@ -165,6 +166,7 @@ export function SampleDrawer({
           <Tabs
             items={[
               { key: 'details', label: t('ui.details'), children: <SampleView row={row} onOpen={onOpen} /> },
+              { key: 'files', label: t('sales.files'), children: <SalesFiles kind="samples" row={row} canEdit={canEdit} /> },
               { key: 'history', label: t('ui.history'), children: <History id={row.id} /> },
             ]}
           />

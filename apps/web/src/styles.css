@@ -561,6 +561,10 @@ small.rate-stale { color: #96660f; }
 .catalog-photo img { width: 100%; height: 100%; object-fit: contain; }
 .catalog section > b { font-size: 14px; }
 .catalog dl { margin-top: 2mm; padding-top: 2mm; border-top: 1px solid #dde4ec; }
+@media screen and (max-width: 700px) {
+  .sheet { padding: 6mm; }
+  .catalog { grid-template-columns: minmax(0, 1fr); }
+}
 .catalog-pick { position: absolute; top: 5mm; right: 5mm; z-index: 1; }
 
 @media print {

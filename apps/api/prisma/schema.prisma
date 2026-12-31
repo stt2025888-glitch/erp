@@ -683,6 +683,7 @@ model Sample {
   customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
   previous      Sample?   @relation("again", fields: [previousId], references: [id], onDelete: Restrict)
   next          Sample[]  @relation("again")
+  files         RecordFile[]
 
   @@index([customerId])
   @@index([status, sentDate])
@@ -945,6 +946,7 @@ model Inquiry {
   customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: Restrict)
   owner         User           @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   quotation     SalesDocument? @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  files         RecordFile[]
 
   @@index([status, replyBy])
   @@index([customerId])
@@ -968,4 +970,25 @@ model SalesFile {
   document      SalesDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
 
   @@index([documentId, createdAt])
+}
+
+// 询盘和样品单的附件,例如名片、客户图纸、样品照片。每个只属于其中一张(CHECK)。移除只是不再显示
+model RecordFile {
+  id            String    @id @db.Uuid
+  inquiryId     String?   @db.Uuid
+  sampleId      String?   @db.Uuid
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  removedAt     DateTime? @db.Timestamptz(3)
+  removedByName String    @default("")
+  inquiry       Inquiry?  @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
+  sample        Sample?   @relation(fields: [sampleId], references: [id], onDelete: Restrict)
+
+  @@index([inquiryId, createdAt])
+  @@index([sampleId, createdAt])
 }

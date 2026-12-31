@@ -13,6 +13,7 @@ import { owners } from '../master/pages';
 import { RemoteSelect } from '../RemoteSelect';
 import { Info } from '../ui';
 import { DateItem, localToday, type CustomerOption } from './common';
+import { SalesFiles } from './SalesFiles';
 import { InquiryStatusTag } from './InquiriesPage';
 
 const CUSTOMERS = '/inquiries/options/customers';
@@ -155,6 +156,7 @@ export function InquiryDrawer({ id, onOpen, onClose }: { id: string | null; onOp
           <Tabs
             items={[
               { key: 'details', label: t('ui.details'), children: <InquiryView row={row} canEdit={canEdit} /> },
+              { key: 'files', label: t('sales.files'), children: <SalesFiles kind="inquiries" row={row} canEdit={canEdit} /> },
               { key: 'history', label: t('ui.history'), children: <History id={row.id} /> },
             ]}
           />

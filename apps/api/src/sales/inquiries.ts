@@ -233,7 +233,7 @@ export class InquiriesService {
     });
   }
 
-  private async find(client: Db | Tx, actor: Actor, id: string) {
+  async find(client: Db | Tx, actor: Actor, id: string) {
     if (!idField().safeParse(id).success) throw notFound();
     const row = await client.inquiry.findFirst({ where: { AND: [{ id }, scope(actor)] }, include: full });
     if (!row) throw notFound();
