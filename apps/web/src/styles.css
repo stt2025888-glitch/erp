@@ -421,8 +421,9 @@ a.bar:hover { background: #f6f9fd; }
 
 .home-grid h2, .prepare h2 { font-size: 16px; font-weight: 600; margin: 0; }
 .home-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 18px; align-items: start; }
-.home-grid > .home-side:only-child { grid-column: 1 / -1; }
-.home-side { display: grid; gap: 18px; }
+.home-grid:has(> .home-side:empty) { grid-template-columns: minmax(0, 1fr); }
+.home-side:empty { display: none; }
+.home-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .home-grid .panel-pad { padding: 20px 22px 12px; }
 .home-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .home-head a { font-size: 13px; text-decoration: none; }

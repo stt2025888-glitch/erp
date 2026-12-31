@@ -39,11 +39,10 @@ export function HomePage() {
       </section>
       <Entries />
       {me.isBoss && <Preparation />}
+      {/* 左边是要做的事,右边是看的;没有权限或没有内容的那一栏自动收起 */}
       <div className="home-grid">
-        <Recent />
         <div className="home-side">
           <Approvals />
-          <Target />
           <Inquiries />
           <ToContact />
           <WaitingSamples />
@@ -51,6 +50,10 @@ export function HomePage() {
           <SalesDue />
           <QualityTodo />
           <Drafts />
+        </div>
+        <div className="home-side">
+          <Target />
+          <Recent />
           <Rates />
         </div>
       </div>
