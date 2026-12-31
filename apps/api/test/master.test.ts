@@ -201,10 +201,13 @@ describe('各资料的规则', () => {
     expect((await sales.patch(`/master/customers/${free.id}`, { version: 1, currencyCode: 'USD' })).status).toBe(200);
   });
 
-  it('负责人必须看得到客户;原来的负责人可以保留', async () => {
+  it('负责人必须是业务人员;原来的负责人可以保留', async () => {
     const [sales, warehouse] = [await app.as('SALES'), await app.as('WAREHOUSE')];
     const bad = await app.boss.post('/master/customers', { id: randomUUID(), ...customer(warehouse.userId) });
     expect(fieldCode(bad, 'ownerId')).toBe('ownerNoAccess');
+    // 财务看得到客户,但不做报价和订单
+    const finance = await app.as('FINANCE');
+    expect(fieldCode(await app.boss.post('/master/customers', { id: randomUUID(), ...customer(finance.userId) }), 'ownerId')).toBe('ownerNoAccess');
     const row = await app.boss.make('customers', customer(sales.userId));
     const move = await app.boss.patch(`/master/customers/${row.id}`, { version: 1, ownerId: warehouse.userId });
     expect(fieldCode(move, 'ownerId')).toBe('ownerNoAccess');
