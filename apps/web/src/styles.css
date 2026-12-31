@@ -621,6 +621,7 @@ small.rate-stale { color: #96660f; }
 
 /* 收款 */
 small.block { display: block; }
+.related-new { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
 small.late { color: #b0452f; }
 .voided td { color: var(--soft); text-decoration: line-through; }
 .voided td:nth-last-child(-n+2) { text-decoration: none; }

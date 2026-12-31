@@ -189,6 +189,8 @@ test('业务员新建报价单:选客户带出条件,实时算合计', async () 
   await expect(drawer(sales).getByLabel('客户联系人')).toHaveValue('Anna Keller');
   await expect(drawer(sales).getByLabel('收货地址')).toHaveValue(/Hafenstrasse 12/);
   await pick(sales, '装运港', 'CNNGB');
+  await button(sales, '30 天后').click();
+  await expect(drawer(sales).getByLabel('有效期至')).not.toHaveValue('');
   await date(sales, '有效期至', '2099-01-31');
   await pick(sales, '产品', 'TB-750');
   await drawer(sales).getByLabel('数量', { exact: true }).fill('5000');
@@ -411,6 +413,9 @@ test('客户和产品资料里看到往来', async () => {
   await expect(statement.getByRole('row', { name: /^BALANCE USD/ })).toBeVisible();
   if (SHOTS) await statement.locator('.sheet').screenshot({ path: `${SHOTS}/对账单.png` });
   await statement.close();
+  await button(sales, '新建报价单').click();
+  await expect(sales).toHaveURL(/\/quotations\?open=new/);
+  await expect(drawer(sales).getByLabel('收货地址')).toHaveValue(/Hafenstrasse 12/);
   await boss.goto('/products?q=TB-750');
   await boss.getByText('TB-750').first().click();
   await boss.getByRole('tab', { name: '往来' }).click();
@@ -540,6 +545,7 @@ test('样品单:登记、寄出、客户反馈、再寄一次', async () => {
   await modal.getByLabel('反馈内容').fill('杯盖太松，请改紧一点');
   await modal.getByRole('button', { name: '保存' }).click();
   await expect(drawer(sales).getByText('杯盖太松，请改紧一点')).toBeVisible();
+  await expect(drawer(sales).getByRole('link', { name: '查物流' })).toHaveAttribute('href', /17track\.net\/\?nums=1234567890$/);
   await shot(sales, '样品单');
   const [slip] = await Promise.all([sales.context().waitForEvent('page'), drawer(sales).getByRole('link', { name: /打印$/ }).click()]);
   await expect(slip.getByText('SAMPLE DELIVERY NOTE')).toBeVisible();
@@ -552,6 +558,23 @@ test('样品单:登记、寄出、客户反馈、再寄一次', async () => {
   await button(sales, '保存').click();
   await expect(drawer(sales).getByText(/^SP\d{6}-002 Nordwind/)).toBeVisible();
   await expect(drawer(sales).getByText('上一次：')).toBeVisible();
+
+  // 这次满意了:直接去做报价单,客户、交易条件和产品都带过来
+  await button(sales, '登记寄出').click();
+  await modal.getByLabel('快递公司').fill('DHL');
+  await modal.getByLabel('快递单号').fill('1234567891');
+  await modal.getByRole('button', { name: '保存' }).click();
+  await button(sales, '登记客户反馈').click();
+  await modal.getByText('客户满意', { exact: true }).click();
+  await modal.getByRole('button', { name: '保存' }).click();
+  await button(sales, '做报价单').click();
+  await expect(drawer(sales).getByLabel('客户联系人')).toHaveValue('Anna Keller');
+  await expect(drawer(sales).getByText('TB-750')).toBeVisible();
+  await expect(drawer(sales).getByLabel('内部备注')).toHaveValue(/^样品 SP\d{6}-002 客户已确认$/);
+  await drawer(sales).getByLabel('数量', { exact: true }).fill('100');
+  await drawer(sales).getByLabel('单价').fill('3.6');
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('360 USD');
+  await shot(sales, '样品转报价');
   await sales.goto('/samples?status=ALL');
   await expect(sales.locator('.ant-table-row')).toHaveCount(2);
   await shot(sales, '样品列表');

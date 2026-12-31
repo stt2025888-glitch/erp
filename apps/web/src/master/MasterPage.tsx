@@ -464,7 +464,7 @@ function RecordDrawer({
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
               : []),
             ...(resource === 'customers' || resource === 'products'
-              ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} /> }]
+              ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> }]
               : []),
             { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id!} /> },
           ]}

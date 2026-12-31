@@ -3,7 +3,7 @@ import { PrinterOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Modal, Radio, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { compareDecimal, salesSchema, text, type AuditEntry, type BomProduct, type SalesAction, type SalesKind } from '@erp/shared';
 import { api, newId, useCan, useMe, type Row } from '../api';
 import { AuditTable, Changes } from '../AuditTable';
@@ -25,6 +25,13 @@ interface NoteRequest {
   title: string;
   text?: string;
   required: boolean;
+}
+
+/** 从别的页面带内容来新建,例如客户满意的样品 */
+export interface SalesStart {
+  customerId: string;
+  products: BomProduct[];
+  internalNote?: string;
 }
 
 export function SalesDrawer({
@@ -60,7 +67,9 @@ export function SalesDrawer({
   const [orderId] = useState(newId);
   const [copyId] = useState(newId);
   const [changeId, setChangeId] = useState(newId);
-  const [known, setKnown] = useState<Record<string, BomProduct>>({});
+  const { state } = useLocation() as { state: { start?: SalesStart } | null };
+  const start = id === null ? state?.start : undefined;
+  const [known, setKnown] = useState<Record<string, BomProduct>>(() => Object.fromEntries((start?.products ?? []).map((p) => [p.id, p])));
   const { submit, busy, failure, clearFailure, clearErrors } = useSubmit(form);
   const act = useAction();
   const path = `/sales/${kind}/${id}`;
@@ -260,7 +269,18 @@ export function SalesDrawer({
         form={form}
         layout="vertical"
         initialValues={
-          id === null ? { date: localToday(), discount: '0', tolerancePercent: '0', lines: [{ id: newId() }], charges: [], remark: company[kind === 'orders' ? 'orderRemark' : 'quotationRemark'] } : undefined
+          id === null
+            ? {
+                date: localToday(),
+                customerId: start?.customerId,
+                internalNote: start?.internalNote,
+                discount: '0',
+                tolerancePercent: '0',
+                lines: start?.products.length ? start.products.map((p) => ({ id: newId(), productId: p.id })) : [{ id: newId() }],
+                charges: [],
+                remark: company[kind === 'orders' ? 'orderRemark' : 'quotationRemark'],
+              }
+            : undefined
         }
         onFinish={save}
         onValuesChange={(changed: Row) => {
@@ -279,10 +299,14 @@ export function SalesDrawer({
         <SalesForm
           kind={kind}
           fixed={changing}
+          prefilled={Boolean(start)}
           doc={row}
           known={known}
           onKnown={(p) => setKnown((k) => ({ ...k, [p.id]: p }))}
-          onTouched={() => setDirty(true)}
+          onTouched={(changed) => {
+            setDirty(true);
+            if (changed) clearErrors(changed);
+          }}
         />
       </Form>
       {row && !dirty && !changing && <PackingLine packing={row.packing} lines={row.lines.length} />}

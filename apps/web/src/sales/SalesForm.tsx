@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
 import { INCOTERMS, multiply, salesTotals, standardPrice, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
 import { api, newId, useLookups, useMe, type Row } from '../api';
 import { ProductSelect } from '../bom/ProductSelect';
@@ -17,6 +18,7 @@ const isNumber = (v: unknown): v is string => typeof v === 'string' && /^\d{1,14
 export function SalesForm({
   kind,
   fixed,
+  prefilled,
   doc,
   known,
   onKnown,
@@ -24,16 +26,19 @@ export function SalesForm({
 }: {
   kind: SalesKind;
   fixed: boolean;
+  /** 客户是从别的页面带来的,打开时就要带出他的交易条件 */
+  prefilled: boolean;
   doc?: Row;
   known: Record<string, BomProduct>;
   onKnown: (p: BomProduct) => void;
-  /** 用按钮填进表单时不会触发 onValuesChange,要自己说有改动,否则没保存就能提交 */
-  onTouched: () => void;
+  /** 用按钮填进表单时不会触发 onValuesChange,要自己说有改动,否则没保存就能提交。传填了什么,就去掉那几格的红字 */
+  onTouched: (changed?: Row) => void;
 }) {
   const { t } = useI18n();
   const form = Form.useFormInstance();
   const customerId: string | undefined = Form.useWatch('customerId');
   const currency: string | undefined = Form.useWatch('currencyCode');
+  const date: string | undefined = Form.useWatch('date');
   const customer = useQuery({
     queryKey: ['options', 'customer', kind, customerId],
     queryFn: async () => (await api<CustomerOption[]>('GET', `/sales/${kind}/options/customers?id=${customerId}`))[0] ?? null,
@@ -57,6 +62,12 @@ export function SalesForm({
       shipTo: c.addresses[0] ? address(c.addresses[0]) : '',
       bankAccountId: null,
     });
+  const [filled, setFilled] = useState(!prefilled);
+  useEffect(() => {
+    if (filled || !customer) return;
+    pickCustomer(customer);
+    setFilled(true);
+  }, [filled, customer]);
   const bankOptions = (selected?: string | null) =>
     (banks ?? [])
       .filter((b) => b.id === selected || (b.active && b.currencyCode === currency))
@@ -143,6 +154,23 @@ export function SalesForm({
               name={kind === 'quotations' ? 'validUntil' : 'deliveryDate'}
               label={kind === 'quotations' ? 'f.validUntil' : 'f.deliveryDate'}
               required
+              extra={
+                date &&
+                (kind === 'quotations' ? [15, 30, 60] : [30, 45, 60]).map((n) => (
+                  <Button
+                    key={n}
+                    type="link"
+                    size="small"
+                    onClick={() => {
+                      const value = { [kind === 'quotations' ? 'validUntil' : 'deliveryDate']: dayjs(date).add(n, 'day').format('YYYY-MM-DD') };
+                      form.setFieldsValue(value);
+                      onTouched(value);
+                    }}
+                  >
+                    {t('sales.inDays', { n })}
+                  </Button>
+                ))
+              }
             />
           </Col>
           {kind === 'orders' && (

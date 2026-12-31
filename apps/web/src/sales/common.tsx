@@ -68,6 +68,7 @@ export function DateItem({
   required,
   disabled,
   bare,
+  extra,
 }: {
   name: string | (string | number)[];
   label: Key;
@@ -75,6 +76,7 @@ export function DateItem({
   disabled?: boolean;
   /** 放在表格里时不显示标题 */
   bare?: boolean;
+  extra?: React.ReactNode;
 }) {
   const { t } = useI18n();
   return (
@@ -82,6 +84,7 @@ export function DateItem({
       name={name}
       label={bare ? undefined : t(label)}
       required={required}
+      extra={extra}
       getValueProps={(v?: string) => ({ value: v ? dayjs(v) : undefined })}
       normalize={(v: dayjs.Dayjs | null) => v?.format('YYYY-MM-DD') ?? null}
     >
