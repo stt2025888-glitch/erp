@@ -552,6 +552,23 @@ test('样品单:登记、寄出、客户反馈、再寄一次', async () => {
   await button(sales, '保存').click();
   await expect(drawer(sales).getByText(/^SP\d{6}-002 Nordwind/)).toBeVisible();
   await expect(drawer(sales).getByText('上一次：')).toBeVisible();
+
+  // 这次满意了:直接去做报价单,客户、交易条件和产品都带过来
+  await button(sales, '登记寄出').click();
+  await modal.getByLabel('快递公司').fill('DHL');
+  await modal.getByLabel('快递单号').fill('1234567891');
+  await modal.getByRole('button', { name: '保存' }).click();
+  await button(sales, '登记客户反馈').click();
+  await modal.getByText('客户满意', { exact: true }).click();
+  await modal.getByRole('button', { name: '保存' }).click();
+  await button(sales, '做报价单').click();
+  await expect(drawer(sales).getByLabel('客户联系人')).toHaveValue('Anna Keller');
+  await expect(drawer(sales).getByText('TB-750')).toBeVisible();
+  await expect(drawer(sales).getByLabel('内部备注')).toHaveValue(/^样品 SP\d{6}-002 客户已确认$/);
+  await drawer(sales).getByLabel('数量', { exact: true }).fill('100');
+  await drawer(sales).getByLabel('单价').fill('3.6');
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('360 USD');
+  await shot(sales, '样品转报价');
   await sales.goto('/samples?status=ALL');
   await expect(sales.locator('.ant-table-row')).toHaveCount(2);
   await shot(sales, '样品列表');

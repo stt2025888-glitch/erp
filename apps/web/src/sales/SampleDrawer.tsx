@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
 import { App, AutoComplete, Button, Col, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Row as GridRow, Skeleton, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router';
 import { SAMPLE_PAYERS, SAMPLE_RESULTS, sampleFeedbackSchema, sampleSchema, sampleSentSchema, type AuditEntry, type BomProduct } from '@erp/shared';
 import { api, newId, useCan, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
@@ -12,6 +13,7 @@ import { SourceSelect } from '../master/fields';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 import { grouped, Info } from '../ui';
 import { DateItem, localToday, type CustomerOption } from './common';
+import type { SalesStart } from './SalesDrawer';
 import { SalesFiles } from './SalesFiles';
 import { SampleStatusTag } from './SamplesPage';
 
@@ -38,7 +40,9 @@ export function SampleDrawer({
 }) {
   const { t } = useI18n();
   const { modal } = App.useApp();
-  const canEdit = useCan()('sample.edit');
+  const can = useCan();
+  const canEdit = can('sample.edit');
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(id === null);
   const [dirty, setDirty] = useState(false);
   const [step, setStep] = useState<Step | null>(null);
@@ -74,6 +78,14 @@ export function SampleDrawer({
     setLoaded(null);
     clearFailure();
     setEditing(false);
+  };
+  /** 客户满意了:带着客户和有产品资料的样品去做报价单 */
+  const quote = () => {
+    const products = (row!.items as Row[])
+      .filter((x) => x.productId)
+      .map((x) => ({ id: x.productId, code: x.productCode, nameZh: x.name, nameEn: x.nameEn, spec: x.spec, unitCode: x.unitCode, type: 'FINISHED', active: true }) as BomProduct);
+    const start: SalesStart = { customerId: row!.customerId, products, internalNote: t('sample.quoteNote', { code: row!.code }) };
+    void navigate('/quotations?open=new', { state: { start } });
   };
   const save = async (values: Row) => {
     const saved = await submit(sampleSchema, values, () =>
@@ -115,6 +127,7 @@ export function SampleDrawer({
                 )}
                 {canEdit && ['SENT', 'CLOSED'].includes(row.status) && <Button onClick={() => onAgain(row.id)}>{t('sample.again')}</Button>}
               </div>
+              {row.result === 'APPROVED' && can('quotation.edit') && <Button onClick={quote}>{t('inquiry.quote')}</Button>}
               {row.status !== 'VOID' && (
                 <Button icon={<PrinterOutlined />} href={`/print/sample/${row.id}`} target="_blank">
                   {t('sales.print')}

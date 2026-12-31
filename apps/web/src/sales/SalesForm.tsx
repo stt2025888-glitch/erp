@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ const isNumber = (v: unknown): v is string => typeof v === 'string' && /^\d{1,14
 export function SalesForm({
   kind,
   fixed,
+  prefilled,
   doc,
   known,
   onKnown,
@@ -24,6 +25,8 @@ export function SalesForm({
 }: {
   kind: SalesKind;
   fixed: boolean;
+  /** 客户是从别的页面带来的,打开时就要带出他的交易条件 */
+  prefilled: boolean;
   doc?: Row;
   known: Record<string, BomProduct>;
   onKnown: (p: BomProduct) => void;
@@ -57,6 +60,12 @@ export function SalesForm({
       shipTo: c.addresses[0] ? address(c.addresses[0]) : '',
       bankAccountId: null,
     });
+  const [filled, setFilled] = useState(!prefilled);
+  useEffect(() => {
+    if (filled || !customer) return;
+    pickCustomer(customer);
+    setFilled(true);
+  }, [filled, customer]);
   const bankOptions = (selected?: string | null) =>
     (banks ?? [])
       .filter((b) => b.id === selected || (b.active && b.currencyCode === currency))
