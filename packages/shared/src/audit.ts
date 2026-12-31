@@ -8,6 +8,7 @@ import type { ResourceKey } from './resources.js';
  */
 export const AUDIT_ACCESS = {
   customers: ['customer.view', 'customer.viewAll'],
+  inquiries: ['inquiry.view', 'customer.viewAll'],
   quotations: ['quotation.view', 'customer.viewAll'],
   orders: ['order.view', 'customer.viewAll'],
   samples: ['sample.view', 'customer.viewAll'],

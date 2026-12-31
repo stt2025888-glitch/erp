@@ -57,6 +57,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 
 /* ── 页面与卡片 ── */
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.page-head > div:first-child { margin-right: auto; }
 .page-head .muted { white-space: nowrap; }
 .page-head h1 { display: inline; font-size: 22px; line-height: 1.3; font-weight: 600; margin: 0 12px 0 0; letter-spacing: 0.2px; }
 .panel { background: #fff; border-radius: 14px; box-shadow: var(--card-shadow); overflow: clip; }

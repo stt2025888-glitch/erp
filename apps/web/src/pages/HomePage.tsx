@@ -44,6 +44,7 @@ export function HomePage() {
         <div className="home-side">
           <Approvals />
           <Target />
+          <Inquiries />
           <ToContact />
           <WaitingSamples />
           <Deposits />
@@ -163,7 +164,7 @@ function Head({ title, to }: { title: string; to: string }) {
 const target = (e: AuditEntry) => {
   if (e.entity in RESOURCES || e.entity === 'boms') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'quality-cases') return `/quality-cases?open=${e.entityId}`;
-  if (e.entity === 'quotations' || e.entity === 'samples' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
+  if (e.entity === 'quotations' || e.entity === 'samples' || e.entity === 'inquiries' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
   if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
@@ -253,6 +254,31 @@ function Target() {
     <section className="panel panel-pad">
       <Head title={t('target.home')} to="/sales-targets" />
       {shown.length === 1 ? line(shown[0]!.name, shown[0]!) : (own ? [own] : shown.slice(0, 5)).map((r) => line(r.name, r))}
+    </section>
+  );
+}
+
+/** 还没报价的询盘,最急的排前面 */
+function Inquiries() {
+  const { t } = useI18n();
+  const allowed = useCan()('inquiry.edit');
+  const list = useQuery({
+    queryKey: ['inquiries', 'home'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/inquiries?status=OPEN&pageSize=5'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('inquiry.home')} (${list.data.total})`} to="/inquiries" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/inquiries?open=${r.id}`}>
+          <TitleCell mark title={r.companyName} sub={r.need} />
+          <span className="push">
+            <DaysLeft date={r.replyBy} />
+          </span>
+        </Link>
+      ))}
     </section>
   );
 }

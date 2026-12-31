@@ -671,6 +671,79 @@ describe('样品单', () => {
   });
 });
 
+describe('询盘', () => {
+  const inquiry = (extra: Json = {}) => ({ id: randomUUID(), date: '2026-01-05', replyBy: '2026-01-06', companyName: `Neu ${randomUUID().slice(0, 6)}`, contact: 'a@b.example', need: '保温杯 5000 个', ...extra });
+
+  it('还没有客户时先登记,选好客户才能做报价单;重复点击只做一张', async () => {
+    const input = inquiry({ reference: 'RFQ-9' });
+    const twice = await Promise.all([sales.post('/inquiries', input), sales.post('/inquiries', input)]);
+    expect(twice.map((r) => r.status)).toEqual([201, 201]);
+    expect(ok(twice[0]!)).toMatchObject({ status: 'OPEN', ownerId: sales.userId, customerId: null });
+    const quote = (version: number, quotationId = randomUUID()) => sales.post(`/inquiries/${input.id}/quote`, { version, quotationId, date: today });
+    expect((await quote(1)).body.code).toBe('inquiryNoCustomer');
+
+    const c = await app.boss.make('customers', customer(sales.userId, { contacts: [], addresses: [] }));
+    const saved = ok(await sales.patch(`/inquiries/${input.id}`, { ...input, customerId: c.id, version: 1 }));
+    expect(saved).toMatchObject({ companyName: c.name, customerCode: c.code });
+    const id = randomUUID();
+    const results = await Promise.all([quote(2, id), quote(2, id), quote(2)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 200, 409]);
+    const made = await app.db.inquiry.findUniqueOrThrow({ where: { id: input.id } });
+    expect(await app.db.salesDocument.count({ where: { customerId: c.id } })).toBe(1);
+    expect(made).toMatchObject({ status: 'QUOTED', version: 3 });
+    const doc = ok(await sales.get(`/sales/quotations/${made.quotationId}`));
+    expect(doc).toMatchObject({ status: 'DRAFT', customerId: c.id, currencyCode: c.currencyCode, customerRef: 'RFQ-9' });
+    expect(doc.internalNote).toContain('保温杯 5000 个');
+
+    // 报价单作废后可以再做一张
+    expect((await quote(3)).body.code).toBe('salesStatus');
+    ok(await act('quotations', doc, 'VOID'));
+    ok(await quote(3));
+    expect(await app.db.salesDocument.count({ where: { customerId: c.id } })).toBe(2);
+    expect(ok(await sales.get(`/inquiries/${input.id}/history`)).map((h: Json) => h.action)).toEqual(['INQUIRY_QUOTE', 'INQUIRY_QUOTE', 'UPDATE', 'CREATE']);
+    await expect(app.db.inquiry.delete({ where: { id: input.id } })).rejects.toThrow(/locked/);
+  });
+
+  it('不报价要写原因,可以重新处理;过了回复日期单独列出', async () => {
+    const input = inquiry();
+    ok(await sales.post('/inquiries', input));
+    const late = async (day: string) => ok(await sales.get(`/inquiries?status=LATE&today=${day}&q=${encodeURIComponent(input.companyName)}`)).total;
+    expect([await late('2026-01-06'), await late('2026-01-07')]).toEqual([0, 1]);
+    const step = (name: string, version: number, body: Json = {}) => sales.post(`/inquiries/${input.id}/${name}`, { version, ...body });
+    expect(fieldCode(await step('close', 1, { closeReason: 'OTHER' }), 'note')).toBe('required');
+    ok(await step('close', 1, { closeReason: 'TOO_SMALL' }));
+    expect(await late('2026-01-07')).toBe(0);
+    expect((await sales.patch(`/inquiries/${input.id}`, { ...input, version: 2 })).body.code).toBe('salesStatus');
+    expect(ok(await step('reopen', 2))).toMatchObject({ status: 'OPEN', closeReason: null });
+    ok(await step('void', 3, { reason: '重复了' }));
+    expect((await step('reopen', 4)).body.code).toBe('salesStatus');
+  });
+
+  it('只看得到自己的;客户换了负责人就跟着换', async () => {
+    const input = inquiry();
+    ok(await sales.post('/inquiries', input));
+    expect((await other.get(`/inquiries/${input.id}`)).status).toBe(404);
+    expect((await other.post(`/inquiries/${input.id}/void`, { version: 1, reason: 'x' })).status).toBe(404);
+    expect((await finance.get('/inquiries')).status).toBe(403);
+    expect(fieldCode(await sales.post('/inquiries', inquiry({ ownerId: other.userId })), 'ownerId')).toBe('ownCustomersOnly');
+    expect(fieldCode(await app.boss.post('/inquiries', inquiry({ ownerId: finance.userId })), 'ownerId')).toBe('ownerNoAccess');
+    expect(fieldCode(await sales.post('/inquiries', inquiry({ companyName: '' })), 'companyName')).toBe('required');
+    expect(fieldCode(await sales.post('/inquiries', inquiry({ replyBy: '2026-01-04' })), 'replyBy')).toBe('beforeDate');
+
+    // 老板分给另一个业务员
+    const given = inquiry({ ownerId: other.userId });
+    ok(await app.boss.post('/inquiries', given));
+    expect([(await other.get(`/inquiries/${given.id}`)).status, (await sales.get(`/inquiries/${given.id}`)).status]).toEqual([200, 404]);
+
+    const c = await app.boss.make('customers', customer(sales.userId));
+    expect(fieldCode(await other.post('/inquiries', inquiry({ customerId: c.id })), 'customerId')).toBe('reference');
+    const own = inquiry({ customerId: c.id });
+    ok(await sales.post('/inquiries', own));
+    ok(await app.boss.patch(`/master/customers/${c.id}`, { ...c, ownerId: other.userId }));
+    expect([(await other.get(`/inquiries/${own.id}`)).status, (await sales.get(`/inquiries/${own.id}`)).status]).toEqual([200, 404]);
+  });
+});
+
 describe('客户订单号', () => {
   it('同一个客户的订单号重复时列出另一张,作废的和别的客户不算', async () => {
     const c = await app.boss.make('customers', customer(sales.userId));

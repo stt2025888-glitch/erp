@@ -79,6 +79,20 @@ const describe = (s: ReturnType<typeof serialize>) => ({
   feedback: s.feedback,
 });
 
+/** 选客户:只列自己能看的。样品单和询盘共用 */
+export function customerOptions(db: Db, actor: Actor, query: unknown) {
+  const { q, id } = parse(optionQuery, query);
+  const contains = { contains: q, mode: 'insensitive' as const };
+  return db.customer.findMany({
+    where: {
+      AND: [ownerScope(actor, 'customer'), id ? { id } : { active: true, OR: [{ code: contains }, { name: contains }, { shortName: contains }] }],
+    },
+    select: { id: true, code: true, name: true, active: true, contacts: true, addresses: true },
+    orderBy: { code: 'asc' },
+    take: 30,
+  });
+}
+
 @Injectable()
 export class SamplesService {
   constructor(private readonly db: Db) {}
@@ -194,17 +208,8 @@ export class SamplesService {
     return this.change(actor, id, body, ['PREPARING', 'SENT', 'CLOSED'], 'VOID', async () => ({ status: 'VOID', voidReason: reason }), { note: [null, reason] });
   }
 
-  async customers(actor: Actor, query: unknown) {
-    const { q, id } = parse(optionQuery, query);
-    const contains = { contains: q, mode: 'insensitive' as const };
-    return this.db.customer.findMany({
-      where: {
-        AND: [ownerScope(actor, 'customer'), id ? { id } : { active: true, OR: [{ code: contains }, { name: contains }, { shortName: contains }] }],
-      },
-      select: { id: true, code: true, name: true, active: true, contacts: true, addresses: true },
-      orderBy: { code: 'asc' },
-      take: 30,
-    });
+  customers(actor: Actor, query: unknown) {
+    return customerOptions(this.db, actor, query);
   }
 
   async products(query: unknown) {

@@ -8,6 +8,7 @@ import { localName, useI18n } from '../i18n';
 import { ProductMark, TitleCell } from '../ui';
 
 const SOURCES = [
+  { key: 'inquiries', permission: 'inquiry.view', path: '/inquiries' },
   { key: 'quotations', permission: 'quotation.view', path: '/sales/quotations' },
   { key: 'orders', permission: 'order.view', path: '/sales/orders' },
   { key: 'samples', permission: 'sample.view', path: '/samples' },
@@ -34,7 +35,7 @@ export function QuickSearch() {
     queryKey: ['quick-search', q, sources.map((s) => s.key)],
     queryFn: () =>
       Promise.all(
-        sources.map((s) => api<{ items: Row[] }>('GET', `${s.path}?${new URLSearchParams({ q, pageSize: '5', ...(s.key === 'samples' && { status: 'ALL' }) })}`)),
+        sources.map((s) => api<{ items: Row[] }>('GET', `${s.path}?${new URLSearchParams({ q, pageSize: '5', ...((s.key === 'samples' || s.key === 'inquiries') && { status: 'ALL' }) })}`)),
       ),
     enabled: q !== '',
     placeholderData: keepPreviousData,
@@ -45,6 +46,7 @@ export function QuickSearch() {
   const title = (key: string, r: Row) => {
     const product = key === 'boms' ? r.product : key === 'products' ? r : null;
     if (key === 'quotations' || key === 'orders' || key === 'samples') return <TitleCell mark title={r.customerName} sub={r.code} />;
+    if (key === 'inquiries') return <TitleCell mark title={r.companyName} sub={r.code} />;
     if (key === 'quality-cases') return <TitleCell mark title={r.title} sub={`${r.code} · ${r.customerName}`} />;
     if (!product) return <TitleCell mark title={r.name} sub={r.code} />;
     return (

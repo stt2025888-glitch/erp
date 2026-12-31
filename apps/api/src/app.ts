@@ -13,6 +13,7 @@ import { config } from './config.js';
 import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
 import { PricesController, PricesService } from './sales/prices.js';
+import { InquiriesController, InquiriesService } from './sales/inquiries.js';
 import { SamplesController, SamplesService } from './sales/samples.js';
 import { SimilarCustomersController, SimilarCustomersService } from './master/similar.js';
 import { ProductImagesController, ProductImagesService } from './master/product-images.js';
@@ -39,6 +40,7 @@ import { QueriesController } from './system/queries.js';
     CompanyImagesController,
     SimilarCustomersController,
     PricesController,
+    InquiriesController,
     SamplesController,
     UsersController,
     RolesController,
@@ -63,6 +65,7 @@ import { QueriesController } from './system/queries.js';
     CompanyImagesService,
     SimilarCustomersService,
     PricesService,
+    InquiriesService,
     SamplesService,
     AccessService,
     MasterService,

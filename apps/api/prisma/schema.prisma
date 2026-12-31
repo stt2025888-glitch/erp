@@ -36,6 +36,7 @@ model User {
   logins             LoginLog[]
   qualityCases       QualityCase[]
   salesTargets       SalesTarget[]
+  inquiries Inquiry[]
 
   @@index([departmentId])
 }
@@ -308,6 +309,7 @@ model Customer {
   qualityCases      QualityCase[]
   followUps         CustomerFollowUp[]
   samples           Sample[]
+  inquiries         Inquiry[]
 
   @@index([ownerId])
 }
@@ -590,6 +592,7 @@ model SalesDocument {
   receipts          SalesReceipt[]
   qualityCases      QualityCase[]
   losses            QuotationLoss[]
+  inquiries Inquiry[]
 
   @@index([kind, date])
   @@index([customerId])
@@ -913,4 +916,37 @@ model QualityFile {
   case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
 
   @@index([caseId, createdAt])
+}
+
+// 询盘。还没有客户资料的先写公司名称,做报价单前要选好客户
+model Inquiry {
+  id            String         @id @db.Uuid
+  code          String         @unique
+  // OPEN 待处理;QUOTED 已做报价单;CLOSED 不报价;VOID 作废
+  status        String         @default("OPEN")
+  date          DateTime       @db.Date
+  replyBy       DateTime       @db.Date
+  source        String?
+  customerId    String?        @db.Uuid
+  companyName   String
+  contactName   String         @default("")
+  contact       String         @default("")
+  reference     String         @default("")
+  need          String
+  ownerId       String         @db.Uuid
+  quotationId   String?        @db.Uuid
+  closeReason   String?
+  note          String         @default("")
+  version       Int            @default(1)
+  createdById   String         @db.Uuid
+  createdByName String
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  quotation     SalesDocument? @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+
+  @@index([status, replyBy])
+  @@index([customerId])
+  @@index([ownerId])
+  @@index([quotationId])
 }

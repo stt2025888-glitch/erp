@@ -7,7 +7,7 @@ import { isKey, permissionText, useI18n, type Key, type T } from './i18n';
 const translated = (t: T, key: string, fallback: string) => (isKey(key) ? t(key) : fallback);
 
 /** 这些字段存的是代码,各有自己的文字 */
-const CODES: Record<string, string> = { severity: 'quality.severity', causeType: 'quality.cause', lossReason: 'loss', source: 'source' };
+const CODES: Record<string, string> = { severity: 'quality.severity', causeType: 'quality.cause', lossReason: 'loss', source: 'source', closeReason: 'inquiry.reason' };
 
 function show(t: T, value: unknown, field = ''): string {
   if (value === null || value === undefined || value === '') return t('ui.none');

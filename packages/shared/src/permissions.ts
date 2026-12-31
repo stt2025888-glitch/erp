@@ -14,6 +14,8 @@ interface Rule {
  */
 export const PERMISSION_MODULES = {
   sales: {
+    'inquiry.view': {}, // 询盘。有客户的跟客户的范围走,还没有客户的看负责人
+    'inquiry.edit': { needs: ['inquiry.view'] },
     'quotation.view': {}, // 报价单和订单的范围跟客户一样
     'quotation.edit': { needs: ['quotation.view'] },
     'order.view': {},

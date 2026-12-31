@@ -434,6 +434,33 @@ test('客户跟进:写一条并约好日期,到了在首页提醒', async () => 
   await shot(sales, '跟进记录');
 });
 
+test('询盘:还没有客户 → 选上客户 → 做成报价单', async () => {
+  await sales.goto('/inquiries');
+  await sales.getByRole('button', { name: /登记询盘$/ }).first().click();
+  await drawer(sales).getByLabel('公司名称').fill('Nordwind Handels');
+  await drawer(sales).getByLabel('联系方式').fill('einkauf@nordwind.example');
+  await drawer(sales).getByLabel('客户要什么').fill('750ml 运动水壶 3,000 个，丝印一色，问 FOB 宁波价格和交期');
+  await shot(sales, '登记询盘');
+  await button(sales, '保存').click();
+  await expect(drawer(sales).getByText('还没有客户资料。')).toBeVisible();
+  await expect(button(sales, '做报价单')).toBeDisabled();
+  await sales.goto('/');
+  await expect(sales.getByText(/^待回复的询盘/)).toBeVisible();
+  await shot(sales, '首页询盘');
+  await sales.getByText('Nordwind Handels', { exact: true }).click();
+  await button(sales, '编辑').click();
+  await pick(sales, '客户', 'NW-01');
+  await button(sales, '保存').click();
+  await expect(drawer(sales).getByText('NW-01 Nordwind Handels GmbH')).toBeVisible();
+  await shot(sales, '询盘');
+  await button(sales, '做报价单').click();
+  await expect(sales).toHaveURL(/\/quotations\?open=/);
+  await expect(drawer(sales).getByText(/^QT\d{6}-\d{3}/).first()).toBeVisible();
+  await shot(sales, '询盘做成的报价单');
+  await sales.goto('/inquiries?status=QUOTED');
+  await expect(sales.getByRole('row', { name: /Nordwind.*已报价.*QT/ })).toBeVisible();
+});
+
 test('样品单:登记、寄出、客户反馈、再寄一次', async () => {
   await sales.goto('/samples');
   await sales.getByRole('button', { name: /新建样品单$/ }).first().click();

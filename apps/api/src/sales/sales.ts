@@ -354,7 +354,7 @@ export class SalesService {
                 { customerName: contains },
                 { customerCode: contains },
                 { customerRef: contains },
-                { lines: { some: { OR: [{ productCode: contains }, { nameZh: contains }, { nameEn: contains }] } } },
+                { lines: { some: { OR: [{ productCode: contains }, { nameZh: contains }, { nameEn: contains }, { customerItemNo: contains }] } } },
               ],
             }
           : {},
@@ -688,11 +688,12 @@ export class SalesService {
     return { lines, charges, discount };
   }
 
-  private async insert(
+  /** after 和建单在同一个事务里,给别的模块(询盘)回写用 */
+  async insert(
     actor: Actor,
     kind: SalesKind,
     id: string,
-    prepare: (tx: Tx) => Promise<{ input: SalesInput; source: FullDocument | null; sourceLineIds?: string[]; copiedFrom?: FullDocument }>,
+    prepare: (tx: Tx) => Promise<{ input: SalesInput; source: FullDocument | null; sourceLineIds?: string[]; copiedFrom?: FullDocument; after?: (code: string) => Promise<unknown> }>,
   ) {
     const alreadyCreated = async () => {
       const row = await this.db.salesDocument.findUnique({ where: { id }, include: full });
@@ -704,7 +705,7 @@ export class SalesService {
     if (created) return created;
     try {
       return await this.db.$transaction(async (tx) => {
-        const { input, source, sourceLineIds, copiedFrom } = await prepare(tx);
+        const { input, source, sourceLineIds, copiedFrom, after } = await prepare(tx);
         await lockBaseCurrency(tx);
         // 原来就选着的停用资料可以先留在草稿里,提交时再拦
         const from = source ?? copiedFrom;
@@ -727,11 +728,12 @@ export class SalesService {
           ...(copiedFrom && { copiedFrom: [null, copiedFrom.code] }),
           ...diff(null, describe(content)),
         });
+        await after?.(row.code);
         return serialize(row, actor);
       });
     } catch (e) {
       // 同一个请求同时到达两次:后到的返回先建好的那张
-      const repeated = isUniqueViolation(e) || (e instanceof AppError && e.code === 'quotationAllOrdered');
+      const repeated = isUniqueViolation(e) || (e instanceof AppError && ['quotationAllOrdered', 'conflict'].includes(e.code));
       const row = repeated ? await alreadyCreated() : null;
       if (row) return row;
       throw e;
