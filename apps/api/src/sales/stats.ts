@@ -75,6 +75,7 @@ export class SalesStatsService {
     return {
       ...company,
       ...total!,
+      ...(filter.from && filter.to && { previous: await this.previous(actor, filter) }),
       months,
       customers,
       owners,
@@ -84,6 +85,16 @@ export class SalesStatsService {
       ...(quotations && { quotations }),
       ...(margin && { margin }),
     };
+  }
+
+  /** 去年同一段时间的订单金额,用来比较 */
+  private async previous(actor: Actor, filter: Filter) {
+    const [year] = await this.db.$queryRaw<{ from: string; to: string }[]>`
+      SELECT (${filter.from}::date - interval '1 year')::date::text AS from, (${filter.to}::date - interval '1 year')::date::text AS to`;
+    const [row] = await this.db.$queryRaw<{ count: number; amount: string }[]>`
+      WITH o AS (${this.documents(actor, 'ORDER', { ...filter, ...year! })})
+      SELECT count(*)::int AS count, round(coalesce(sum("baseTotal"), 0), 0)::text AS amount FROM o`;
+    return { ...year!, ...row! };
   }
 
   /** 下过单、但 90 天以上没再下单的客户。已经约好下次联系的不列,那边会提醒 */

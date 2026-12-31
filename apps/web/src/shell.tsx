@@ -17,6 +17,7 @@ import { can, RESOURCE_KEYS, RESOURCES, type Permission } from '@erp/shared';
 import { api, ApiFailure, useMe, type Row } from './api';
 import { errorText, localName, useI18n, type Key } from './i18n';
 import { BomPage } from './bom/BomPage';
+import { FollowUpsPage } from './master/FollowUpsPage';
 import { MasterPage } from './master/MasterPage';
 import { ChangePassword, Login, Setup } from './pages/gate';
 import { AuditPage } from './pages/AuditPage';
@@ -69,7 +70,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'quality-stats', permission: 'quality.view', element: <StatsPage /> },
     ],
   },
-  { group: 'nav.partners', icon: <TeamOutlined />, pages: [master('customers'), master('suppliers')] },
+  { group: 'nav.partners', icon: <TeamOutlined />, pages: [master('customers'), { key: 'follow-ups', permission: 'customer.view', element: <FollowUpsPage /> }, master('suppliers')] },
   {
     group: 'nav.goods',
     icon: <AppstoreOutlined />,

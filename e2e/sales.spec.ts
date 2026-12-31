@@ -411,6 +411,11 @@ test('客户跟进:写一条并约好日期,到了在首页提醒', async () => 
   await shot(sales, '首页跟进提醒');
   await block.getByText('客户说下个月要补货').click();
   await expect(drawer(sales).getByText(/^下次联系 /)).toBeVisible();
+  await sales.goto('/follow-ups');
+  await expect(sales.locator('.ant-table-row', { hasText: '客户说下个月要补货' })).toBeVisible();
+  await sales.getByRole('button', { name: /^该联系的/ }).click();
+  await expect(sales.getByText('共 1 条')).toBeVisible();
+  await shot(sales, '跟进记录');
 });
 
 test('老板导出订单到 Excel,业务员没有这个按钮', async () => {

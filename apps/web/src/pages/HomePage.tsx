@@ -267,7 +267,7 @@ function ToContact() {
   if (!list.data?.total) return null;
   return (
     <section className="panel panel-pad">
-      <Head title={`${t('follow.due')} (${list.data.total})`} to="/customers" />
+      <Head title={`${t('follow.due')} (${list.data.total})`} to="/follow-ups?view=due" />
       {list.data.items.map((r) => (
         <Link className="news" key={r.id} to={`/customers?open=${r.customerId}&tab=follow`}>
           <TitleCell mark title={r.name} sub={r.content} />

@@ -18,6 +18,17 @@ const dueQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 
+const listQuery = z.object({
+  /** 使用者那里的今天。给了就只列约好的日期已经到了的 */
+  dueOn: day().optional(),
+  from: day().optional(),
+  to: day().optional(),
+  q: z.string().trim().max(100).default(''),
+  userId: idField().optional(),
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
 const dayOf = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
 const toDate = (d: string) => new Date(`${d}T00:00:00Z`);
 const serialize = ({ createdById, ...f }: CustomerFollowUp, actor: Actor) => ({
@@ -44,21 +55,53 @@ export class FollowUpsService {
   /** 该联系了的客户:最近一次跟进里约的日期已经到了。只提醒负责人和写记录的人,不然老板会看到所有人的 */
   async due(actor: Actor, query: unknown) {
     const { today, pageSize } = parse(dueQuery, query);
-    const rows = Prisma.sql`
-      SELECT * FROM (
-        SELECT DISTINCT ON (f."customerId") f.id, f."customerId", c.code, c.name, f.content, f."nextDate", f."createdById", c."ownerId"
-        FROM "CustomerFollowUp" f
-        JOIN "Customer" c ON c.id = f."customerId" AND c.active
-        JOIN "User" u ON u.id = c."ownerId"
-        WHERE f.status = 'VALID' AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
-        ORDER BY f."customerId", f.date DESC, f."createdAt" DESC
-      ) latest
-      WHERE "nextDate" <= ${today}::date AND ${actor.id}::uuid IN ("ownerId", "createdById")`;
+    const rows = Prisma.sql`SELECT * FROM (${this.dueRows(actor, today)}) all_due WHERE ${actor.id}::uuid IN ("ownerId", "createdById")`;
     const [items, [count]] = await Promise.all([
       this.db.$queryRaw`SELECT id, "customerId", code, name, content, "nextDate"::text FROM (${rows}) d ORDER BY "nextDate", code LIMIT ${pageSize}`,
       this.db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM (${rows}) d`,
     ]);
     return { items, total: count!.total };
+  }
+
+  /** 看得到的客户里,最近一次跟进约的日期已经到了的 */
+  private dueRows(actor: Actor, today: string) {
+    return Prisma.sql`
+      SELECT * FROM (
+        SELECT DISTINCT ON (f."customerId") f.*, c.code, c.name, c."ownerId", u.name AS "ownerName"
+        FROM "CustomerFollowUp" f
+        JOIN "Customer" c ON c.id = f."customerId" AND c.active
+        JOIN "User" u ON u.id = c."ownerId"
+        WHERE f.status = 'VALID' AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
+        ORDER BY f."customerId", f.date DESC, f."createdAt" DESC
+      ) latest WHERE "nextDate" <= ${today}::date`;
+  }
+
+  /** 跟进记录总表:看得到的客户里谁在什么时候联系了谁,以及每个人写了几条、联系了几个客户 */
+  async list(actor: Actor, query: unknown) {
+    const { dueOn, from, to, q, userId, page, pageSize } = parse(listQuery, query);
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const all = Prisma.sql`
+      SELECT f.*, c.code, c.name, u.name AS "ownerName"
+      FROM "CustomerFollowUp" f
+      JOIN "Customer" c ON c.id = f."customerId"
+      JOIN "User" u ON u.id = c."ownerId"
+      WHERE f.status = 'VALID' AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
+        ${from ? Prisma.sql`AND f.date >= ${from}::date` : Prisma.empty}
+        ${to ? Prisma.sql`AND f.date <= ${to}::date` : Prisma.empty}`;
+    const rows = Prisma.sql`
+      SELECT * FROM (${dueOn ? this.dueRows(actor, dueOn) : all}) x
+      WHERE ${userId ? Prisma.sql`"createdById" = ${userId}::uuid` : Prisma.sql`true`}
+        ${q ? Prisma.sql`AND (code ILIKE ${like} OR name ILIKE ${like} OR content ILIKE ${like})` : Prisma.empty}`;
+    const [items, [count], people] = await Promise.all([
+      this.db.$queryRaw`
+        SELECT id, "customerId", code, name, "ownerName", kind, content, date::text, "nextDate"::text, "createdByName" FROM (${rows}) y
+        ORDER BY ${dueOn ? Prisma.sql`"nextDate", code` : Prisma.sql`date DESC, "createdAt" DESC, id`} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+      this.db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM (${rows}) y`,
+      this.db.$queryRaw`
+        SELECT "createdById" AS id, max("createdByName") AS name, count(*)::int AS count, count(DISTINCT "customerId")::int AS customers
+        FROM (${all}) y GROUP BY 1 ORDER BY 3 DESC, 2`,
+    ]);
+    return { items, total: count!.total, people };
   }
 
   async create(actor: Actor, body: unknown) {
@@ -139,6 +182,12 @@ export class FollowUpsService {
 @Controller('follow-ups')
 export class FollowUpsController {
   constructor(private readonly followUps: FollowUpsService) {}
+
+  @Need('customer.view')
+  @Get()
+  list(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.followUps.list(actor, query);
+  }
 
   @Need('customer.view')
   @Get('due')

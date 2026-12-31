@@ -171,9 +171,23 @@ export function MarginLine({ margin, base }: { margin?: Row; base: string }) {
 }
 
 /** 估算的箱数、体积和重量。一行都算不出来时不显示 */
+/** 大概占多大的柜。常见可用体积(立方米)和载重(公斤),只用来提醒,所以可以用 Number */
+const CONTAINERS = [
+  ['20GP', 28, 21_000],
+  ['40GP', 58, 26_000],
+  ['40HQ', 68, 26_000],
+] as const;
+export function container(volume: string, weight: string) {
+  const load = ([, v, w]: (typeof CONTAINERS)[number]) => Math.max(Number(volume) / v, Number(weight) / w);
+  const fit = CONTAINERS.find((c) => load(c) <= 1) ?? CONTAINERS[2];
+  const share = load(fit);
+  return { type: fit[0], count: Math.max(1, Math.ceil(share)), percent: Math.max(1, Math.round(share * 100)), small: Number(volume) < 15 && Number(weight) < 10_000 };
+}
+
 export function PackingLine({ packing, lines }: { packing?: Row; lines: number }) {
   const { t } = useI18n();
   if (!packing || packing.missing === lines) return null;
+  const { small, ...box } = container(packing.volume, packing.grossWeight);
   return (
     <div className="related packing num">
       <span className="muted">{t('sales.packing')}</span>
@@ -185,6 +199,7 @@ export function PackingLine({ packing, lines }: { packing?: Row; lines: number }
           net: grouped(packing.netWeight),
         })}
       </b>
+      {Number(packing.volume) > 0 && <span className="muted">{t(box.count > 1 ? 'sales.containers' : small ? 'sales.lcl' : 'sales.container', box)}</span>}
       {packing.missing > 0 && <span className="muted">{t('sales.packingMissing', { n: packing.missing })}</span>}
     </div>
   );

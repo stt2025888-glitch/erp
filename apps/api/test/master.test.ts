@@ -393,6 +393,17 @@ describe('客户跟进', () => {
     const bossOwn = await add(app.boss, { date: '2026-03-02', nextDate: '2026-03-03' });
     expect((await mine.post(`/follow-ups/${bossOwn.body.id}/void`, { version: 1 })).status).toBe(404);
     expect((await mine.get(`/follow-ups/customer/${c.id}`)).body).toHaveLength(3);
+    // 总表:作废的不列,老板看得到全部人该联系的,别的业务员看不到
+    const page = async (who: Client, query = '') => (await who.get(`/follow-ups?q=${c.code}${query}`)).body as Json;
+    const all = await page(app.boss, '&from=2026-03-01&to=2026-03-31');
+    expect(all.items.map((f: Json) => f.createdByName).length).toBe(2);
+    expect(all.people).toContainEqual({ id: mine.userId, name: expect.any(String), count: 1, customers: 1 });
+    expect((await page(app.boss, `&userId=${mine.userId}`)).total).toBe(1);
+    expect((await page(app.boss, '&from=2026-03-02')).total).toBe(1);
+    expect((await page(app.boss, '&dueOn=2026-03-10')).items).toMatchObject([{ customerId: c.id, nextDate: '2026-03-03' }]);
+    expect((await page(app.boss, '&dueOn=2026-03-02')).total).toBe(0);
+    expect(await page(other)).toMatchObject({ total: 0, people: [] });
+    expect((await (await app.as('PRODUCTION')).get('/follow-ups')).status).toBe(403);
     await expect(app.db.customerFollowUp.delete({ where: { id } })).rejects.toThrow(/locked/);
   });
 });

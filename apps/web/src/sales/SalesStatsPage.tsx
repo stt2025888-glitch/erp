@@ -1,4 +1,4 @@
-import { RiseOutlined } from '@ant-design/icons';
+import { FallOutlined, RiseOutlined } from '@ant-design/icons';
 import { DatePicker, Result, Segmented, Skeleton } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -29,6 +29,7 @@ interface Stats {
   owners: Group[];
   countries: Group[];
   sources: Group[];
+  previous?: { from: string; to: string; count: number; amount: string };
   quotations?: { count: number; ordered: number; losses: { reason: string; count: number }[] };
   margin?: { profit: string | null; percent: string | null; missing: number };
 }
@@ -141,6 +142,16 @@ export function SalesStatsPage() {
               <Stat to={orders({ status: 'EFFECTIVE' })} value={s.open} name={t('sales.stat.open')} />
               <Stat value={s.customerCount} name={t('sales.stat.customers')} />
             </div>
+            {s.previous && s.previous.count > 0 && (
+              <p>
+                {Number(s.amount) >= Number(s.previous.amount) ? <RiseOutlined /> : <FallOutlined />}
+                {t(Number(s.amount) >= Number(s.previous.amount) ? 'sales.stat.up' : 'sales.stat.down', {
+                  amount: grouped(s.previous.amount),
+                  base,
+                  percent: Number(s.previous.amount) ? Math.round(Math.abs(Number(s.amount) / Number(s.previous.amount) - 1) * 100) : '–',
+                })}
+              </p>
+            )}
             {(s.quotations?.count || s.margin?.profit || s.margin?.missing) ? (
               <p>
                 <RiseOutlined />

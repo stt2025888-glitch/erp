@@ -484,6 +484,10 @@ describe('销售汇总', () => {
       quotations: { count: 1, ordered: 0 },
     });
     expect(s.sources).toMatchObject([{ id: '', amount: '7767' }]);
+    expect(s.previous).toEqual({ from: '2025-01-01', to: '2025-03-31', count: 0, amount: '0' });
+    const later = ok(await seller.get(`/sales-stats?from=2027-01-01&to=2027-01-31&customerId=${c.id}`));
+    expect(later).toMatchObject({ amount: '0', previous: { count: 1, amount: '6767' } });
+    expect((await seller.get(`/sales-stats?customerId=${c.id}`)).body.previous).toBeUndefined();
     const now = ok(await app.boss.get(`/master/customers/${c.id}`)).version;
     expect(fieldCode(await app.boss.patch(`/master/customers/${c.id}`, { version: now, source: 'x' }), 'source')).toBe('invalid');
     ok(await app.boss.patch(`/master/customers/${c.id}`, { version: now, source: 'FAIR', level: 'A' }));
