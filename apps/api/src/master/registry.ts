@@ -51,6 +51,25 @@ const rejectSubcontractLocation = async (tx: Tx, warehouseId: string) => {
   if (warehouse?.type === 'SUBCONTRACT') throw new AppError(422, 'systemWarehouse');
 };
 
+/** 有过进出库记录后,单位、批次和序列号设置都不能再改,否则旧流水对不上 */
+const checkStockHistory = async (tx: Tx, input: Row, existing: Row) => {
+  const changed = (['unitCode', 'trackBatch', 'trackSerial'] as const).find((f) => input[f] !== existing[f]);
+  if (!changed) return;
+  // 和库存过账的锁互斥
+  await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${existing.id}::uuid FOR NO KEY UPDATE`;
+  if (await tx.stockMove.findFirst({ where: { productId: existing.id } })) throw fieldError(changed, 'productHasStock');
+};
+
+/** 仓位里还有货时不能停用,否则这些货看不到也出不去 */
+const rejectStocked = async (tx: Tx, { id }: Row) => {
+  // id 是仓位或整个仓库。锁住仓位:正在往里面入库的(外键会加共享锁)要等它完成
+  await tx.$queryRaw`SELECT id FROM "Location" WHERE ${id}::uuid IN (id, "warehouseId") ORDER BY id FOR UPDATE`;
+  const stocked = await tx.stockBalance.findFirst({
+    where: { quantity: { gt: 0 }, location: { OR: [{ id }, { warehouseId: id }] } },
+  });
+  if (stocked) throw new AppError(422, 'locationHasStock');
+};
+
 /** 产品在 BOM 或报价、订单里时(作废的不算),改单位会让数量变成错的;有 BOM 的也不能变成原料 */
 const checkProductUse = async (tx: Tx, input: Row, existing: Row) => {
   const unitChanged = input.unitCode !== existing.unitCode;
@@ -136,6 +155,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
       const location = await tx.location.findUnique({ where: { supplierId: row.id } });
       if (location) {
         if (location.active !== active) {
+          if (!active) await rejectStocked(tx, location);
           await tx.location.update({
             where: { id: location.id },
             data: { active, version: { increment: 1 } },
@@ -159,7 +179,10 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     orderBy: byCode,
     references: { unitCode: { model: 'unit', key: 'code', label: 'code' } },
     async beforeSave({ tx, input, existing }) {
-      if (existing) await checkProductUse(tx, input, existing);
+      if (existing) {
+        await checkProductUse(tx, input, existing);
+        await checkStockHistory(tx, input, existing);
+      }
       if (!input.trackSerial) return;
       const unit = await tx.unit.findUnique({ where: { code: input.unitCode } });
       if (unit && unit.decimals > 0) throw fieldError('trackSerial', 'serialNeedsWholeUnit');
@@ -173,7 +196,10 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     orderBy: byCode,
     include: { _count: { select: { locations: { where: { active: true } } } } },
     beforeSave: rejectSubcontractWarehouse,
-    beforeSetActive: rejectSubcontractWarehouse,
+    async beforeSetActive({ tx, existing, active }) {
+      await rejectSubcontractWarehouse({ existing });
+      if (!active) await rejectStocked(tx, existing);
+    },
     label: codeAndName('nameZh'),
   },
 
@@ -189,7 +215,10 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     references: { warehouseId: { model: 'warehouse', key: 'id', label: 'code' } },
     immutable: ['warehouseId'],
     beforeSave: ({ tx, input }) => rejectSubcontractLocation(tx, input.warehouseId),
-    beforeSetActive: ({ tx, existing }) => rejectSubcontractLocation(tx, existing.warehouseId),
+    async beforeSetActive({ tx, existing, active }) {
+      await rejectSubcontractLocation(tx, existing.warehouseId);
+      if (!active) await rejectStocked(tx, existing);
+    },
     label: (row) => row.code,
   },
 

@@ -1,7 +1,15 @@
 import { createContext, useContext } from 'react';
 import type { Locale } from '@erp/shared';
+import { stockTexts } from './texts/stock';
 
 // 界面文字的唯一来源。中文是基准;英文少一条或多一条,类型检查都会报错。
+// 库存以后的模块各有一个文件在 texts/ 里,每条写成 [中文, 英文]。
+
+const modules = { ...stockTexts } as const satisfies Record<string, readonly [string, string]>;
+type ModuleKey = keyof typeof modules;
+const pick = (at: 0 | 1) =>
+  Object.fromEntries(Object.entries(modules).map(([key, pair]) => [key, pair[at]])) as Record<ModuleKey, string>;
+
 const zh = {
   'app.name': '外贸 ERP',
 
@@ -776,9 +784,9 @@ const zh = {
   'err.tooManyFiles': '每张反馈最多 30 个文件',
 };
 
-export type Key = keyof typeof zh;
+export type Key = keyof typeof zh | ModuleKey;
 
-const en: Record<Key, string> = {
+const en: Record<keyof typeof zh, string> = {
   'app.name': 'Trade ERP',
 
   'nav.home': 'Home',
@@ -1556,7 +1564,7 @@ const en: Record<Key, string> = {
   'err.tooManyFiles': 'At most 30 files per case',
 };
 
-const dictionaries = { zh, en };
+const dictionaries: Record<Locale, Record<Key, string>> = { zh: { ...zh, ...pick(0) }, en: { ...en, ...pick(1) } };
 export type T = (key: Key, params?: Record<string, string | number>) => string;
 
 export const translator =
@@ -1568,7 +1576,7 @@ export const translator =
     );
 
 /** 服务器返回的代码可能比当前页面新,找不到翻译时返回备用文字 */
-export const isKey = (key: string): key is Key => Object.hasOwn(zh, key);
+export const isKey = (key: string): key is Key => Object.hasOwn(dictionaries.zh, key);
 export const errorText = (t: T, code: string) => {
   const key = `err.${code}`;
   return isKey(key) ? t(key) : t('err.badRequest');

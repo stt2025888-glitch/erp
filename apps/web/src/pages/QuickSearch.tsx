@@ -3,6 +3,7 @@ import { SearchOutlined } from '@ant-design/icons';
 import { AutoComplete, Input } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
+import type { StockKind } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
 import { localName, useI18n } from '../i18n';
 import { ProductMark, TitleCell } from '../ui';
@@ -11,6 +12,8 @@ const SOURCES = [
   { key: 'quotations', permission: 'quotation.view', path: '/sales/quotations' },
   { key: 'orders', permission: 'order.view', path: '/sales/orders' },
   { key: 'quality-cases', permission: 'quality.view', path: '/quality/cases' },
+  { key: 'stock', permission: 'stock.view', path: '/stock/products?show=all' },
+  { key: 'stock-documents', permission: 'stock.view', path: '/stock/documents' },
   { key: 'customers', permission: 'customer.view', path: '/master/customers' },
   { key: 'suppliers', permission: 'supplier.view', path: '/master/suppliers' },
   { key: 'products', permission: 'product.view', path: '/master/products' },
@@ -33,7 +36,7 @@ export function QuickSearch() {
     queryKey: ['quick-search', q, sources.map((s) => s.key)],
     queryFn: () =>
       Promise.all(
-        sources.map((s) => api<{ items: Row[] }>('GET', `${s.path}?${new URLSearchParams({ q, pageSize: '5' })}`)),
+        sources.map((s) => api<{ items: Row[] }>('GET', `${s.path}${s.path.includes('?') ? '&' : '?'}${new URLSearchParams({ q, pageSize: '5' })}`)),
       ),
     enabled: q !== '',
     placeholderData: keepPreviousData,
@@ -42,9 +45,10 @@ export function QuickSearch() {
 
   const hint = t('home.search', { names: sources.map((s) => t(s.key)).join(locale === 'zh' ? '、' : ', ') });
   const title = (key: string, r: Row) => {
-    const product = key === 'boms' ? r.product : key === 'products' ? r : null;
+    const product = key === 'boms' ? r.product : key === 'products' || key === 'stock' ? r : null;
     if (key === 'quotations' || key === 'orders') return <TitleCell mark title={r.customerName} sub={r.code} />;
     if (key === 'quality-cases') return <TitleCell mark title={r.title} sub={`${r.code} · ${r.customerName}`} />;
+    if (key === 'stock-documents') return <TitleCell mark title={r.code} sub={[t(`stock.kind.${r.kind as StockKind}`), r.date].join(' · ')} />;
     if (!product) return <TitleCell mark title={r.name} sub={r.code} />;
     return (
       <TitleCell

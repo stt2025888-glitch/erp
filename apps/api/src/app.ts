@@ -17,6 +17,7 @@ import { MasterService } from './master/master.service.js';
 import { QualityController, QualityService } from './quality/quality.js';
 import { CostsController, CostsService } from './sales/costs.js';
 import { SalesController, SalesService } from './sales/sales.js';
+import { StockController, StockService } from './stock/stock.js';
 import { AccessService, RolesController, UsersController } from './system/access.js';
 import { CompanyController, CompanyService } from './system/company.js';
 import { QueriesController } from './system/queries.js';
@@ -33,6 +34,7 @@ import { QueriesController } from './system/queries.js';
     SalesController,
     CostsController,
     QualityController,
+    StockController,
   ],
   providers: [
     Db,
@@ -44,6 +46,7 @@ import { QueriesController } from './system/queries.js';
     SalesService,
     CostsService,
     QualityService,
+    StockService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
   ],

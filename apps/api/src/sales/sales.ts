@@ -31,6 +31,7 @@ import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { lockBaseCurrency } from '../system/company.js';
+import { beforeOrderChange, releaseReservations } from './follow.js';
 
 // 报价单和销售订单。业务规则见 docs/sales.md,字段和金额算法在 @erp/shared 的 sales.ts
 
@@ -613,6 +614,7 @@ export class SalesService {
         if ((await this.creditUse(tx, id, contentOf(doc)))?.over) throw new AppError(422, 'reopenOverCredit');
       }
       await this.bump(tx, doc, { status, statusNote: note });
+      if (status === 'VOID' || status === 'DONE') await releaseReservations(tx, id);
       const row = await this.find(tx, actor, kind, id);
       await this.audit(tx, actor, kind, row, action, note ? { note: [null, note] } : {});
       return serialize(row, actor);
@@ -691,6 +693,7 @@ export class SalesService {
   private async applyChange(tx: Tx, actor: Actor, doc: FullDocument, change: { id: string; content: unknown }) {
     const before = contentOf(doc);
     const content = change.content as Content;
+    if (doc.kind === 'ORDER') await beforeOrderChange(tx, doc.id, content.lines);
     await tx.$executeRaw`SELECT set_config('erp.sales_change', ${doc.id}, true)`;
     await this.bump(tx, doc, { ...toRow(content), revision: doc.revision + 1 });
     await this.writeLines(tx, doc.id, before.lines, content.lines);

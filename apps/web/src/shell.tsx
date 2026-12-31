@@ -29,6 +29,8 @@ import { StatsPage } from './quality/StatsPage';
 import { CostsPage } from './sales/CostsPage';
 import { SalesPage } from './sales/SalesPage';
 import { SalesPrint } from './sales/SalesPrint';
+import { DocumentsPage } from './stock/DocumentsPage';
+import { StockPage } from './stock/StockPage';
 import { Monogram } from './ui';
 
 interface Page {
@@ -66,7 +68,13 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
   {
     group: 'nav.goods',
     icon: <AppstoreOutlined />,
-    pages: [master('products'), master('warehouses'), master('locations')],
+    pages: [
+      { key: 'stock', permission: 'stock.view', element: <StockPage /> },
+      { key: 'stock-documents', permission: 'stock.view', element: <DocumentsPage /> },
+      master('products'),
+      master('warehouses'),
+      master('locations'),
+    ],
   },
   {
     group: 'nav.production',

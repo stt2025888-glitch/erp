@@ -311,34 +311,39 @@ model Supplier {
 }
 
 model Product {
-  id                String        @id @db.Uuid
-  code              String        @unique
+  id                String             @id @db.Uuid
+  code              String             @unique
   type              String
   nameZh            String
-  nameEn            String        @default("")
-  spec              String        @default("")
-  specEn            String        @default("")
+  nameEn            String             @default("")
+  spec              String             @default("")
+  specEn            String             @default("")
   unitCode          String
-  hsCode            String        @default("")
-  barcode           String        @default("")
-  qtyPerCarton      Decimal?      @db.Decimal(18, 4)
-  cartonGrossWeight Decimal?      @db.Decimal(18, 4)
-  cartonNetWeight   Decimal?      @db.Decimal(18, 4)
-  cartonVolume      Decimal?      @db.Decimal(18, 6)
-  trackBatch        Boolean       @default(false)
-  trackSerial       Boolean       @default(false)
-  remark            String        @default("")
-  active            Boolean       @default(true)
-  version           Int           @default(1)
-  createdById       String?       @db.Uuid
-  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
-  unit              Unit          @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  hsCode            String             @default("")
+  barcode           String             @default("")
+  qtyPerCarton      Decimal?           @db.Decimal(18, 4)
+  cartonGrossWeight Decimal?           @db.Decimal(18, 4)
+  cartonNetWeight   Decimal?           @db.Decimal(18, 4)
+  cartonVolume      Decimal?           @db.Decimal(18, 6)
+  trackBatch        Boolean            @default(false)
+  trackSerial       Boolean            @default(false)
+  remark            String             @default("")
+  active            Boolean            @default(true)
+  version           Int                @default(1)
+  createdById       String?            @db.Uuid
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
+  unit              Unit               @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
   boms              Bom[]
   usedIn            BomLine[]
   salesLines        SalesLine[]
   cost              ProductCost?
   qualityCases      QualityCase[]
+  stockMoves        StockMove[]
+  stockBalances     StockBalance[]
+  stockValue        StockValue?
+  stockBatches      StockBatch[]
+  reservations      StockReservation[]
 }
 
 model Warehouse {
@@ -359,19 +364,21 @@ model Warehouse {
 }
 
 model Location {
-  id          String    @id @db.Uuid
-  warehouseId String    @db.Uuid
-  code        String
-  zone        String    @default("")
-  supplierId  String?   @unique @db.Uuid
-  remark      String    @default("")
-  active      Boolean   @default(true)
-  version     Int       @default(1)
-  createdById String?   @db.Uuid
-  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
-  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
-  supplier    Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  id            String         @id @db.Uuid
+  warehouseId   String         @db.Uuid
+  code          String
+  zone          String         @default("")
+  supplierId    String?        @unique @db.Uuid
+  remark        String         @default("")
+  active        Boolean        @default(true)
+  version       Int            @default(1)
+  createdById   String?        @db.Uuid
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
+  warehouse     Warehouse      @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  supplier      Supplier?      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  stockMoves    StockMove[]
+  stockBalances StockBalance[]
 
   @@unique([warehouseId, code])
 }
@@ -520,28 +527,29 @@ model SalesDocument {
 
 // 行的 id 一直不变,以后采购、生产和出货都连到这里
 model SalesLine {
-  id           String        @id @db.Uuid
-  documentId   String        @db.Uuid
+  id           String            @id @db.Uuid
+  documentId   String            @db.Uuid
   position     Int
-  productId    String        @db.Uuid
+  productId    String            @db.Uuid
   productCode  String
   nameZh       String
-  nameEn       String        @default("")
-  spec         String        @default("")
-  specEn       String        @default("")
-  hsCode       String        @default("")
+  nameEn       String            @default("")
+  spec         String            @default("")
+  specEn       String            @default("")
+  hsCode       String            @default("")
   unitCode     String
-  quantity     Decimal       @db.Decimal(18, 4)
-  unitPrice    Decimal       @db.Decimal(18, 6)
-  amount       Decimal       @db.Decimal(18, 4)
+  quantity     Decimal           @db.Decimal(18, 4)
+  unitPrice    Decimal           @db.Decimal(18, 6)
+  amount       Decimal           @db.Decimal(18, 4)
   // 当时的参考成本,本位币。只有 sales.margin 权限能看
-  unitCost     Decimal?      @db.Decimal(18, 6)
-  remark       String        @default("")
+  unitCost     Decimal?          @db.Decimal(18, 6)
+  remark       String            @default("")
   // 由报价单的哪一行转来
-  sourceLineId String?       @db.Uuid
-  document     SalesDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
-  product      Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
-  unit         Unit          @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  sourceLineId String?           @db.Uuid
+  document     SalesDocument     @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  product      Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  unit         Unit              @relation(fields: [unitCode], references: [code], onUpdate: Restrict)
+  reservation  StockReservation?
 
   @@index([documentId])
   @@index([productId])
@@ -710,4 +718,123 @@ model QualityFile {
   case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
 
   @@index([caseId, createdAt])
+}
+
+// ───────────── 库存(规则见 docs/stock.md) ─────────────
+
+// 一张库存单据过账后什么都不能改,错了就冲回(再过一张数量相反的)
+model StockDocument {
+  id            String         @id @db.Uuid
+  code          String         @unique
+  // 取值见 @erp/shared 的 STOCK_KINDS
+  kind          String
+  date          DateTime       @db.Date
+  // 供应商、客户或加工厂当时的名称
+  partnerName   String         @default("")
+  // 由哪张单据产生:采购订单、出货单或生产单
+  sourceId      String?        @db.Uuid
+  sourceCode    String         @default("")
+  remark        String         @default("")
+  reversalOfId  String?        @unique @db.Uuid
+  createdById   String         @db.Uuid
+  createdByName String
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  reversalOf    StockDocument? @relation("reversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy    StockDocument? @relation("reversal")
+  moves         StockMove[]
+
+  @@index([date])
+  @@index([kind, date])
+  @@index([sourceId])
+}
+
+// 库存流水,只能新增。数量有正负;现存量和库存金额由数据库触发器跟着流水算出来
+model StockMove {
+  id            BigInt        @id @default(autoincrement())
+  documentId    String        @db.Uuid
+  position      Int
+  productId     String        @db.Uuid
+  productCode   String
+  nameZh        String
+  nameEn        String        @default("")
+  spec          String        @default("")
+  unitCode      String
+  // 只有调整成本时没有仓位
+  locationId    String?       @db.Uuid
+  warehouseCode String        @default("")
+  locationCode  String        @default("")
+  batchNo       String        @default("")
+  serialNo      String        @default("")
+  quantity      Decimal       @db.Decimal(18, 4)
+  // 本位币金额,和数量同号。只有 stock.cost 权限能看
+  amount        Decimal       @db.Decimal(18, 4)
+  // 来源单据的哪一行:采购明细、出货明细或生产用料
+  refId         String?       @db.Uuid
+  remark        String        @default("")
+  document      StockDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  product       Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  location      Location?     @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@index([documentId])
+  @@index([productId, id])
+  @@index([refId])
+}
+
+// 现存量。只由 StockMove 的触发器更新,程序不能直接改
+model StockBalance {
+  productId  String   @db.Uuid
+  locationId String   @db.Uuid
+  batchNo    String
+  serialNo   String
+  quantity   Decimal  @db.Decimal(18, 4)
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@id([productId, locationId, batchNo, serialNo])
+  @@index([locationId])
+}
+
+// 每个产品的总数量和总金额,用来算移动加权平均成本。过账时锁住这一行,同一产品的进出就一笔一笔处理
+model StockValue {
+  productId String  @id @db.Uuid
+  quantity  Decimal @default(0) @db.Decimal(18, 4)
+  amount    Decimal @default(0) @db.Decimal(18, 4)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+}
+
+model StockBatch {
+  productId   String   @db.Uuid
+  batchNo     String
+  // PENDING 待检;PASSED 合格;REJECTED 不合格
+  status      String   @default("PASSED")
+  // 第一次入库的日期、来源单据和供应商
+  date        DateTime @db.Date
+  sourceCode  String   @default("")
+  partnerName String   @default("")
+  note        String   @default("")
+  version     Int      @default(1)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@id([productId, batchNo])
+}
+
+// 给订单的哪一行留了多少。按产品留,不指定仓位;出货后自动减少
+model StockReservation {
+  salesLineId String    @id @db.Uuid
+  productId   String    @db.Uuid
+  quantity    Decimal   @db.Decimal(18, 4)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  salesLine   SalesLine @relation(fields: [salesLineId], references: [id], onDelete: Restrict)
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([productId])
+}
+
+// 按月锁账。只有一行(id 固定为 1)。这一天和之前的日期不能再录单
+model PeriodLock {
+  id            Int       @id @default(1)
+  lockedThrough DateTime? @db.Date
+  version       Int       @default(1)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
 }

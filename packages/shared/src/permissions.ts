@@ -41,6 +41,9 @@ export const PERMISSION_MODULES = {
     'product.edit': { needs: ['product.view'] },
     'warehouse.view': {},
     'warehouse.edit': { needs: ['warehouse.view'] },
+    'stock.view': {}, // 库存数量、流水和批次,看不到成本
+    'stock.edit': { needs: ['stock.view'] }, // 出入库、移仓、盘点和检验
+    'stock.cost': { needs: ['stock.view'], sensitive: true }, // 查看和调整库存成本
   },
   production: {
     'bom.view': {},

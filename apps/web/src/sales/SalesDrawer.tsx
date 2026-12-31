@@ -9,6 +9,7 @@ import { api, newId, useCan, type Row } from '../api';
 import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
+import { OrderProgress } from '../stock/OrderProgress';
 import { CreditLine, localToday, Reasons, SalesStatusTag } from './common';
 import { SalesForm } from './SalesForm';
 import { MarginLine, SalesView } from './SalesView';
@@ -340,6 +341,9 @@ export function SalesDrawer({
         <Tabs
           items={[
             { key: 'details', label: t('sales.content'), children: details, forceRender: true },
+            ...(kind === 'orders' && ['EFFECTIVE', 'DONE'].includes(row!.status)
+              ? [{ key: 'progress', label: t('stock.orderTab'), children: <OrderProgress id={id} canReserve={canEdit} /> }]
+              : []),
             ...(row!.changes.length
               ? [{ key: 'versions', label: t('sales.versions'), children: <Versions kind={kind} row={row!} /> }]
               : []),

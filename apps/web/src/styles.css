@@ -149,6 +149,26 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .related { background: #eaf2fb; }
 .version-content { padding: 12px; background: var(--canvas); border-radius: 10px; }
 
+/* 库存、采购、出货和生产 */
+.qty-in { color: #1c7a51; }
+.qty-out, .cell-error { color: #b0452f; }
+.tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ellipsis { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.serials { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.code-chip.kind-in { background: #e0f2ea; color: #1c7a51; }
+.code-chip.kind-out { background: #fbf0dc; color: #96660f; }
+.code-chip.kind-reversal { background: #fae7e3; color: #b0452f; }
+.tab-tools { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.stock-line { display: flex; align-items: flex-start; gap: 10px; padding: 12px 8px 12px 12px; margin-bottom: 10px; background: #f7f9fc; border-radius: 10px; }
+.stock-line .index { padding-top: 30px; min-width: 14px; }
+.stock-line > .ant-btn { margin-top: 24px; }
+.stock-line .cells { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.stock-line .cell { min-width: 0; }
+.stock-line .cell > label { display: block; margin-bottom: 3px; color: var(--soft); font-size: 12.5px; }
+.stock-line .ant-form-item { margin: 0; }
+.stock-line :is(.ant-input-number, .ant-select) { width: 100%; }
+.row-changed > td { background: #fcf5e8 !important; }
+
 /* 质量反馈 */
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0 16px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }

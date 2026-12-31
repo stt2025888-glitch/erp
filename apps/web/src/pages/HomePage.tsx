@@ -1,4 +1,4 @@
-import { ApartmentOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, DatabaseOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
 import { Progress, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -14,6 +14,7 @@ const ENTRIES = [
   { key: 'quotations', permission: 'quotation', path: '/sales/quotations', icon: <FileTextOutlined />, tone: 3 },
   { key: 'orders', permission: 'order', path: '/sales/orders', icon: <FileDoneOutlined />, tone: 5 },
   { key: 'quality-cases', permission: 'quality', path: '/quality/cases', icon: <SafetyCertificateOutlined />, tone: 4 },
+  { key: 'stock', permission: 'stock', path: '/stock/products', icon: <DatabaseOutlined />, tone: 1, to: '/stock-documents?open=new-IN' },
   { key: 'customers', permission: 'customer', path: '/master/customers', icon: <TeamOutlined />, tone: 0 },
   { key: 'suppliers', permission: 'supplier', path: '/master/suppliers', icon: <ShopOutlined />, tone: 1 },
   { key: 'products', permission: 'product', path: '/master/products', icon: <InboxOutlined />, tone: 2 },
@@ -73,7 +74,7 @@ function Entries() {
             </span>
           </Link>
           {can(`${e.permission}.edit`) && (
-            <Link to={`/${e.key}?open=new`} className="entry-new" aria-label={`${t('home.new')} ${t(e.key)}`}>
+            <Link to={'to' in e ? e.to : `/${e.key}?open=new`} className="entry-new" aria-label={`${t('home.new')} ${t(e.key)}`}>
               <PlusOutlined /> {t('home.new')}
             </Link>
           )}
@@ -156,6 +157,9 @@ function Head({ title, to }: { title: string; to: string }) {
 const target = (e: AuditEntry) => {
   if (e.entity in RESOURCES || e.entity === 'boms') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'quality-cases') return `/quality-cases?open=${e.entityId}`;
+  if (e.entity === 'stock-documents' || e.entity === 'stock-values') return `/stock-documents?open=${e.entityId}`;
+  if (e.entity === 'stock-reservations') return `/orders?open=${e.entityId}`;
+  if (e.entity === 'stock-batches') return `/stock?open=${e.entityId.split('|')[0]}`;
   if (e.entity === 'quotations' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
