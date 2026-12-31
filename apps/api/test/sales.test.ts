@@ -377,6 +377,14 @@ describe('变更', () => {
   });
 });
 
+describe('估算装箱', () => {
+  it('每一行不满一箱算一箱;没填装箱资料的行不算,并说明有几行', async () => {
+    const p = await app.boss.make('products', product({ qtyPerCarton: '24', cartonVolume: '0.045', cartonGrossWeight: '9.5', cartonNetWeight: '8' }));
+    const q = await create('quotations', { lines: [line('100', '1', { productId: p.id }), line('24', '1', { productId: p.id }), line()] });
+    expect(ok(await sales.get(`/sales/quotations/${q.id}`)).packing).toEqual({ missing: 1, cartons: '6', volume: '0.27', grossWeight: '57', netWeight: '48' });
+  });
+});
+
 describe('销售汇总', () => {
   it('只算生效和完成的订单,换成本位币;折扣分摊到产品;利润只有能看成本的人拿得到', async () => {
     const seller = await app.as('SALES');

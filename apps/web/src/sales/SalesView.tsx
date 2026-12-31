@@ -169,3 +169,23 @@ export function MarginLine({ margin, base }: { margin?: Row; base: string }) {
     </div>
   );
 }
+
+/** 估算的箱数、体积和重量。一行都算不出来时不显示 */
+export function PackingLine({ packing, lines }: { packing?: Row; lines: number }) {
+  const { t } = useI18n();
+  if (!packing || packing.missing === lines) return null;
+  return (
+    <div className="related packing num">
+      <span className="muted">{t('sales.packing')}</span>
+      <b>
+        {t('sales.packingLine', {
+          cartons: grouped(packing.cartons),
+          volume: grouped(packing.volume),
+          gross: grouped(packing.grossWeight),
+          net: grouped(packing.netWeight),
+        })}
+      </b>
+      {packing.missing > 0 && <span className="muted">{t('sales.packingMissing', { n: packing.missing })}</span>}
+    </div>
+  );
+}

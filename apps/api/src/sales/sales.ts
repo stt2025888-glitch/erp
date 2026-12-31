@@ -406,6 +406,11 @@ export class SalesService {
   async get(actor: Actor, kind: SalesKind, id: string) {
     this.authorize(actor, kind, 'view');
     const doc = await this.find(this.db, actor, kind, id);
+    return { ...(await this.detail(actor, kind, doc)), packing: await this.packing(doc) };
+  }
+
+  private async detail(actor: Actor, kind: SalesKind, doc: FullDocument) {
+    const { id } = doc;
     if (kind === 'quotations' && doc.orders.length && can(actor.permissions, 'order.view')) {
       const { quantities } = await this.orderedFrom(this.db, id);
       return { ...serialize(doc, actor), ordered: Object.fromEntries([...quantities].map(([line, n]) => [line, n.toFixed()])) };
@@ -432,6 +437,36 @@ export class SalesService {
     // 提交之后可能又有别的订单生效,所以给审批人看的是现在的额度占用
     const content = change ? (change.content as unknown as Content) : contentOf(doc);
     return { ...serialize(doc, actor), sameRef, credit: await this.creditUse(this.db, id, content) };
+  }
+
+  /** 按产品现在的装箱资料估算箱数、体积和重量,每一行不满一箱也算一箱。只是方便订舱询价,不存进单据 */
+  private async packing(doc: FullDocument) {
+    const D = Prisma.Decimal;
+    const products = await this.db.product.findMany({
+      where: { id: { in: doc.lines.map((l) => l.productId) } },
+      select: { id: true, qtyPerCarton: true, cartonVolume: true, cartonGrossWeight: true, cartonNetWeight: true },
+    });
+    const sum = { cartons: new D(0), volume: new D(0), grossWeight: new D(0), netWeight: new D(0) };
+    let missing = 0;
+    for (const l of doc.lines) {
+      const p = products.find((x) => x.id === l.productId)!;
+      if (!p.qtyPerCarton || !p.cartonVolume || !p.cartonGrossWeight || !p.cartonNetWeight) {
+        missing++;
+        continue;
+      }
+      const cartons = l.quantity.div(p.qtyPerCarton).ceil();
+      sum.cartons = sum.cartons.plus(cartons);
+      sum.volume = sum.volume.plus(cartons.times(p.cartonVolume));
+      sum.grossWeight = sum.grossWeight.plus(cartons.times(p.cartonGrossWeight));
+      sum.netWeight = sum.netWeight.plus(cartons.times(p.cartonNetWeight));
+    }
+    return {
+      missing,
+      cartons: sum.cartons.toFixed(),
+      volume: sum.volume.toDecimalPlaces(2).toFixed(),
+      grossWeight: sum.grossWeight.toDecimalPlaces(1).toFixed(),
+      netWeight: sum.netWeight.toDecimalPlaces(1).toFixed(),
+    };
   }
 
   async history(actor: Actor, kind: SalesKind, id: string) {

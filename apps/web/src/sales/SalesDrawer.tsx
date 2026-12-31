@@ -11,7 +11,7 @@ import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { CreditLine, localToday, Reasons, SalesStatusTag } from './common';
 import { SalesForm } from './SalesForm';
-import { MarginLine, SalesView } from './SalesView';
+import { MarginLine, PackingLine, SalesView } from './SalesView';
 
 const changeSchema = salesSchema.extend({ reason: text(500) });
 /** 要写原因的操作 */
@@ -218,6 +218,7 @@ export function SalesDrawer({
         margin={pending && showing === 'after' ? pending.margin : row.margin}
         base={row.baseCurrencyCode}
       />
+      {!(pending && showing === 'after') && <PackingLine packing={row.packing} lines={row.lines.length} />}
     </>
   );
 
@@ -257,6 +258,7 @@ export function SalesDrawer({
           onTouched={() => setDirty(true)}
         />
       </Form>
+      {row && !dirty && !changing && <PackingLine packing={row.packing} lines={row.lines.length} />}
       {row?.status === 'DRAFT' && !dirty && <MarginLine margin={row.margin} base={row.baseCurrencyCode} />}
     </>
   ) : (
