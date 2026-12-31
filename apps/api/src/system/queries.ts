@@ -5,6 +5,7 @@ import { toAuditEntry, type Actor } from '../audit.js';
 import { CurrentActor, Need, SignedIn } from '../auth/auth.guard.js';
 import { Db } from '../db.js';
 import { parse } from '../errors.js';
+import { canOwnCustomers, ownerRoles } from '../master/registry.js';
 
 const auditQuery = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
@@ -36,10 +37,12 @@ export class QueriesController {
       this.db.warehouse.findMany({ orderBy, select: { ...named, type: true } }),
       this.db.department.findMany({ orderBy, select: named }),
       this.db.defectType.findMany({ orderBy, select: named }),
-      this.db.user.findMany({
-        orderBy: { name: 'asc' },
-        select: { id: true, name: true, active: true, departmentId: true },
-      }),
+      this.db.user
+        .findMany({
+          orderBy: { name: 'asc' },
+          select: { id: true, name: true, active: true, departmentId: true, ...ownerRoles },
+        })
+        .then((rows) => rows.map(({ roles, ...u }) => ({ ...u, canOwnCustomers: canOwnCustomers({ roles }) }))),
       can(actor.permissions, 'user.view')
         ? this.db.role
             .findMany({ orderBy: { createdAt: 'asc' }, select: { ...named, permissions: true } })

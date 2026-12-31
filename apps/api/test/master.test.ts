@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { RESOURCE_KEYS } from '@erp/shared';
-import { customer, product, supplier, useApp, type Json } from './helpers.js';
+import { customer, product, supplier, useApp, type Client, type Json } from './helpers.js';
 
 const app = useApp();
 const bossId = async () => (await app.boss.get('/auth/me')).body.id as string;
@@ -191,6 +191,38 @@ describe('权限', () => {
 });
 
 describe('各资料的规则', () => {
+  it('没有信用额度权限的人,不能靠改币种改变额度', async () => {
+    const sales = await app.as('SALES');
+    const row = await app.boss.make('customers', customer(sales.userId, { currencyCode: 'JPY', creditLimit: '1000000' }));
+    const toUsd = (client: Client) => client.patch(`/master/customers/${row.id}`, { version: 1, currencyCode: 'USD' });
+    expect(fieldCode(await toUsd(sales), 'currencyCode')).toBe('creditCurrency');
+    expect((await toUsd(app.boss)).status).toBe(200);
+    const free = await sales.make('customers', customer(sales.userId, { currencyCode: 'JPY' }));
+    expect((await sales.patch(`/master/customers/${free.id}`, { version: 1, currencyCode: 'USD' })).status).toBe(200);
+  });
+
+  it('负责人必须看得到客户;原来的负责人可以保留', async () => {
+    const [sales, warehouse] = [await app.as('SALES'), await app.as('WAREHOUSE')];
+    const bad = await app.boss.post('/master/customers', { id: randomUUID(), ...customer(warehouse.userId) });
+    expect(fieldCode(bad, 'ownerId')).toBe('ownerNoAccess');
+    const row = await app.boss.make('customers', customer(sales.userId));
+    const move = await app.boss.patch(`/master/customers/${row.id}`, { version: 1, ownerId: warehouse.userId });
+    expect(fieldCode(move, 'ownerId')).toBe('ownerNoAccess');
+    await app.db.customer.update({ where: { id: row.id }, data: { ownerId: warehouse.userId } });
+    expect((await app.boss.patch(`/master/customers/${row.id}`, { version: 1, remark: 'x' })).status).toBe(200);
+  });
+
+  it('外加工仓位自动建立、停用和启用时也有操作记录', async () => {
+    const row = await app.boss.make('suppliers', supplier({ isSubcontract: true }));
+    const location = await app.db.location.findUniqueOrThrow({ where: { supplierId: row.id } });
+    const save = async (version: number, isSubcontract: boolean) =>
+      expect((await app.boss.patch(`/master/suppliers/${row.id}`, { version, isSubcontract })).status).toBe(200);
+    await save(1, false);
+    await save(2, true);
+    const history = (await app.boss.get(`/master/locations/${location.id}/history`)).body as unknown as Json[];
+    expect(history.map((h) => h.action)).toEqual(['ACTIVATE', 'DEACTIVATE', 'CREATE']);
+  });
+
   it('同一国家不能有同名客户,不分大小写', async () => {
     const owner = await bossId();
     await app.boss.make('customers', customer(owner, { name: 'ACME Trading' }));

@@ -367,7 +367,12 @@ export class SalesService {
 
   async get(actor: Actor, kind: SalesKind, id: string) {
     this.authorize(actor, kind, 'view');
-    return serialize(await this.find(this.db, actor, kind, id), actor);
+    const doc = await this.find(this.db, actor, kind, id);
+    const change = doc.changes.find((c) => c.status === 'PENDING');
+    if (kind !== 'orders' || (doc.status !== 'PENDING' && !change)) return serialize(doc, actor);
+    // 提交之后可能又有别的订单生效,所以给审批人看的是现在的额度占用
+    const content = change ? (change.content as unknown as Content) : contentOf(doc);
+    return { ...serialize(doc, actor), credit: await this.creditUse(this.db, id, content) };
   }
 
   async history(actor: Actor, kind: SalesKind, id: string) {
@@ -603,6 +608,10 @@ export class SalesService {
         COMPLETE: 'DONE',
         REOPEN: 'EFFECTIVE',
       }[action];
+      if (action === 'REOPEN' && !can(actor.permissions, 'sales.approve')) {
+        // 否则先标完成、再下新单、再重新打开,就能绕过额度审批
+        if ((await this.creditUse(tx, id, contentOf(doc)))?.over) throw new AppError(422, 'reopenOverCredit');
+      }
       await this.bump(tx, doc, { status, statusNote: note });
       const row = await this.find(tx, actor, kind, id);
       await this.audit(tx, actor, kind, row, action, note ? { note: [null, note] } : {});
@@ -901,15 +910,20 @@ export class SalesService {
     ) {
       reasons.push('MARGIN');
     }
-    if (c.lines.some((l) => isZero(l.unitPrice)) || c.discount === c.goodsAmount) reasons.push('ZERO_PRICE');
-    if (kind === 'orders' && (await this.overCredit(tx, id, c))) reasons.push('CREDIT');
+    // 单价很小时,金额四舍五入后也可能是 0
+    if (c.lines.some((l) => isZero(l.amount)) || c.discount === c.goodsAmount) reasons.push('ZERO_PRICE');
+    if (kind === 'orders' && (await this.creditUse(tx, id, c))?.over) reasons.push('CREDIT');
     return reasons;
   }
 
-  /** 这个客户已生效、未完成的订单加上这一张,有没有超过信用额度。调用前要先锁住客户 */
-  private async overCredit(tx: Tx, id: string, c: Content) {
+  /**
+   * 这个客户已生效、未完成的订单加上这一张,占用了多少信用额度。没设额度返回 null,缺少汇率时 used 是 null。
+   * 用结果决定能不能生效时,调用前要先锁住客户。
+   */
+  private async creditUse(tx: Db | Tx, id: string, c: Content) {
     const customer = await tx.customer.findUniqueOrThrow({ where: { id: c.customerId } });
-    if (customer.creditLimit === null) return false;
+    if (customer.creditLimit === null) return null;
+    const credit = { limit: customer.creditLimit.toFixed(), currencyCode: customer.currencyCode };
     const open = await tx.salesDocument.findMany({
       where: { kind: 'ORDER', status: 'EFFECTIVE', customerId: c.customerId, id: { not: id } },
       select: { currencyCode: true, total: true, baseTotal: true },
@@ -920,7 +934,7 @@ export class SalesService {
     if (orders.some((o) => o.currencyCode !== customer.currencyCode)) {
       const today = new Date().toISOString().slice(0, 10);
       const found = await this.findRate(tx, customer.currencyCode, c.baseCurrencyCode, today);
-      if (found.rate === null) return true;
+      if (found.rate === null) return { ...credit, used: null, over: true };
       rate = found.rate;
     }
     const used = orders.reduce(
@@ -928,7 +942,8 @@ export class SalesService {
         sum.plus(o.currencyCode === customer.currencyCode ? o.total : new Prisma.Decimal(o.baseTotal!).div(rate)),
       new Prisma.Decimal(0),
     );
-    return used.greaterThan(customer.creditLimit);
+    // 显示时进位到 2 位小数,免得超了一点点却显示刚好
+    return { ...credit, used: used.toDecimalPlaces(2, Prisma.Decimal.ROUND_UP).toFixed(), over: used.greaterThan(customer.creditLimit) };
   }
 
   /** 同一个客户的订单一张一张处理,两张同时提交时额度才不会都算漏 */

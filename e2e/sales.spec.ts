@@ -61,7 +61,7 @@ test.beforeAll(async ({ browser }) => {
   const find = (list: { code: string; id: string }[], code: string) => list.find((x) => x.code === code)!.id;
   const make = (resource: string, data: object) => send(boss, 'post', `/master/${resource}`, { id: randomUUID(), ...data });
   await make('customers', {
-    code: 'NW-01', name: 'Nordwind Handels GmbH', country: 'DE', currencyCode: 'USD', ownerId, tradeTerm: 'FOB',
+    code: 'NW-01', name: 'Nordwind Handels GmbH', country: 'DE', currencyCode: 'USD', ownerId, tradeTerm: 'FOB', creditLimit: '1000000',
     paymentTermId: find(paymentTerms, 'TT30-BL'), destinationPortId: find(ports, 'DEHAM'),
     contacts: [{ id: randomUUID(), name: 'Anna Keller' }],
     addresses: [{ id: randomUUID(), label: '汉堡仓库', consignee: 'Nordwind Handels GmbH', address: 'Hafenstrasse 12, 20457 Hamburg' }],
@@ -186,6 +186,7 @@ test('变更:单价 0 的赠品要审批,老板看到改了什么,通过后成�
   await expect(boss.getByText('变更待审批')).toBeVisible();
   await boss.getByText('Nordwind Handels GmbH').first().click();
   await expect(drawer(boss).getByText(/× 20 PCS @ 0/)).toBeVisible();
+  await expect(drawer(boss).getByText(/信用额度 1,000,000 USD，加上这张占用/)).toBeVisible();
   await shot(boss, '审批变更');
   await button(boss, '通过').click();
   await confirm(boss, '通过');

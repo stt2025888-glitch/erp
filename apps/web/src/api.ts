@@ -59,6 +59,8 @@ export interface Option {
   active: boolean;
   type?: string;
   departmentId?: string | null;
+  /** 用户能不能当客户的负责人 */
+  canOwnCustomers?: boolean;
   /** 角色带有敏感权限,只有老板能分配 */
   restricted?: boolean;
 }

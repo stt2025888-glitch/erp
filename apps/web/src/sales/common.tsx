@@ -2,6 +2,7 @@ import { DatePicker, Form } from 'antd';
 import dayjs from 'dayjs';
 import type { ApprovalReason, SalesKind, SalesStatus } from '@erp/shared';
 import { useI18n, type Key } from '../i18n';
+import { grouped } from '../ui';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 
 export const localToday = () => dayjs().format('YYYY-MM-DD');
@@ -22,6 +23,15 @@ export function Reasons({ reasons }: { reasons: ApprovalReason[] }) {
       {reasons.map((r) => t(`sales.reason.${r}`)).join(locale === 'zh' ? '；' : '; ')}
     </div>
   );
+}
+
+/** 现在的信用额度占用,包括正在审批的这一张。客户没设额度时不显示 */
+export function CreditLine({ credit }: { credit?: { limit: string; currencyCode: string; used: string | null; over: boolean } | null }) {
+  const { t } = useI18n();
+  if (!credit) return null;
+  const values = { limit: grouped(credit.limit), used: grouped(credit.used ?? ''), currency: credit.currencyCode };
+  const text = t(credit.used === null ? 'sales.creditNoRate' : credit.over ? 'sales.creditOver' : 'sales.creditUse', values);
+  return <div className="num">{credit.over ? <b>{text}</b> : text}</div>;
 }
 
 export interface CustomerOption {

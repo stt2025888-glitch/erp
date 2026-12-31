@@ -9,7 +9,7 @@ import { api, newId, useCan, type Row } from '../api';
 import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
-import { localToday, Reasons, SalesStatusTag } from './common';
+import { CreditLine, localToday, Reasons, SalesStatusTag } from './common';
 import { SalesForm } from './SalesForm';
 import { MarginLine, SalesView } from './SalesView';
 
@@ -149,7 +149,7 @@ export function SalesDrawer({
   const notices = row && !editing && (
     <>
       {row.status === 'PENDING' && (
-        <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('sales.pendingInfo')} description={<Reasons reasons={row.approvalReasons} />} />
+        <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('sales.pendingInfo')} description={<><Reasons reasons={row.approvalReasons} /><CreditLine credit={row.credit} /></>} />
       )}
       {row.status === 'VOID' && row.statusNote && (
         <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('sales.voidNote', { note: row.statusNote })} />
@@ -165,6 +165,7 @@ export function SalesDrawer({
               <>
                 <div>{t('sales.changeReason', { reason: pending.reason, name: pending.createdByName })}</div>
                 <Reasons reasons={pending.approvalReasons} />
+                <CreditLine credit={row.credit} />
                 <PendingDiff kind={kind} id={id!} />
               </>
             }
