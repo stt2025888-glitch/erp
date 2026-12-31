@@ -10,6 +10,7 @@ import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { localToday, SalesStatusTag } from '../sales/common';
+import { SalesFiles } from '../sales/SalesFiles';
 import { ReasonModal } from '../stock/common';
 import { SourceDocuments } from '../stock/SourceDocuments';
 import { PaymentRecords } from '../finance/common';
@@ -280,6 +281,7 @@ export function PurchaseDrawer({ id, onOpen, onClose }: { id: string | null; onO
               ? [{ key: 'payments', label: t('payments'), children: <PaymentRecords query={`purchaseOrderId=${id}`} target={id} /> }]
               : []),
             ...(row!.changes.length ? [{ key: 'versions', label: t('sales.versions'), children: <Versions row={row!} /> }] : []),
+            { key: 'files', label: t('sales.files'), children: <SalesFiles kind="purchase-orders" row={row!} canEdit={canEdit} /> },
             { key: 'history', label: t('ui.history'), children: <History id={id} /> },
           ]}
         />

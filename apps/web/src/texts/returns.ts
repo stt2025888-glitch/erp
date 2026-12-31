@@ -79,4 +79,8 @@ export const returnTexts = {
   'err.replaceOrderClosed': ['订单已经完成，不能补发。先重新打开订单，或改成扣款', 'The order is done. Reopen it first, or give a credit instead'],
   'err.replacementShipped': ['补的货已经出了或正在出，不能撤销', 'The replacement was shipped or is being shipped'],
   'err.shipmentHasReturns': ['已经登记了退货或扣款，要先作废它们', 'Void its returns and credits first'],
+  'customer-returns.filesHint': [
+    '客户的投诉邮件、损坏照片等。图片、PDF、Excel（xlsx）或 Word（docx），每个最多 10 MB，也可以拖进来或粘贴截图。',
+    'Complaint emails, photos of damage and so on. Images, PDF, Excel (xlsx) or Word (docx), up to 10 MB each. You can also drag files here or paste a screenshot.',
+  ],
 } as const;

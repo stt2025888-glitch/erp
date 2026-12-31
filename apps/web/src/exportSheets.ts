@@ -1,0 +1,77 @@
+import type { ExportName, Locale } from '@erp/shared';
+import type { Row } from './api';
+import { expenseNote } from './finance/common';
+import { localName, translator, type Key } from './i18n';
+import type { Cell, Sheet } from './xlsx';
+
+// 库存、采购、发货和财务的列表导出成 Excel 的样子:一栏一行,前面是标题,后面是内容
+
+type T = ReturnType<typeof translator>;
+type Column = [title: Key, value: (r: Row, t: T, locale: Locale) => Cell];
+const number = (v: string | null | undefined): Cell => (v === null || v === undefined ? null : { number: v });
+const text = (title: Key, field: string): Column => [title, (r) => r[field] ?? null];
+const amount = (title: Key, field: string): Column => [title, (r) => number(r[field])];
+const status = (prefix: string): Column => ['ui.status', (r, t) => t(`${prefix}.${r.status}` as Key)];
+
+const COLUMNS = {
+  stock: [
+    text('f.code', 'code'),
+    ['f.product', (r, _, locale) => localName(locale, r)],
+    text('f.spec', 'spec'),
+    ['f.type', (r, t) => t(`type.${r.type}` as Key)],
+    text('f.unitCode', 'unitCode'),
+    amount('stock.available', 'available'),
+    amount('stock.usable', 'usable'),
+    amount('stock.reserved', 'reserved'),
+    amount('stock.hold', 'hold'),
+    amount('stock.outside', 'outside'),
+    amount('stock.incoming', 'incoming'),
+    amount('f.minStock', 'minStock'),
+    amount('stock.averageCost', 'averageCost'),
+    amount('stock.value', 'value'),
+  ],
+  'purchase-orders': [
+    text('f.code', 'code'), text('f.date', 'date'), status('sales.status'), text('f.supplier', 'supplierName'),
+    text('f.currencyCode', 'currencyCode'), amount('f.total', 'total'), text('f.deliveryDate', 'deliveryDate'), text('f.createdBy', 'createdByName'),
+  ],
+  shipments: [
+    text('f.code', 'code'), text('f.date', 'date'), status('shipping.status'), text('f.customer', 'customerName'),
+    ['orders', (r) => r.orders.join(', ')],
+    text('f.shippedOn', 'shippedOn'), text('f.currencyCode', 'currencyCode'), amount('f.total', 'total'),
+    ['f.cartons', (r) => number(String(r.cartons))],
+    text('f.destinationPortId', 'destinationPort'), text('f.vessel', 'vessel'), text('f.etd', 'etd'), text('f.eta', 'eta'), text('f.docsReleasedOn', 'docsReleasedOn'),
+  ],
+  payables: [
+    text('f.code', 'code'), text('f.date', 'date'), text('f.payee', 'payeeName'),
+    ['f.remark', (r, t) => (r.kind === 'EXPENSE' ? expenseNote(t, r.note) : r.note)],
+    text('f.currencyCode', 'currencyCode'), amount('f.total', 'total'), amount('payables.received', 'received'), amount('payables.paid', 'paid'), amount('payables.owed', 'owed'), text('f.payBy', 'dueDate'),
+  ],
+  payments: [
+    text('f.code', 'code'), text('f.payDate', 'date'), status('finance.status'), text('f.payee', 'payeeName'),
+    ['payment.for', (r) => r.lines.map((l: Row) => l.code).join(', ')],
+    text('f.currencyCode', 'currencyCode'), amount('f.amount', 'amount'), amount('f.bankFee', 'bankFee'), amount('f.rate', 'rate'), amount('sales.inBase', 'baseAmount'),
+    text('f.payFrom', 'bank'), text('f.reference', 'reference'), text('f.remark', 'remark'),
+  ],
+  expenses: [
+    text('f.code', 'code'), text('f.date', 'date'), status('finance.status'),
+    ['f.expenseType', (r, t) => t(`expense.type.${r.type}` as Key)],
+    text('f.payee', 'payeeName'),
+    ['f.expenseTarget', (r, t) => r.targetCode || t('expense.company')],
+    text('f.currencyCode', 'currencyCode'), amount('f.amount', 'amount'), amount('f.rate', 'rate'), amount('sales.inBase', 'baseAmount'), amount('payables.paid', 'paid'),
+    text('f.payBy', 'dueDate'), text('f.invoiceNo', 'reference'), text('f.remark', 'remark'),
+  ],
+  'order-profit': [
+    text('f.code', 'code'), text('f.date', 'date'), status('sales.status'), text('f.customer', 'customerName'), text('f.owner', 'ownerName'),
+    amount('profit.revenue', 'revenue'), amount('profit.cost', 'cost'), amount('profit.expense', 'expense'), amount('profit.exchange', 'exchange'), amount('profit.profit', 'profit'), amount('profit.percent', 'percent'),
+  ],
+} satisfies Partial<Record<ExportName, Column[]>>;
+
+export type OperationExport = keyof typeof COLUMNS;
+export const isOperationExport = (name: ExportName): name is OperationExport => Object.hasOwn(COLUMNS, name);
+
+export function operationSheet(name: OperationExport, items: Row[], locale: Locale): Sheet {
+  const t = translator(locale);
+  // 看不到成本的人,后端不给这两栏,标题也不要出现
+  const columns = (COLUMNS[name] as Column[]).filter(([title]) => !['stock.averageCost', 'stock.value'].includes(title) || items.some((r) => 'value' in r));
+  return { name: t(name), header: columns.map(([title]) => t(title)), rows: items.map((r) => columns.map(([, value]) => value(r, t, locale))) };
+}

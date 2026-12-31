@@ -62,8 +62,8 @@ const serialize = (p: Full) => ({
 export class PaymentsService {
   constructor(private readonly db: Db) {}
 
-  /** 应付:采购单和费用放在一起,按到期日排 */
-  async payables(actor: Actor, query: unknown) {
+  /** 应付:采购单和费用放在一起,按到期日排。take 给导出用 */
+  async payables(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, q, status, supplierId } = parse(payableQuery, query);
     const today = new Date().toISOString().slice(0, 10);
     const open = status === 'OWED' || status === 'OVERDUE';
@@ -84,7 +84,7 @@ export class PaymentsService {
       .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || b.date.localeCompare(a.date) || b.code.localeCompare(a.code));
     const currencies = [...new Set(matched.map((p) => p.currencyCode))].sort();
     return {
-      items: matched.slice((page - 1) * pageSize, page * pageSize).map((p) => ({
+      items: (take ? matched.slice(0, take) : matched.slice((page - 1) * pageSize, page * pageSize)).map((p) => ({
         ...p,
         total: p.total.toFixed(),
         received: p.received.toFixed(),
@@ -109,7 +109,8 @@ export class PaymentsService {
     };
   }
 
-  async list(query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(query: unknown, take?: number) {
     const { page, pageSize, q, status, supplierId, purchaseOrderId, expenseId, from, to } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const target = purchaseOrderId ? { purchaseOrderId } : expenseId ? { expenseId } : null;
@@ -127,8 +128,8 @@ export class PaymentsService {
         where,
         include: { lines: { orderBy: { id: 'asc' } } },
         orderBy: [{ date: 'desc' }, { code: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       this.db.payment.count({ where }),
     ]);

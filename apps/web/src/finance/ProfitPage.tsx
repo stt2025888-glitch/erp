@@ -13,6 +13,7 @@ export function ProfitPage() {
   const base = useMe().data!.company.baseCurrencyCode;
   return (
     <ListPage
+      exportAs="order-profit"
       title={t('order-profit')}
       name={t('profit.name')}
       emptyText={t('profit.empty')}

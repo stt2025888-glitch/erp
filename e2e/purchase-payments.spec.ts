@@ -88,6 +88,10 @@ test('应付里勾选同一家的几张单,一次付款', async () => {
   await page.goto('/payments');
   await page.getByText('景德陶瓷厂').click();
   await expect(drawer(page).getByText('B20261231-07').first()).toBeVisible();
+  await drawer(page).locator('input[type=file]').setInputFiles({ name: '银行水单.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
+  await expect(drawer(page).getByText('银行水单.pdf').first()).toBeVisible();
+  await expect(drawer(page).getByText('添加文件')).toBeVisible();
+  await shot(page, '付款附件');
 });
 
 test('订单利润:收入减成本减运费', async () => {
@@ -100,6 +104,24 @@ test('订单利润:收入减成本减运费', async () => {
   await expect(row).toContainText('15,040');
   await expect(row).toContainText('40.2%');
   await shot(page, '订单利润');
+});
+
+test('采购单、发货单能放附件;老板把各个列表导出到 Excel', async () => {
+  const { page } = boss;
+  for (const [path, name] of [['/purchase-orders', '供应商合同.pdf'], [`/shipments?open=${shipment.id}`, '提单.pdf']] as const) {
+    await page.goto(path);
+    if (!path.includes('open')) await page.getByRole('row', { name: /景德陶瓷厂/ }).first().click();
+    await page.getByRole('tab', { name: '附件' }).click();
+    await drawer(page).locator('input[type=file]').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
+    await expect(drawer(page).getByText(name)).toBeVisible();
+  }
+  await shot(page, '发货单附件');
+  for (const path of ['/stock', '/purchase-orders', '/shipments', '/payables', '/payments', '/expenses', '/order-profit']) {
+    await page.goto(path);
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /导出$/ }).click()]);
+    expect(await file.failure()).toBeNull();
+    await file.saveAs(`${process.env.SHOTS ?? 'test-results'}${path}.xlsx`);
+  }
 });
 
 test('作废付款要写原因;锁账后不能再动旧日期', async () => {

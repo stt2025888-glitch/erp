@@ -3,6 +3,7 @@ import { DownloadOutlined } from '@ant-design/icons';
 import { App, Button } from 'antd';
 import type { ExportName, Locale } from '@erp/shared';
 import { api, ApiFailure, useCan, useLookups, type Row } from './api';
+import { isOperationExport, operationSheet } from './exportSheets';
 import { errorText, translator, useI18n, type Key } from './i18n';
 import { toSheet } from './master/table';
 import { localToday } from './sales/common';
@@ -92,7 +93,9 @@ export function ExportButton({ name, query }: { name: ExportName; query: string 
               ? [inquirySheet(data.items, locale)]
               : name === 'samples'
                 ? [sampleSheet(data.items, locale)]
-                : [toSheet(name, data.items, { locale, lookups: lookups!, allowed })];
+                : isOperationExport(name)
+                  ? [operationSheet(name, data.items, locale)]
+                  : [toSheet(name, data.items, { locale, lookups: lookups!, allowed })];
       const url = URL.createObjectURL(new Blob([workbook(sheets)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       Object.assign(document.createElement('a'), { href: url, download: `${t(name)} ${localToday()}.xlsx` }).click();
       // 立刻收回网址的话,浏览器来不及取文件名

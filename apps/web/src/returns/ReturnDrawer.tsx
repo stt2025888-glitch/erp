@@ -10,6 +10,7 @@ import { Money } from '../finance/common';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, localName, useI18n } from '../i18n';
 import { localToday } from '../sales/common';
+import { SalesFiles } from '../sales/SalesFiles';
 import { Quantity, ReasonModal } from '../stock/common';
 import { SourceDocuments } from '../stock/SourceDocuments';
 import { grouped, Info, TitleCell } from '../ui';
@@ -165,6 +166,7 @@ export function ReturnDrawer({ id, shipmentId, onOpen, onClose }: { id: string |
             ...(can('stock.view') && row!.goodsBack && row!.status !== 'PENDING'
               ? [{ key: 'stock', label: t('return.moves'), children: <SourceDocuments sourceId={id} empty={t('return.noMoves')} /> }]
               : []),
+            { key: 'files', label: t('sales.files'), children: <SalesFiles kind="customer-returns" row={row!} canEdit={can('shipment.edit')} /> },
             { key: 'history', label: t('ui.history'), children: <History id={id} /> },
           ]}
         />

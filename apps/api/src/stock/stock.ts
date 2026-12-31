@@ -108,7 +108,8 @@ export class StockService {
 
   // ───────────── 查询 ─────────────
 
-  async products(actor: Actor, query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async products(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, q, type, warehouseId, show } = parse(productQuery, query);
     const [totals, low] = await Promise.all([stockTotals(this.db), show === 'low' ? this.belowMinimum() : []]);
     const contains = { contains: q, mode: 'insensitive' as const };
@@ -139,8 +140,8 @@ export class StockService {
         where,
         select: { ...productOption, minStock: true, stockValue: true },
         orderBy: { code: 'asc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       this.db.product.count({ where }),
     ]);

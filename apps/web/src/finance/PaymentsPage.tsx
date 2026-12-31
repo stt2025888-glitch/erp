@@ -10,6 +10,7 @@ import { FailureAlert, useSubmit } from '../forms';
 import { errorText, useI18n } from '../i18n';
 import { ListPage, OpenLink } from '../ListPage';
 import { DateItem } from '../sales/common';
+import { SalesFiles } from '../sales/SalesFiles';
 import { ReasonModal } from '../stock/common';
 import { Info, TitleCell } from '../ui';
 import { DateRange, Money, MoneyStatusTag } from './common';
@@ -21,6 +22,7 @@ export function PaymentsPage() {
   return (
     <>
       <ListPage
+        exportAs="payments"
         title={t('payments')}
         name={t('payment.name')}
         emptyText={t('payment.empty')}
@@ -129,6 +131,7 @@ function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               ]}
             />
           </section>
+          <SalesFiles kind="payments" row={row} canEdit={can('payment.edit')} />
           <div className="panel">
             <AuditTable entries={history.data} loading={history.isPending} single />
           </div>

@@ -174,7 +174,8 @@ type Mode = 'draft' | 'submit' | 'change';
 export class PurchaseService {
   constructor(private readonly db: Db) {}
 
-  async list(query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(query: unknown, take?: number) {
     const { page, pageSize, q, status, supplierId } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const today = toDate(new Date().toISOString().slice(0, 10));
@@ -207,8 +208,8 @@ export class PurchaseService {
         where,
         include: { lines: { select: { id: true, quantity: true } }, _count: { select: { changes: { where: { status: 'PENDING' } } } } },
         orderBy: [{ date: 'desc' }, { code: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       this.db.purchaseOrder.count({ where }),
     ]);

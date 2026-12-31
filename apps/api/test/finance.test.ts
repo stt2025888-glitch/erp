@@ -189,3 +189,58 @@ describe('锁账和权限', () => {
     for (const path of ['/finance/payables', '/finance/payments', '/finance/expenses', '/finance/order-profit']) expect((await sales.get(path)).status).toBe(403);
   });
 });
+
+describe('附件和导出', () => {
+  it('采购单、付款和费用能放附件;看得到单据才能看,作废后不能再加', async () => {
+    const vendor = await ctx.boss.make('suppliers', supplier());
+    const po = await bought(vendor, '10', '10', '10');
+    const paid = await ok(pay(vendor, [{ purchaseOrderId: po.id, amount: '100' }]));
+    const cost = await ok(expense({}));
+    const [buyer, keeper, sales] = [await ctx.as('PURCHASE'), await ctx.as('WAREHOUSE'), await ctx.as('SALES')];
+    const send = (who: Client, at: string, id = randomUUID()) => who.raw(`/sales-files/${at}?${new URLSearchParams({ id, name: '水单.pdf' })}`, Buffer.from('%PDF-1.4 test'));
+    const [onPo, onPay, onCost] = [`purchase-orders/${po.id}`, `payments/${paid.id}`, `expenses/${cost.id}`];
+    const id = randomUUID();
+    // 重复提交只存一份
+    expect((await Promise.all([send(finance, onPay, id), send(finance, onPay, id)])).map((r) => r.status)).toEqual([201, 201]);
+    expect((await finance.get(`/sales-files/${onPay}`)).body).toMatchObject([{ id, name: '水单.pdf', mime: 'application/pdf' }]);
+    expect((await finance.get(`/sales-files/${onPay}/${id}`)).status).toBe(200);
+    expect([(await send(buyer, onPo)).status, (await send(finance, onCost)).status]).toEqual([201, 201]);
+    // 财务只能看采购单,采购只能看付款,仓库和业务员都看不到
+    expect([(await finance.get(`/sales-files/${onPo}`)).status, (await send(finance, onPo)).status]).toEqual([200, 403]);
+    expect([(await buyer.get(`/sales-files/${onPay}/${id}`)).status, (await send(buyer, onPay)).status]).toEqual([200, 403]);
+    for (const who of [keeper, sales]) for (const at of [onPo, onPay, onCost]) expect((await who.get(`/sales-files/${at}`)).status).toBe(403);
+    // 换一种单据的网址拿不到
+    expect((await finance.get(`/sales-files/expenses/${cost.id}/${id}`)).status).toBe(404);
+    expect((await finance.get(`/sales-files/expenses/${paid.id}`)).status).toBe(404);
+    await expect(ctx.db.operationFile.delete({ where: { id } })).rejects.toThrow(/locked/);
+    await expect(ctx.db.operationFile.update({ where: { id }, data: { expenseId: cost.id } })).rejects.toThrow();
+    await ok(finance.post(`/sales-files/${onPay}/${id}/remove`, {}));
+    expect((await finance.get(`/sales-files/${onPay}`)).body).toEqual([]);
+    expect(((await finance.get(`/finance/payments/${paid.id}/history`)).body as unknown as Json[]).map((h) => h.action)).toEqual(['FILE_REMOVE', 'FILE_ADD', 'CREATE']);
+    await ok(finance.post(`/finance/payments/${paid.id}/void`, { version: paid.version, reason: '付错了' }));
+    expect(await failed(send(finance, onPay))).toBe('salesStatus');
+  });
+
+  it('列表按筛选条件全部导出,不分页;要有导出权限和查看权限,没有成本权限的看不到成本', async () => {
+    const vendor = await ctx.boss.make('suppliers', supplier());
+    const codes = [];
+    for (let i = 0; i < 3; i++) codes.push((await bought(vendor, '1', '10', '1')).code);
+    const run = (who: Client, name: string, query: Json = {}) => who.post(`/exports/${name}`, { query });
+    const buyer = await ctx.as('PURCHASE');
+    expect((await run(buyer, 'purchase-orders')).status).toBe(403);
+    const role = { id: randomUUID(), code: 'EXPORTER', nameZh: '导出', nameEn: 'Export', permissions: ['data.export'] };
+    await ok(ctx.boss.post('/roles', role));
+    await ctx.db.userRole.create({ data: { userId: buyer.userId, roleId: role.id } });
+    const query = { supplierId: vendor.id, page: '2', pageSize: '1' };
+    expect((await ok(run(buyer, 'purchase-orders', query))).items.map((p: Json) => p.code).sort()).toEqual(codes.sort());
+    expect((await ok(run(buyer, 'payables', { ...query, status: 'ALL' }))).items).toHaveLength(3);
+    const stock = (await ok(run(buyer, 'stock', { pageSize: '1' }))).items;
+    expect(stock.length).toBeGreaterThan(2);
+    expect(JSON.stringify(stock)).not.toMatch(/averageCost|"value"/);
+    expect((await ok(run(ctx.boss, 'stock'))).items[0]).toHaveProperty('averageCost');
+    for (const name of ['expenses', 'shipments', 'order-profit']) expect((await run(buyer, name)).status).toBe(403);
+    for (const name of ['payments', 'expenses', 'shipments', 'order-profit']) expect((await run(ctx.boss, name)).status).toBe(200);
+    const log = (await ctx.boss.get('/audit?entity=order-profit')).body.items[0];
+    expect(log).toMatchObject({ action: 'EXPORT', entityId: 'export' });
+  });
+});

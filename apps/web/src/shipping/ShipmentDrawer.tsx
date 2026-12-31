@@ -9,6 +9,7 @@ import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n } from '../i18n';
 import { localToday } from '../sales/common';
+import { SalesFiles } from '../sales/SalesFiles';
 import { ReasonModal } from '../stock/common';
 import { SourceDocuments } from '../stock/SourceDocuments';
 import { ShipmentStatusTag } from './common';
@@ -178,6 +179,7 @@ export function ShipmentDrawer({ id, onOpen, onClose }: { id: string | null; onO
               : []),
             ...(can('expense.view') && ['READY', 'SHIPPED'].includes(row!.status) ? [{ key: 'expenses', label: t('expenses'), children: <ShipmentExpenses id={id} /> }] : []),
             ...(row!.status === 'SHIPPED' ? [{ key: 'returns', label: t('return.ofShipment'), children: <ShipmentReturns id={id} /> }] : []),
+            { key: 'files', label: t('sales.files'), children: <SalesFiles kind="shipments" row={row!} canEdit={canEdit} /> },
             { key: 'history', label: t('ui.history'), children: <History id={id} /> },
           ]}
         />

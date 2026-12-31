@@ -13,6 +13,7 @@ export function ShipmentPage() {
   const today = localToday();
   return (
     <ListPage
+      exportAs="shipments"
       title={t('shipments')}
       name={t('shipping.name')}
       url="/shipments"

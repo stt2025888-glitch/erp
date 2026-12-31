@@ -45,8 +45,9 @@ export class ProfitService {
    * 按订单算利润,只算已经出货的部分,全部是本位币:
    * 收入是发货单金额减去退货和扣款,成本是出库时的库存成本减去退回来的,费用是直接挂在订单上的,加上发货单费用按货款分摊的,
    * 再加收款和退款的银行手续费。汇兑是收到的钱按收款当天的汇率和按订单汇率折算的差额,可以是负数。
+   * take 给导出用:不分页,从头取这么多条。
    */
-  async orders(actor: Actor, query: unknown) {
+  async orders(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, q, customerId, from, to, status } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.SalesDocumentWhereInput = {
@@ -81,7 +82,7 @@ export class ProfitService {
     const total = { revenue: sum(rows.map((r) => r.revenue)), cost: sum(rows.map((r) => r.cost)), expense: sum(rows.map((r) => r.expense)), exchange: sum(rows.map((r) => r.exchange)) };
     const profit = total.revenue.minus(total.cost).minus(total.expense).plus(total.exchange);
     return {
-      items: rows.slice((page - 1) * pageSize, page * pageSize).map(({ o, ...r }) => ({
+      items: (take ? rows.slice(0, take) : rows.slice((page - 1) * pageSize, page * pageSize)).map(({ o, ...r }) => ({
         id: o.id,
         code: o.code,
         status: o.status,

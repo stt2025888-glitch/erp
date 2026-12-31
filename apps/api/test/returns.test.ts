@@ -209,3 +209,17 @@ describe('只扣款和补发', () => {
     await ok(act(claim.id, 'APPROVE'));
   });
 });
+
+describe('发货单和退货单的附件', () => {
+  it('范围跟客户走:业务员只看得到自己客户的,仓库看不到;单证员能加', async () => {
+    const [mine, other] = [await ctx.as('SALES'), await ctx.as('SALES')];
+    const { shipment } = await shipped('10', {}, undefined, mine.userId);
+    const back = await ok(clerk.post('/customer-returns', draft(shipment, '2')));
+    for (const at of [`shipments/${shipment.id}`, `customer-returns/${back.id}`]) {
+      const id = randomUUID();
+      expect((await clerk.raw(`/sales-files/${at}?${new URLSearchParams({ id, name: '提单.pdf' })}`, Buffer.from('%PDF-1.4 test'))).status).toBe(201);
+      expect([(await mine.get(`/sales-files/${at}/${id}`)).status, (await other.get(`/sales-files/${at}/${id}`)).status, (await keeper.get(`/sales-files/${at}`)).status]).toEqual([200, 404, 403]);
+      expect((await mine.post(`/sales-files/${at}/${id}/remove`, {})).status).toBe(403);
+    }
+  });
+});

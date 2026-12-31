@@ -153,4 +153,12 @@ export const financeTexts = {
   'err.expensePaid': ['已经付过款，不能作废。请先作废付款', 'It has payments. Void them first'],
   'err.expenseSupplier': ['这道工序不是这家做的', 'This operation belongs to another supplier'],
   'err.expenseOneTarget': ['一笔费用只能算到一个地方', 'An expense can have only one target'],
+  'payments.filesHint': [
+    '银行水单等。图片、PDF、Excel（xlsx）或 Word（docx），每个最多 10 MB，也可以拖进来或粘贴截图。',
+    'Bank slips and so on. Images, PDF, Excel (xlsx) or Word (docx), up to 10 MB each. You can also drag files here or paste a screenshot.',
+  ],
+  'expenses.filesHint': [
+    '发票、账单等。图片、PDF、Excel（xlsx）或 Word（docx），每个最多 10 MB，也可以拖进来或粘贴截图。',
+    'Invoices, bills and so on. Images, PDF, Excel (xlsx) or Word (docx), up to 10 MB each. You can also drag files here or paste a screenshot.',
+  ],
 } as const;

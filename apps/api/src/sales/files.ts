@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, SignedIn } from '../auth/auth.guard.js';
+import { ownerScope } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, forbidden, notFound, parse } from '../errors.js';
 import { disposition, sniffDocument } from '../files.js';
@@ -12,7 +13,7 @@ import { InquiriesService } from './inquiries.js';
 import { SalesService } from './sales.js';
 import { SamplesService } from './samples.js';
 
-// 报价单、订单、询盘和样品单的附件。能看单据就能看附件,能改单据就能添加和移除。规则见 docs/sales.md
+// 单据的附件:报价单、订单、询盘、样品单、采购单、发货单、退货单、付款和费用。能看单据就能看附件,能改单据就能添加和移除。规则见 docs/sales.md
 
 const uploadQuery = z.object({ id: idField(), name: text(200) });
 const fields = { id: true, name: true, mime: true, size: true, createdByName: true, createdAt: true } as const;
@@ -22,8 +23,13 @@ const KINDS = {
   orders: { permission: 'order', record: 'SalesDocument', files: 'salesFile', key: 'documentId' },
   inquiries: { permission: 'inquiry', record: 'Inquiry', files: 'recordFile', key: 'inquiryId' },
   samples: { permission: 'sample', record: 'Sample', files: 'recordFile', key: 'sampleId' },
+  'purchase-orders': { permission: 'purchase', record: 'PurchaseOrder', files: 'operationFile', key: 'purchaseOrderId' },
+  shipments: { permission: 'shipment', record: 'Shipment', files: 'operationFile', key: 'shipmentId' },
+  'customer-returns': { permission: 'shipment', record: 'CustomerReturn', files: 'operationFile', key: 'customerReturnId' },
+  payments: { permission: 'payment', record: 'Payment', files: 'operationFile', key: 'paymentId' },
+  expenses: { permission: 'expense', record: 'Expense', files: 'operationFile', key: 'expenseId' },
 } as const;
-// 两张附件表除了指向单据的字段,其他完全一样
+// 三张附件表除了指向单据的字段,其他完全一样
 const table = (client: Db | Tx, kind: SalesFileKind) => client[KINDS[kind].files] as Tx['salesFile'];
 const of = (kind: SalesFileKind, documentId: string) => ({ [KINDS[kind].key]: documentId }) as { documentId: string };
 
@@ -88,7 +94,33 @@ export class SalesFilesService {
       const row = await this.inquiries.find(client, actor, id);
       return { ...row, customerName: row.companyName };
     }
-    return kind === 'samples' ? this.samples.find(client, actor, id) : this.sales.find(client, actor, kind, id);
+    if (kind === 'samples') return this.samples.find(client, actor, id);
+    if (kind === 'quotations' || kind === 'orders') return this.sales.find(client, actor, kind, id);
+    const row = await this.operation(client, actor, kind, id);
+    if (!row) throw notFound();
+    return row;
+  }
+
+  /** 采购、发货和财务的单据只要编号、名称和状态 */
+  private async operation(
+    client: Db | Tx,
+    actor: Actor,
+    kind: Exclude<SalesFileKind, 'quotations' | 'orders' | 'inquiries' | 'samples'>,
+    id: string,
+  ): Promise<{ id: string; code: string; status: string; customerName: string } | null> {
+    if (!idField().safeParse(id).success) throw notFound();
+    const head = { id: true, code: true, status: true } as const;
+    if (kind === 'shipments' || kind === 'customer-returns') {
+      const query = { where: { id, customer: ownerScope(actor, 'customer') }, select: { ...head, customerName: true } };
+      return kind === 'shipments' ? client.shipment.findFirst(query) : client.customerReturn.findFirst(query);
+    }
+    if (kind === 'purchase-orders') {
+      const row = await client.purchaseOrder.findUnique({ where: { id }, select: { ...head, supplierName: true } });
+      return row && { ...row, customerName: row.supplierName };
+    }
+    const query = { where: { id }, select: { ...head, payeeName: true } };
+    const row = kind === 'payments' ? await client.payment.findUnique(query) : await client.expense.findUnique(query);
+    return row && { ...row, customerName: row.payeeName };
   }
 
   /** 锁住单据,同时上传几个时数量才不会超,也不会加到刚作废的单据上 */

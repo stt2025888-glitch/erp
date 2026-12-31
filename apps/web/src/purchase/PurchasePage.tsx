@@ -20,6 +20,7 @@ export function PurchasePage() {
   return (
     <>
       <ListPage
+        exportAs="purchase-orders"
         title={t('purchase-orders')}
         name={t('purchase.name')}
         url="/purchase/orders"

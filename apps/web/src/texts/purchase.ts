@@ -91,4 +91,8 @@ export const purchaseTexts = {
   'err.overReturned': ['超过已经收到的数量', 'More than was received'],
   'err.unitChanged': ['下单后产品的单位改过，数量对不上了。请把这张单标为完成，再新开一张', 'The product unit changed after ordering. Complete this order and open a new one'],
   'err.orderClosed': ['这张订单还没生效或已经结束', 'This order is not active'],
+  'purchase-orders.filesHint': [
+    '供应商盖章的合同、报价、送货单等。图片、PDF、Excel（xlsx）或 Word（docx），每个最多 10 MB，也可以拖进来或粘贴截图。',
+    'Signed contracts, supplier quotations, delivery notes and so on. Images, PDF, Excel (xlsx) or Word (docx), up to 10 MB each. You can also drag files here or paste a screenshot.',
+  ],
 } as const;

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link } from 'react-router';
 import { api, type Row } from '../api';
-import { useI18n } from '../i18n';
+import { isKey, useI18n, type Key } from '../i18n';
 import type { ListTools } from '../ListPage';
 import { grouped } from '../ui';
 
@@ -76,3 +76,10 @@ export function PaymentRecords({ query, target }: { query: string; target: strin
     </div>
   );
 }
+
+/** “FREIGHT · SH202612-001 · 发票号” 里的类型换成文字 */
+export const expenseNote = (t: (key: Key) => string, note: string) => {
+  const [type = '', ...rest] = note.split(' · ');
+  const key = `expense.type.${type}`;
+  return [isKey(key) ? t(key) : type, ...rest].join(' · ');
+};

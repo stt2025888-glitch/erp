@@ -10,6 +10,12 @@ import { ReceiptsService } from '../sales/receipts.js';
 import { InquiriesService } from '../sales/inquiries.js';
 import { SalesService } from '../sales/sales.js';
 import { SamplesService } from '../sales/samples.js';
+import { ExpensesService } from '../finance/expenses.js';
+import { PaymentsService } from '../finance/payments.js';
+import { ProfitService } from '../finance/profit.js';
+import { PurchaseService } from '../purchase/purchase.js';
+import { ShippingService } from '../shipping/shipping.js';
+import { StockService } from '../stock/stock.js';
 
 // 把列表导出到 Excel:筛选条件和列表一样,只是不分页。每次都留下记录。规则见 docs/access.md
 
@@ -24,6 +30,12 @@ export class ExportsService {
     private readonly receipts: ReceiptsService,
     private readonly inquiries: InquiriesService,
     private readonly samples: SamplesService,
+    private readonly stock: StockService,
+    private readonly purchase: PurchaseService,
+    private readonly shipping: ShippingService,
+    private readonly payments: PaymentsService,
+    private readonly expenses: ExpensesService,
+    private readonly profit: ProfitService,
   ) {}
 
   async run(actor: Actor, what: string, body: unknown) {
@@ -60,7 +72,7 @@ export class ExportsService {
     };
   }
 
-  private list(actor: Actor, name: ExportName, filters: Record<string, string>): Promise<{ items: Record<string, unknown>[] }> {
+  private async list(actor: Actor, name: ExportName, filters: Record<string, string>): Promise<{ items: Record<string, unknown>[] }> {
     const take = EXPORT_MAX + 1;
     switch (name) {
       case 'quotations':
@@ -75,6 +87,28 @@ export class ExportsService {
       case 'samples':
         if (!can(actor.permissions, 'sample.view')) throw forbidden();
         return this.samples.list(actor, filters, take);
+      // 成本由库存自己的列表判断,没有权限的人导出来也没有
+      case 'stock':
+        if (!can(actor.permissions, 'stock.view')) throw forbidden();
+        return this.stock.products(actor, filters, take);
+      case 'purchase-orders':
+        if (!can(actor.permissions, 'purchase.view')) throw forbidden();
+        return this.purchase.list(filters, take);
+      case 'shipments':
+        if (!can(actor.permissions, 'shipment.view')) throw forbidden();
+        return this.shipping.list(actor, filters, take);
+      case 'payables':
+        if (!can(actor.permissions, 'payment.view')) throw forbidden();
+        return this.payments.payables(actor, filters, take);
+      case 'payments':
+        if (!can(actor.permissions, 'payment.view')) throw forbidden();
+        return this.payments.list(filters, take);
+      case 'expenses':
+        if (!can(actor.permissions, 'expense.view')) throw forbidden();
+        return this.expenses.list(filters, take);
+      case 'order-profit':
+        if (!can(actor.permissions, 'sales.margin')) throw forbidden();
+        return this.profit.orders(actor, filters, take);
       default:
         return this.master.list(name, actor, filters, take);
     }

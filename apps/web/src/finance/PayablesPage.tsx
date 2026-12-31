@@ -7,8 +7,7 @@ import { useI18n } from '../i18n';
 import { ListPage } from '../ListPage';
 import { SupplierSelect } from '../purchase/common';
 import { grouped, TitleCell } from '../ui';
-import { Money } from './common';
-import { expenseNote } from './ExpensesPage';
+import { expenseNote, Money } from './common';
 import { PaymentForm } from './PaymentForm';
 
 /** 应付:采购单按收到的货算,费用按全额算。勾选同一家的几张,一次登记付款 */
@@ -23,6 +22,7 @@ export function PayablesPage() {
   return (
     <>
       <ListPage
+        exportAs="payables"
         title={t('payables')}
         name={t('payables.name')}
         emptyText={t('payables.empty')}

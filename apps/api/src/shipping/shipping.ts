@@ -212,7 +212,8 @@ export async function checkShippable(tx: Tx, shipmentId: string, lines: { salesL
 export class ShippingService {
   constructor(private readonly db: Db) {}
 
-  async list(actor: Actor, query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, q, status, customerId, orderId, from, to } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.ShipmentWhereInput = {
@@ -251,8 +252,8 @@ export class ShippingService {
         where,
         include: { lines: { select: { orderCode: true, cartons: true } } },
         orderBy: [{ date: 'desc' }, { code: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       this.db.shipment.count({ where }),
     ]);

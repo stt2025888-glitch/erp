@@ -1108,6 +1108,7 @@ model PurchaseOrder {
   lines            PurchaseLine[]
   changes          PurchaseChange[]
   payments         PaymentLine[]
+  files            OperationFile[]
 
   @@index([date])
   @@index([supplierId])
@@ -1233,6 +1234,7 @@ model Shipment {
   lines             ShipmentLine[]
   expenses          Expense[]
   returns           CustomerReturn[]
+  files             OperationFile[]
 
   @@index([date])
   @@index([customerId])
@@ -1275,6 +1277,7 @@ model CustomerReturn {
   shipment         Shipment             @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
   customer         Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
   lines            CustomerReturnLine[]
+  files            OperationFile[]
 
   @@index([customerId])
   @@index([shipmentId])
@@ -1354,34 +1357,35 @@ model ShipmentLine {
 
 // 付给供应商或其他收款方的一笔钱,可以同时付几张采购单和费用。生效后不能改,录错了作废重录
 model Payment {
-  id               String        @id @db.Uuid
-  code             String        @unique
+  id               String          @id @db.Uuid
+  code             String          @unique
   // VALID 有效;VOID 已作废
-  status           String        @default("VALID")
-  date             DateTime      @db.Date
-  supplierId       String?       @db.Uuid
+  status           String          @default("VALID")
+  date             DateTime        @db.Date
+  supplierId       String?         @db.Uuid
   payeeName        String
   currencyCode     String
   // 收款方收到的钱。实际付出 = amount + bankFee
-  amount           Decimal       @db.Decimal(18, 4)
-  bankFee          Decimal       @default(0) @db.Decimal(18, 4)
+  amount           Decimal         @db.Decimal(18, 4)
+  bankFee          Decimal         @default(0) @db.Decimal(18, 4)
   baseCurrencyCode String
-  rate             Decimal       @db.Decimal(18, 8)
-  baseAmount       Decimal       @db.Decimal(18, 4)
-  bankAccountId    String?       @db.Uuid
+  rate             Decimal         @db.Decimal(18, 8)
+  baseAmount       Decimal         @db.Decimal(18, 4)
+  bankAccountId    String?         @db.Uuid
   // 当时抄下来的账户编号和银行名称
-  bank             String        @default("")
-  reference        String        @default("")
-  remark           String        @default("")
-  version          Int           @default(1)
-  createdById      String?       @db.Uuid
+  bank             String          @default("")
+  reference        String          @default("")
+  remark           String          @default("")
+  version          Int             @default(1)
+  createdById      String?         @db.Uuid
   createdByName    String
-  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
-  voidReason       String        @default("")
-  voidedByName     String        @default("")
-  voidedAt         DateTime?     @db.Timestamptz(3)
-  supplier         Supplier?     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  voidReason       String          @default("")
+  voidedByName     String          @default("")
+  voidedAt         DateTime?       @db.Timestamptz(3)
+  supplier         Supplier?       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   lines            PaymentLine[]
+  files            OperationFile[]
 
   @@index([date])
   @@index([supplierId])
@@ -1440,6 +1444,7 @@ model Expense {
   order            SalesDocument?       @relation(fields: [orderId], references: [id], onDelete: Restrict)
   operation        ProductionOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
   payments         PaymentLine[]
+  files            OperationFile[]
 
   @@index([date])
   @@index([supplierId])
@@ -1686,4 +1691,34 @@ model RecordFile {
 
   @@index([inquiryId, createdAt])
   @@index([sampleId, createdAt])
+}
+
+// 采购单、发货单、退货单、付款和费用的附件,例如供应商合同、提单、报关单、银行水单
+model OperationFile {
+  id               String          @id @db.Uuid
+  purchaseOrderId  String?         @db.Uuid
+  shipmentId       String?         @db.Uuid
+  customerReturnId String?         @db.Uuid
+  paymentId        String?         @db.Uuid
+  expenseId        String?         @db.Uuid
+  name             String
+  mime             String
+  size             Int
+  content          Bytes
+  createdById      String          @db.Uuid
+  createdByName    String
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  removedAt        DateTime?       @db.Timestamptz(3)
+  removedByName    String          @default("")
+  purchaseOrder    PurchaseOrder?  @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  shipment         Shipment?       @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  customerReturn   CustomerReturn? @relation(fields: [customerReturnId], references: [id], onDelete: Restrict)
+  payment          Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  expense          Expense?        @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@index([purchaseOrderId, createdAt])
+  @@index([shipmentId, createdAt])
+  @@index([customerReturnId, createdAt])
+  @@index([paymentId, createdAt])
+  @@index([expenseId, createdAt])
 }

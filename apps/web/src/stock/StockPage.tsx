@@ -21,6 +21,7 @@ export function StockPage() {
   const warehouses = (useLookups().data?.warehouses ?? []).filter((w) => w.active);
   return (
     <ListPage
+      exportAs="stock"
       title={t('stock')}
       name={t('stock')}
       url="/stock/products"

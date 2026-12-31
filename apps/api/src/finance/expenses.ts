@@ -64,7 +64,8 @@ const serialize = (e: Full) => ({
 export class ExpensesService {
   constructor(private readonly db: Db) {}
 
-  async list(query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(query: unknown, take?: number) {
     const { page, pageSize, q, status, type, shipmentId, operationId, from, to } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.ExpenseWhereInput = {
@@ -76,7 +77,7 @@ export class ExpensesService {
       ...(q && { OR: [{ code: contains }, { payeeName: contains }, { reference: contains }, { remark: contains }, { targetCode: contains }] }),
     };
     const [rows, total, totals] = await Promise.all([
-      this.db.expense.findMany({ where, include: full, orderBy: [{ date: 'desc' }, { code: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
+      this.db.expense.findMany({ where, include: full, orderBy: [{ date: 'desc' }, { code: 'desc' }], skip: take ? 0 : (page - 1) * pageSize, take: take ?? pageSize }),
       this.db.expense.count({ where }),
       this.db.expense.aggregate({ where, _sum: { baseAmount: true } }),
     ]);

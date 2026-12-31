@@ -3,7 +3,9 @@ import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Input, Result, Select, Table, type TableProps } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
+import type { ExportName } from '@erp/shared';
 import { api, type Row } from './api';
+import { ExportButton } from './ExportButton';
 import { errorText, useI18n } from './i18n';
 import { EmptyList, PageHead } from './ui';
 
@@ -30,6 +32,7 @@ export function ListPage({
   newLabel,
   onNew,
   rowId = (r) => r.id,
+  exportAs,
   summary,
   children,
 }: {
@@ -49,6 +52,8 @@ export function ListPage({
   /** 没有新建权限时不传 newLabel */
   onNew?: (tools: ListTools) => void;
   rowId?: (row: Row) => string;
+  /** 能导出到 Excel 的列表,按现在的筛选条件导出 */
+  exportAs?: ExportName;
   /** 表格上面的合计。整个筛选结果的,不只是这一页 */
   summary?: (data: Row) => React.ReactNode;
   /** 打开的单据。id 是网址里的 open,新建时是 new */
@@ -92,6 +97,7 @@ export function ListPage({
   return (
     <>
       <PageHead title={title} note={list.data && t('ui.total', { n: list.data.total })}>
+        {exportAs && <ExportButton name={exportAs} query={query} />}
         {tools
           ? tools(shared)
           : create && (

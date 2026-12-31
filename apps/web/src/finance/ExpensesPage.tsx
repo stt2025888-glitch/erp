@@ -6,21 +6,15 @@ import { EXPENSE_TYPES, expenseSchema, type AuditEntry, type ExpenseType } from 
 import { api, newId, useCan, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useSubmit } from '../forms';
-import { errorText, isKey, localName, useI18n, type Key } from '../i18n';
+import { errorText, localName, useI18n } from '../i18n';
 import { ListPage, OpenLink } from '../ListPage';
 import { SourceSelect } from '../master/fields';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 import { DateItem, localToday } from '../sales/common';
+import { SalesFiles } from '../sales/SalesFiles';
 import { ReasonModal } from '../stock/common';
 import { grouped, Info, TitleCell } from '../ui';
 import { DateRange, Money, MoneyStatusTag, PaymentRecords } from './common';
-
-/** “FREIGHT · SH202612-001 · 发票号” 里的类型换成文字 */
-export const expenseNote = (t: (key: Key) => string, note: string) => {
-  const [type = '', ...rest] = note.split(' · ');
-  const key = `expense.type.${type}`;
-  return [isKey(key) ? t(key) : type, ...rest].join(' · ');
-};
 
 export function ExpensesPage() {
   const { t } = useI18n();
@@ -28,6 +22,7 @@ export function ExpensesPage() {
   const base = useMe().data!.company.baseCurrencyCode;
   return (
     <ListPage
+      exportAs="expenses"
       title={t('expenses')}
       name={t('expense.name')}
       emptyText={t('expense.empty')}
@@ -361,6 +356,7 @@ function ExpenseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               <PaymentRecords query={`expenseId=${id}`} target={id} />
             </div>
           )}
+          <SalesFiles kind="expenses" row={row} canEdit={can('expense.edit')} />
           <div className="panel">
             <AuditTable entries={history.data} loading={history.isPending} single />
           </div>

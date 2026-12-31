@@ -6,7 +6,7 @@ import { useAction } from '../forms';
 import { errorText, useI18n } from '../i18n';
 import { Photos } from '../quality/common';
 
-/** 客户的订单 PDF、唛头、设计稿、名片等。单据生效后也能加 */
+/** 客户的订单 PDF、唛头、设计稿、名片,供应商合同、提单、水单等。单据生效后也能加 */
 export function SalesFiles({ kind, row, canEdit }: { kind: SalesFileKind; row: Row; canEdit: boolean }) {
   const { t } = useI18n();
   const { modal } = App.useApp();
@@ -19,7 +19,7 @@ export function SalesFiles({ kind, row, canEdit }: { kind: SalesFileKind; row: R
   return (
     <section className="form-card">
       <h2>{t('sales.files')}</h2>
-      <p className="muted">{t(editable ? (kind === 'inquiries' || kind === 'samples' ? `${kind}.filesHint` : 'sales.filesHint') : list.data.length ? 'sales.filesView' : 'sales.filesNone')}</p>
+      <p className="muted">{t(editable ? (kind === 'quotations' || kind === 'orders' ? 'sales.filesHint' : `${kind}.filesHint`) : list.data.length ? 'sales.filesView' : 'sales.filesNone')}</p>
       <Photos
         base={base}
         types={SALES_FILE_TYPES}
