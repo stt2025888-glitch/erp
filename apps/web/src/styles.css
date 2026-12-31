@@ -570,3 +570,12 @@ small.block { display: block; }
 
 /* 报价没成交的原因 */
 .loss-reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* 销售目标 */
+.target-bar { display: grid; grid-template-columns: 1fr 48px; align-items: center; gap: 12px; }
+.target-bar b { text-align: right; font-weight: 600; }
+.target-bar.reached i { background: #1f8a5b; }
+.target-amount { justify-content: flex-end; }
+.target-amount .ant-input-number-input { text-align: right; }
+.sum-row > td { background: #f7f9fc; font-weight: 600; }
+.home-target { display: grid; grid-template-columns: minmax(80px, 20%) 1fr auto; align-items: center; gap: 16px; padding: 8px 0; }

@@ -21,6 +21,7 @@ import { CostsController, CostsService } from './sales/costs.js';
 import { LossController, LossService } from './sales/loss.js';
 import { ReceiptsController, ReceiptsService } from './sales/receipts.js';
 import { SalesController, SalesService } from './sales/sales.js';
+import { TargetsController, TargetsService } from './sales/targets.js';
 import { SalesStatsController, SalesStatsService } from './sales/stats.js';
 import { AccessService, RolesController, UsersController } from './system/access.js';
 import { CompanyController, CompanyService } from './system/company.js';
@@ -42,6 +43,7 @@ import { QueriesController } from './system/queries.js';
     SalesController,
     CostsController,
     SalesStatsController,
+    TargetsController,
     ReceiptsController,
     LossController,
     QualityController,
@@ -58,6 +60,7 @@ import { QueriesController } from './system/queries.js';
     SalesService,
     CostsService,
     SalesStatsService,
+    TargetsService,
     ReceiptsService,
     LossService,
     QualityService,

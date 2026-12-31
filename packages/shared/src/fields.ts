@@ -100,3 +100,5 @@ export const email = () =>
     .refine((v) => v === '' || z.email().safeParse(v).success, 'email')
     .nullish()
     .transform((v) => v ?? '');
+
+export const month = () => z.string({ error: 'required' }).regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'invalid');

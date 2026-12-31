@@ -714,6 +714,32 @@ describe('权限', () => {
   });
 });
 
+describe('销售目标', () => {
+  it('老板设目标,业务员只看到自己的进度;同时第一次设只有一个成功', async () => {
+    const mine = await app.as('SALES');
+    const user = await app.db.user.update({ where: { id: mine.userId }, data: { name: `目标${mine.userId.slice(0, 8)}` } });
+    const c = await app.boss.make('customers', customer(mine.userId));
+    const o = await effective('orders', { customerId: c.id, date: '2026-04-02', lines: [line('100', '10')] }, mine);
+    await create('orders', { customerId: c.id, date: '2026-04-03' }, mine); // 草稿不算
+    const put = (client: Client, amount: string | null, version = 0, month = '2026-04') => client.patch(`/sales-targets/${month}/${mine.userId}`, { amount, version });
+    const own = async (client: Client = mine) => ok(await client.get('/sales-targets?month=2026-04')).rows.find((r: Json) => r.id === mine.userId);
+    expect((await put(mine, '1')).status).toBe(403);
+    expect((await put(finance, '1')).status).toBe(403);
+    expect(fieldCode(await put(app.boss, '0'), 'amount')).toBe('positive');
+    expect((await put(app.boss, '1', 0, '2026-13')).status).toBe(422);
+    const baseTotal = (await app.db.salesDocument.findUniqueOrThrow({ where: { id: o.id } })).baseTotal!;
+    const target = baseTotal.times(4).toFixed();
+    const both = await Promise.all([put(app.boss, target), put(app.boss, target)]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await own()).toMatchObject({ name: user.name, count: 1, done: baseTotal.toFixed(0), percent: '25', version: 1 });
+    expect(ok(await mine.get('/sales-targets?month=2026-04')).rows).toHaveLength(1);
+    expect(await own(other)).toBeUndefined();
+    expect(await own(finance)).toMatchObject({ percent: '25' });
+    ok(await put(app.boss, null, 1));
+    expect(await own()).toMatchObject({ target: null, percent: null, version: 2 });
+  });
+});
+
 describe('报价没成交', () => {
   it('记下原因后不再提醒、不能转订单,取消后恢复;已经转了订单的不能标', async () => {
     const c = await app.boss.make('customers', customer(sales.userId));

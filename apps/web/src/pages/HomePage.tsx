@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { compareDecimal, RESOURCES, SALES_KINDS, SALES_PERMISSION, type AuditEntry, type Locale, type ResourceKey } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
 import { isKey, localName, useI18n, type Key } from '../i18n';
+import { TargetBar, useTargets } from '../sales/TargetsPage';
 import { DaysLeft, grouped, Monogram, ProductMark, RouteLines, TitleCell } from '../ui';
 import { DueDate, localToday } from '../quality/common';
 import { QuickSearch } from './QuickSearch';
@@ -41,6 +42,7 @@ export function HomePage() {
         <Recent />
         <div className="home-side">
           <Approvals />
+          <Target />
           <ToContact />
           <Deposits />
           <SalesDue />
@@ -227,6 +229,29 @@ function Approvals() {
       </section>
     );
   });
+}
+
+/** 这个月的销售目标完成了多少。没人设过目标就不显示 */
+function Target() {
+  const { t } = useI18n();
+  const me = useMe().data!;
+  const { data } = useTargets(localToday().slice(0, 7), useCan()('order.view'));
+  if (!data || data.percent === null) return null;
+  const own = data.rows.find((r) => r.id === me.id && r.target !== null);
+  const shown = data.rows.filter((r) => r.target !== null);
+  const line = (name: string, r: { done: string; target: string | null; percent: string | null }) => (
+    <div className="home-target" key={name}>
+      <span>{name}</span>
+      <TargetBar percent={r.percent} />
+      <small className="muted num">{`${grouped(r.done)} / ${grouped(r.target!)} ${data.baseCurrencyCode}`}</small>
+    </div>
+  );
+  return (
+    <section className="panel panel-pad">
+      <Head title={t('target.home')} to="/sales-targets" />
+      {shown.length === 1 ? line(shown[0]!.name, shown[0]!) : (own ? [own] : shown.slice(0, 5)).map((r) => line(r.name, r))}
+    </section>
+  );
 }
 
 /** 约好的联系日期到了的客户 */

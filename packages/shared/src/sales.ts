@@ -102,6 +102,7 @@ export const receiptSchema = z
 export const RECEIVABLE_FILTERS = ['OPEN', 'DEPOSIT', 'PAID', 'ALL'] as const;
 
 export const productCostSchema = z.object({ cost: optionalDecimal(18, 6) });
+export const salesTargetSchema = z.object({ amount: optionalDecimal(18, 2).refine((v) => v === null || !isZero(v), 'positive') });
 export const salesSettingSchema = z.object({
   minMarginPercent: z.preprocess(
     (v) => (v === '' || v === undefined ? null : v),

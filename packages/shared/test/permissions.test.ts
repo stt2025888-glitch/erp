@@ -37,6 +37,7 @@ describe('权限清单', () => {
       'order.complete',
       'order.receipt',
       'sales.approve',
+      'sales.target',
       'sales.margin',
       'quality.viewAll',
       'customer.viewDept',

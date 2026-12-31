@@ -287,6 +287,16 @@ test('销售汇总:老板看到利润,业务员只看到自己的业绩', async 
   await shot(boss, '订单列表筛选');
 });
 
+test('老板设月目标,业务员在首页看到进度', async () => {
+  await boss.goto('/sales-targets');
+  await boss.getByLabel('目标 陈晓').fill('200000');
+  await button(boss, '保存').click();
+  await expect(boss.getByRole('row', { name: /陈晓/ }).getByText('86%')).toBeVisible(); // 24400 × 7.1 = 173240
+  await shot(boss, '销售目标');
+  await sales.goto('/');
+  await expect(sales.locator('.panel', { hasText: '本月销售目标' }).getByText('86%')).toBeVisible();
+});
+
 test('客户和产品资料里看到往来', async () => {
   await sales.goto('/customers');
   await sales.getByText('Nordwind Handels GmbH').first().click();
