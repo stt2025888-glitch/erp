@@ -8,14 +8,7 @@ import { api, useLookups, type Row } from '../api';
 import { countryName } from '../countries';
 import { errorText, useI18n, type Key } from '../i18n';
 import { grouped } from '../ui';
-
-/** 固定小数位,例:2.5 → 2.50。直接处理字符串,不经过浮点数 */
-const fixed = (v: string, decimals: number) => {
-  const [whole = '0', fraction = ''] = v.split('.');
-  return grouped(decimals ? `${whole}.${fraction.padEnd(decimals, '0')}` : whole);
-};
-const englishDate = (d: string) =>
-  new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
+import { englishDate, fixed, SheetHead } from './common';
 
 /** 给客户的英文单据,A4 纸。内容全部来自单据当时保存的内容,不读基础资料 */
 export function SalesPrint() {
@@ -83,11 +76,7 @@ export function SalesPrint() {
         )}
       </div>
       <article className="sheet" lang="en">
-        <header>
-          <h1>{seller.nameEn || seller.nameZh}</h1>
-          <p>{seller.addressEn || seller.addressZh}</p>
-          <p>{[seller.phone && `Tel: ${seller.phone}`, seller.email && `Email: ${seller.email}`].filter(Boolean).join('   ')}</p>
-        </header>
+        <SheetHead seller={seller} />
         <h2>{kind === 'orders' ? 'PROFORMA INVOICE' : 'QUOTATION'}</h2>
         <div className="sheet-two">
           <div>

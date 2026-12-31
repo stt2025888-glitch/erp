@@ -65,3 +65,24 @@ export function DateItem({ name, label, required, disabled }: { name: string; la
     </Form.Item>
   );
 }
+
+// ───────────── 打印给客户的单据 ─────────────
+
+/** 固定小数位,例:2.5 → 2.50。直接处理字符串,不经过浮点数 */
+export const fixed = (v: string, decimals: number) => {
+  const [whole = '0', fraction = ''] = v.split('.');
+  return grouped(decimals ? `${whole}.${fraction.padEnd(decimals, '0')}` : whole);
+};
+export const englishDate = (d: string) =>
+  new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
+
+/** 打印单据顶部的公司抬头 */
+export function SheetHead({ seller }: { seller: Record<string, string> }) {
+  return (
+    <header>
+      <h1>{seller.nameEn || seller.nameZh}</h1>
+      <p>{seller.addressEn || seller.addressZh}</p>
+      <p>{[seller.phone && `Tel: ${seller.phone}`, seller.email && `Email: ${seller.email}`].filter(Boolean).join('   ')}</p>
+    </header>
+  );
+}

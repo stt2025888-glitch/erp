@@ -1,9 +1,9 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Post, Query } from '@nestjs/common';
-import { hasScale, id as idField, RECEIVABLE_FILTERS, receiptSchema, text } from '@erp/shared';
+import { day, hasScale, id as idField, RECEIVABLE_FILTERS, receiptSchema, text } from '@erp/shared';
 import { z } from 'zod';
 import { diff, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
-import { ownerScopeSql } from '../auth/scope.js';
+import { ownerScope, ownerScopeSql } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma, type SalesReceipt } from '../generated/prisma/client.js';
@@ -11,6 +11,7 @@ import { SalesService } from './sales.js';
 
 // 订单的收款和应收款。登记后不能改,录错了作废重录。规则见 docs/sales.md
 
+const statementQuery = z.object({ from: day(), to: day() }).refine((v) => v.to >= v.from, { path: ['to'], error: 'beforeDate' });
 const createInput = z.object({ id: idField(), documentId: idField() });
 const voidInput = z.object({ version: z.number().int().min(1), reason: text(500) });
 const listQuery = z.object({
@@ -201,6 +202,69 @@ export class ReceiptsService {
     return { items, total: count!.total, totals };
   }
 
+  /** 给客户的对账单:一段时间里的订单和收款,每种币种一本账,接着之前的余额往下算 */
+  async statement(actor: Actor, customerId: string, query: unknown) {
+    if (!idField().safeParse(customerId).success) throw notFound();
+    const { from, to } = parse(statementQuery, query);
+    const customer = await this.db.customer.findFirst({
+      where: { AND: [{ id: customerId }, ownerScope(actor, 'customer')] },
+      select: { code: true, name: true, country: true, contacts: true },
+    });
+    if (!customer) throw notFound();
+    const company = await this.db.company.findUniqueOrThrow({ where: { id: 1 } });
+    const { nameZh, nameEn, addressZh, addressEn, phone, email } = company;
+    const until = { lte: new Date(`${to}T00:00:00Z`) };
+    const order = { kind: 'ORDER', status: { in: ['EFFECTIVE', 'DONE'] }, customerId };
+    const [orders, receipts] = await Promise.all([
+      this.db.salesDocument.findMany({
+        where: { ...order, date: until },
+        select: { code: true, customerRef: true, date: true, total: true, currencyCode: true, currencyDecimals: true },
+      }),
+      this.db.salesReceipt.findMany({
+        where: { status: 'VALID', date: until, document: order },
+        select: { date: true, amount: true, reference: true, currencyCode: true, document: { select: { code: true, customerRef: true, currencyDecimals: true } } },
+      }),
+    ]);
+    const entries = [
+      ...orders.map((o) => ({ ...o, reference: '', debit: o.total, credit: null })),
+      ...receipts.map(({ document, amount, ...r }) => ({ ...r, ...document, debit: null, credit: amount })),
+      // 同一天先列订单再列收款
+    ].sort((a, b) => a.date.getTime() - b.date.getTime() || Number(a.debit === null) - Number(b.debit === null) || a.code.localeCompare(b.code));
+    const accounts = [...new Set(entries.map((e) => e.currencyCode))].sort().map((currencyCode) => {
+      const own = entries.filter((e) => e.currencyCode === currencyCode);
+      const change = (list: typeof own) => list.reduce((s, e) => s.plus(e.debit ?? 0).minus(e.credit ?? 0), new D(0));
+      const opening = change(own.filter((e) => dayOf(e.date) < from));
+      const inside = own.filter((e) => dayOf(e.date) >= from);
+      let balance = opening;
+      return {
+        currencyCode,
+        decimals: own[0]!.currencyDecimals,
+        opening: opening.toFixed(),
+        ordered: inside.reduce((s, e) => s.plus(e.debit ?? 0), new D(0)).toFixed(),
+        received: inside.reduce((s, e) => s.plus(e.credit ?? 0), new D(0)).toFixed(),
+        rows: inside.map((e) => {
+          balance = balance.plus(e.debit ?? 0).minus(e.credit ?? 0);
+          return {
+            date: dayOf(e.date),
+            code: e.code,
+            customerRef: e.customerRef,
+            reference: e.reference,
+            debit: e.debit?.toFixed() ?? null,
+            credit: e.credit?.toFixed() ?? null,
+            balance: balance.toFixed(),
+          };
+        }),
+        closing: balance.toFixed(),
+      };
+    });
+    return {
+      customer,
+      seller: { nameZh, nameEn, addressZh, addressEn, phone, email },
+      // 这段时间没有往来、余额也是 0 的币种不用列
+      accounts: accounts.filter((a) => a.rows.length || a.opening !== '0'),
+    };
+  }
+
   private describe(r: SalesReceipt) {
     return {
       date: dayOf(r.date),
@@ -221,6 +285,12 @@ export class ReceiptsController {
   @Get()
   list(@CurrentActor() actor: Actor, @Query() query: unknown) {
     return this.receipts.receivables(actor, query);
+  }
+
+  @Need('order.view')
+  @Get('statement/:id')
+  statement(@CurrentActor() actor: Actor, @Param('id') id: string, @Query() query: unknown) {
+    return this.receipts.statement(actor, id, query);
   }
 
   @Need('order.view')

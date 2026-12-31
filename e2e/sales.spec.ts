@@ -293,6 +293,11 @@ test('客户和产品资料里看到往来', async () => {
   await sales.getByRole('tab', { name: '往来' }).click();
   await expect(drawer(sales).getByText('24,400 USD').first()).toBeVisible();
   await shot(sales, '客户往来');
+  const [statement] = await Promise.all([sales.context().waitForEvent('page'), drawer(sales).getByRole('link', { name: '对账单' }).click()]);
+  await expect(statement.getByText('STATEMENT OF ACCOUNT')).toBeVisible();
+  await expect(statement.getByRole('row', { name: /^BALANCE USD/ })).toBeVisible();
+  if (SHOTS) await statement.locator('.sheet').screenshot({ path: `${SHOTS}/对账单.png` });
+  await statement.close();
   await boss.goto('/products?q=TB-750');
   await boss.getByText('TB-750').first().click();
   await boss.getByRole('tab', { name: '往来' }).click();

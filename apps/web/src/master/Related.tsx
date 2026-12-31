@@ -88,6 +88,11 @@ export function Related({ resource, id }: { resource: 'customers' | 'products'; 
           <h2>
             {t(b.title)} ({data.total})
           </h2>
+          {resource === 'customers' && b.title === 'orders' && (
+            <a href={`/print/statement/${id}`} target="_blank" rel="noreferrer">
+              {t('statement')}
+            </a>
+          )}
           {b.all && data.total > SIZE && <Link to={b.all}>{t('home.all')}</Link>}
         </div>
         {data.items.map((r) => {

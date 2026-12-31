@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { SearchOutlined } from '@ant-design/icons';
+import { FileTextOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Input, Result, Segmented, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -57,6 +57,11 @@ export function ReceivablesPage() {
           )
         }
       >
+        {params.get('customerId') && (
+          <Button icon={<FileTextOutlined />} href={`/print/statement/${params.get('customerId')}`} target="_blank">
+            {t('statement')}
+          </Button>
+        )}
         <ExportButton name="receivables" query={query} />
       </PageHead>
       <div className="panel">

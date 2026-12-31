@@ -714,6 +714,33 @@ describe('权限', () => {
   });
 });
 
+describe('对账单', () => {
+  it('从之前的余额接着算,作废的不算,每种币种分开;看不到的客户打不开', async () => {
+    const mine = await app.as('SALES');
+    const c = await app.boss.make('customers', customer(mine.userId));
+    const a = await effective('orders', { customerId: c.id, date: '2026-01-05', customerRef: 'PO-9', lines: [line('100', '10')] }, mine);
+    const b = await effective('orders', { customerId: c.id, date: '2026-02-10', lines: [line('10', '10.5')] }, mine);
+    await create('orders', { customerId: c.id, date: '2026-02-11' }, mine); // 草稿不算
+    const pay = async (o: Json, date: string, amount: string) =>
+      ok(await finance.post('/sales-receipts', { id: randomUUID(), documentId: o.id, date, amount, reference: 'TT' }));
+    await pay(a, '2026-01-20', '300');
+    const wrong = await pay(b, '2026-02-15', '5');
+    ok(await finance.post(`/sales-receipts/${wrong.id}/void`, { version: 1, reason: 'x' }));
+    await pay(a, '2026-02-20', '700');
+    const get = (client: Client, from: string, to: string) => client.get(`/sales-receipts/statement/${c.id}?from=${from}&to=${to}`);
+    const { accounts } = ok(await get(mine, '2026-02-01', '2026-02-28'));
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({ currencyCode: 'USD', opening: '700', ordered: '105', received: '700', closing: '105' });
+    expect(accounts[0].rows.map((r: Json) => [r.date, r.code, r.debit, r.credit, r.balance])).toEqual([
+      ['2026-02-10', b.code, '105', null, '805'],
+      ['2026-02-20', a.code, null, '700', '105'],
+    ]);
+    expect(ok(await get(mine, '2025-01-01', '2025-12-31')).accounts).toEqual([]);
+    expect((await get(mine, '2026-02-01', '2026-01-01')).status).toBe(422);
+    expect((await get(other, '2026-02-01', '2026-02-28')).status).toBe(404);
+  });
+});
+
 describe('导出', () => {
   it('只有老板给了权限的人能导出,范围和列表一样,没有成本,每次都有记录', async () => {
     const mine = await app.as('SALES');
