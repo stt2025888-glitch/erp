@@ -364,3 +364,35 @@ describe('操作记录', () => {
     expect((await query('2020-01-01')).body.total).toBe(0);
   });
 });
+
+describe('客户跟进', () => {
+  it('到了约好的日期提醒负责人,写了新的就不再提醒;只能作废自己的,别的业务员看不到', async () => {
+    const [mine, other] = await Promise.all([app.as('SALES'), app.as('SALES')]);
+    const c = await app.boss.make('customers', customer(mine.userId));
+    const add = (client: Client, extra: Json = {}) =>
+      client.post('/follow-ups', { id: randomUUID(), customerId: c.id, date: '2026-03-01', kind: 'EMAIL', content: '等样品确认', nextDate: '2026-03-10', ...extra });
+    const due = async (client: Client, today: string) => (await client.get(`/follow-ups/due?today=${today}`)).body.items.map((r: Json) => r.customerId);
+
+    const id = randomUUID();
+    const twice = await Promise.all([add(mine, { id }), add(mine, { id })]);
+    expect(twice.map((r) => r.status)).toEqual([201, 201]);
+    expect(await due(mine, '2026-03-09')).toEqual([]);
+    expect(await due(mine, '2026-03-10')).toEqual([c.id]);
+    expect(await due(app.boss, '2026-03-10')).toEqual([]); // 不是负责人,也没写过
+    expect((await add(other)).status).toBe(404);
+    expect((await other.get(`/follow-ups/customer/${c.id}`)).status).toBe(404);
+    expect(fieldCode(await add(mine, { nextDate: '2026-02-01' }), 'nextDate')).toBe('beforeDate');
+    expect(fieldCode(await add(mine, { content: ' ' }), 'content')).toBe('required');
+
+    const second = await add(mine, { date: '2026-03-10', nextDate: null, content: '已下单' });
+    expect(await due(mine, '2026-04-01')).toEqual([]);
+    const gone = await mine.post(`/follow-ups/${second.body.id}/void`, { version: 1 });
+    expect(gone.body).toMatchObject({ status: 'VOID', mine: true });
+    expect((await mine.post(`/follow-ups/${second.body.id}/void`, { version: 1 })).status).toBe(409);
+    expect(await due(mine, '2026-04-01')).toEqual([c.id]);
+    const bossOwn = await add(app.boss, { date: '2026-03-02', nextDate: '2026-03-03' });
+    expect((await mine.post(`/follow-ups/${bossOwn.body.id}/void`, { version: 1 })).status).toBe(404);
+    expect((await mine.get(`/follow-ups/customer/${c.id}`)).body).toHaveLength(3);
+    await expect(app.db.customerFollowUp.delete({ where: { id } })).rejects.toThrow(/locked/);
+  });
+});

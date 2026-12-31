@@ -287,6 +287,27 @@ test('客户和产品资料里看到往来', async () => {
   await expect(boss).toHaveURL(/\/orders\?open=/);
 });
 
+test('客户跟进:写一条并约好日期,到了在首页提醒', async () => {
+  await sales.goto('/customers');
+  await sales.getByText('Nordwind Handels GmbH').first().click();
+  await sales.getByRole('tab', { name: '跟进' }).click();
+  await drawer(sales).getByText('电话', { exact: true }).click();
+  await drawer(sales).getByLabel('内容').fill('客户说下个月要补货，等样品确认后下单');
+  const next = drawer(sales).getByLabel('下次联系日期');
+  await next.fill(new Intl.DateTimeFormat('sv-SE').format(new Date()));
+  await next.press('Enter');
+  await drawer(sales).getByRole('button', { name: '记下来' }).click();
+  await expect(drawer(sales).getByText('客户说下个月要补货，等样品确认后下单', { exact: true }).last()).toBeVisible();
+  await expect(drawer(sales).getByText(/^下次联系 /)).toBeVisible();
+  await shot(sales, '客户跟进');
+  await sales.goto('/');
+  const block = sales.locator('.panel', { hasText: '该联系的客户' });
+  await expect(block.getByText('客户说下个月要补货')).toBeVisible();
+  await shot(sales, '首页跟进提醒');
+  await block.getByText('客户说下个月要补货').click();
+  await expect(drawer(sales).getByText(/^下次联系 /)).toBeVisible();
+});
+
 test('列表和首页搜索', async () => {
   await sales.goto('/orders');
   await expect(sales.getByRole('row', { name: /Nordwind.*V2.*24,400 USD/ })).toBeVisible();

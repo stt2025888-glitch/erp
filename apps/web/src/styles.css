@@ -547,3 +547,10 @@ small.rate-stale { color: #96660f; }
 small.block { display: block; }
 .voided td { color: var(--soft); text-decoration: line-through; }
 .voided td:nth-last-child(-n+2) { text-decoration: none; }
+
+/* 客户跟进 */
+.follow-ups article { display: flex; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+.follow-ups article:first-child { padding-top: 0; border-top: 0; }
+.follow-ups article > div { flex: 1; min-width: 0; }
+.follow-ups p { margin: 4px 0 6px; white-space: pre-line; overflow-wrap: anywhere; }
+.follow-ups .void p { color: var(--soft); text-decoration: line-through; }

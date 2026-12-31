@@ -12,6 +12,7 @@ import { BomController, BomService } from './bom/bom.js';
 import { config } from './config.js';
 import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
+import { FollowUpsController, FollowUpsService } from './master/follow-ups.js';
 import { MasterController } from './master/master.controller.js';
 import { MasterService } from './master/master.service.js';
 import { QualityController, QualityService } from './quality/quality.js';
@@ -31,6 +32,7 @@ import { QueriesController } from './system/queries.js';
     RolesController,
     QueriesController,
     MasterController,
+    FollowUpsController,
     BomController,
     SalesController,
     CostsController,
@@ -44,6 +46,7 @@ import { QueriesController } from './system/queries.js';
     CompanyService,
     AccessService,
     MasterService,
+    FollowUpsService,
     BomService,
     SalesService,
     CostsService,

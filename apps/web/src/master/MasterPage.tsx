@@ -10,6 +10,7 @@ import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { EmptyList, PageHead, StatusTag } from '../ui';
 import { Fields, RecordView, SourceSelect } from './fields';
+import { FollowUps } from './FollowUps';
 import { ImportDrawer } from './ImportDrawer';
 import { Related } from './Related';
 import { isImportable } from './table';
@@ -41,6 +42,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   const query = useMemo(() => {
     const q = new URLSearchParams(params);
     q.delete('open');
+    q.delete('tab');
     q.set('pageSize', String(PAGE_SIZE));
     return q.toString();
   }, [params]);
@@ -207,8 +209,9 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
           key={open}
           resource={resource}
           id={open === 'new' ? null : open}
+          tab={params.get('tab') ?? undefined}
           canEdit={canEdit}
-          onClose={() => change({ open: null }, false)}
+          onClose={() => change({ open: null, tab: null }, false)}
         />
       )}
     </>
@@ -218,11 +221,13 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
 function RecordDrawer({
   resource,
   id,
+  tab,
   canEdit,
   onClose,
 }: {
   resource: ResourceKey;
   id: string | null;
+  tab?: string;
   canEdit: boolean;
   onClose: () => void;
 }) {
@@ -420,8 +425,10 @@ function RecordDrawer({
         edit
       ) : (
         <Tabs
+          defaultActiveKey={tab}
           items={[
             { key: 'details', label: t('ui.details'), children: view },
+            ...(resource === 'customers' ? [{ key: 'follow', label: t('follow.title'), children: <FollowUps customerId={id!} /> }] : []),
             ...(resource === 'customers' || resource === 'products'
               ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} /> }]
               : []),

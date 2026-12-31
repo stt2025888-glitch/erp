@@ -41,6 +41,7 @@ export function HomePage() {
         <Recent />
         <div className="home-side">
           <Approvals />
+          <ToContact />
           <Deposits />
           <SalesDue />
           <QualityTodo />
@@ -226,6 +227,32 @@ function Approvals() {
       </section>
     );
   });
+}
+
+/** 约好的联系日期到了的客户 */
+function ToContact() {
+  const { t } = useI18n();
+  const allowed = useCan()('customer.view');
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['follow-ups', 'due', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/follow-ups/due?pageSize=5&today=${today}`),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('follow.due')} (${list.data.total})`} to="/customers" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/customers?open=${r.customerId}&tab=follow`}>
+          <TitleCell mark title={r.name} sub={r.content} />
+          <span className="push">
+            <DaysLeft date={r.nextDate} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
 }
 
 /** 定金还没到的订单。定金没到一般不开工,所以放在交期前面 */

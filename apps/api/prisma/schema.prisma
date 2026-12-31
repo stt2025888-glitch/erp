@@ -278,8 +278,32 @@ model Customer {
   owner             User            @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   sales             SalesDocument[]
   qualityCases      QualityCase[]
+  followUps         CustomerFollowUp[]
 
   @@index([ownerId])
+}
+
+// 客户跟进记录。写了不能改,只能作废重写(触发器保护)
+model CustomerFollowUp {
+  id            String    @id @db.Uuid
+  customerId    String    @db.Uuid
+  // VALID 有效;VOID 已作废
+  status        String    @default("VALID")
+  date          DateTime  @db.Date
+  // EMAIL、CALL、CHAT、VISIT、FAIR、OTHER
+  kind          String
+  content       String
+  // 约好下次联系的日期。只有最近一条的有用
+  nextDate      DateTime? @db.Date
+  version       Int       @default(1)
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  voidedByName  String    @default("")
+  voidedAt      DateTime? @db.Timestamptz(3)
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, date, createdAt])
 }
 
 model Supplier {
