@@ -44,7 +44,8 @@ export class MasterService {
 
     const where: Row = { AND: [rules.scope?.(actor) ?? {}] };
     if (active !== 'all') where.active = active === 'true';
-    if (q) where.OR = rules.search.map((field) => ({ [field]: { contains: q, mode: 'insensitive' } }));
+    if (q) where.OR = rules.search.map((field): Row => ({ [field]: { contains: q, mode: 'insensitive' } }));
+    if (q && rules.contactsIn) where.OR.push({ id: { in: await this.byContact(rules.contactsIn, q) } });
     for (const field of rules.filters ?? []) {
       const value = query[field];
       if (typeof value !== 'string' || value === '') continue;
@@ -180,6 +181,19 @@ export class MasterService {
       });
       return row;
     });
+  }
+
+  /** 收到邮件或电话时,按联系人找是哪家。电话只比数字,空格和横线不一样也找得到 */
+  private async byContact(table: 'Customer' | 'Supplier', q: string) {
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const digits = /^[\d\s()+./-]+$/.test(q) ? q.replace(/\D/g, '') : '';
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT id FROM ${Prisma.raw(`"${table}"`)} WHERE EXISTS (
+        SELECT 1 FROM jsonb_array_elements(contacts) c
+        WHERE c->>'name' ILIKE ${like} OR c->>'email' ILIKE ${like}
+           OR (${digits.length >= 5} AND regexp_replace(c->>'phone', '\\D', '', 'g') LIKE ${`%${digits}%`}))
+      LIMIT 1000`;
+    return rows.map((r) => r.id);
   }
 
   private authorize(resource: ResourceKey, actor: Actor, action: Action) {

@@ -117,6 +117,7 @@ const remark: Field = { name: 'remark', kind: 'area', span: 24 };
 export const PAGES: Record<ResourceKey, PageConfig> = {
   customers: {
     title: (r) => `${r.code} ${r.name}`,
+    searchHint: 'ui.searchParty',
     columns: [
       title('name', true),
       country,
@@ -177,6 +178,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
 
   suppliers: {
     title: (r) => `${r.code} ${r.name}`,
+    searchHint: 'ui.searchParty',
     columns: [
       title('name', true),
       {

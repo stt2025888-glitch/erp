@@ -56,6 +56,7 @@ const zh = {
 
   'ui.search': '搜索',
   'ui.searchIn': '搜索编号、名称',
+  'ui.searchParty': '搜索编号、名称、联系人、邮箱、电话',
   'ui.searchProduct': '搜索编号、名称、规格、条码',
   'ui.searchLocation': '搜索编号、库区',
   'ui.searchRate': '搜索币种、备注',
@@ -1232,6 +1233,7 @@ const en: Record<Key, string> = {
 
   'ui.search': 'Search',
   'ui.searchIn': 'Search code or name',
+  'ui.searchParty': 'Search code, name, contact, email, phone',
   'ui.searchProduct': 'Search code, name, spec, barcode',
   'ui.searchLocation': 'Search code, zone',
   'ui.searchRate': 'Search currency, remark',
