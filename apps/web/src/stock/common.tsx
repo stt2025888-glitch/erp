@@ -181,6 +181,7 @@ export function ReasonModal({
   text,
   okText,
   dated,
+  name = 'reason',
   required = true,
   onClose,
   send,
@@ -190,6 +191,8 @@ export function ReasonModal({
   okText: string;
   /** 要不要填日期,冲回时要 */
   dated?: boolean;
+  /** 后端把错误标在哪个字段 */
+  name?: string;
   required?: boolean;
   onClose: () => void;
   send: (values: { id: string; date: string; reason: string }) => Promise<unknown>;
@@ -212,10 +215,10 @@ export function ReasonModal({
       <Form
         form={form}
         layout="vertical"
-        initialValues={{ date: localToday(), reason: '' }}
+        initialValues={{ date: localToday() }}
         onFinish={async (v: Row) => {
-          if (required && !v.reason?.trim()) return form.setFields([{ name: 'reason', errors: [t('err.required')] }]);
-          if (await submit(null, v, () => send({ id, date: v.date ?? localToday(), reason: v.reason ?? '' }))) onClose();
+          if (required && !v[name]?.trim()) return form.setFields([{ name, errors: [t('err.required')] }]);
+          if (await submit(null, v, () => send({ id, date: v.date ?? localToday(), reason: v[name] ?? '' }))) onClose();
         }}
       >
         {dated && (
@@ -229,7 +232,7 @@ export function ReasonModal({
             <DatePicker style={{ width: '100%' }} allowClear={false} />
           </Form.Item>
         )}
-        <Form.Item name="reason" label={t('f.reason')} required={required}>
+        <Form.Item name={name} label={t('f.reason')} required={required}>
           <Input.TextArea autoFocus autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} />
         </Form.Item>
       </Form>

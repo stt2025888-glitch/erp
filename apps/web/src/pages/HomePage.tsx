@@ -1,4 +1,4 @@
-import { ApartmentOutlined, DatabaseOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, DatabaseOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, ShoppingCartOutlined, TeamOutlined } from '@ant-design/icons';
 import { Progress, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -14,6 +14,7 @@ const ENTRIES = [
   { key: 'quotations', permission: 'quotation', path: '/sales/quotations', icon: <FileTextOutlined />, tone: 3 },
   { key: 'orders', permission: 'order', path: '/sales/orders', icon: <FileDoneOutlined />, tone: 5 },
   { key: 'quality-cases', permission: 'quality', path: '/quality/cases', icon: <SafetyCertificateOutlined />, tone: 4 },
+  { key: 'purchase-orders', permission: 'purchase', path: '/purchase/orders', icon: <ShoppingCartOutlined />, tone: 2 },
   { key: 'stock', permission: 'stock', path: '/stock/products', icon: <DatabaseOutlined />, tone: 1, to: '/stock-documents?open=new-IN' },
   { key: 'customers', permission: 'customer', path: '/master/customers', icon: <TeamOutlined />, tone: 0 },
   { key: 'suppliers', permission: 'supplier', path: '/master/suppliers', icon: <ShopOutlined />, tone: 1 },
@@ -42,6 +43,7 @@ export function HomePage() {
         <Recent />
         <div className="home-side">
           <Approvals />
+          <PurchaseTodo />
           <QualityTodo />
           <Drafts />
           <Rates />
@@ -158,6 +160,8 @@ const target = (e: AuditEntry) => {
   if (e.entity in RESOURCES || e.entity === 'boms') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'quality-cases') return `/quality-cases?open=${e.entityId}`;
   if (e.entity === 'stock-documents' || e.entity === 'stock-values') return `/stock-documents?open=${e.entityId}`;
+  if (e.entity === 'purchase-orders') return `/purchase-orders?open=${e.entityId}`;
+  if (e.entity === 'purchase-settings') return '/purchase-orders';
   if (e.entity === 'stock-reservations') return `/orders?open=${e.entityId}`;
   if (e.entity === 'stock-batches') return `/stock?open=${e.entityId.split('|')[0]}`;
   if (e.entity === 'quotations' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
@@ -257,6 +261,36 @@ function QualityTodo() {
 }
 
 /** 草稿不生效就算不出用料,所以提醒能改 BOM 的人 */
+/** 等审批的采购单,和过了交期还没收齐的 */
+function PurchaseTodo() {
+  const { t } = useI18n();
+  const can = useCan();
+  const kinds = [...(can('purchase.approve') ? ['PENDING'] : []), ...(can('purchase.view') ? ['LATE'] : [])];
+  const lists = useQueries({
+    queries: kinds.map((status) => ({
+      queryKey: ['list', '/purchase/orders', 'home', status],
+      queryFn: () => api<{ items: Row[]; total: number }>('GET', `/purchase/orders?status=${status}&pageSize=3`),
+    })),
+  });
+  return kinds.map((status, i) => {
+    const data = lists[i]?.data;
+    if (!data?.total) return null;
+    return (
+      <section className="panel panel-pad" key={status}>
+        <Head
+          title={`${t(status === 'LATE' ? 'purchase.late' : 'home.approvals')} · ${t('purchase-orders')} (${data.total})`}
+          to={`/purchase-orders?status=${status}`}
+        />
+        {data.items.map((r) => (
+          <Link className="news" key={r.id} to={`/purchase-orders?open=${r.id}`}>
+            <TitleCell mark title={r.supplierName} sub={`${r.code} · ${status === 'LATE' ? r.deliveryDate : `${grouped(r.total)} ${r.currencyCode}`}`} />
+          </Link>
+        ))}
+      </section>
+    );
+  });
+}
+
 function Drafts() {
   const { t, locale } = useI18n();
   const allowed = useCan()('bom.edit');

@@ -2,7 +2,7 @@ import type { BatchStatus, StockKind } from '@erp/shared';
 import type { Actor } from '../audit.js';
 import type { Db, Tx } from '../db.js';
 import { D, dayOf, money4, toDate } from '../decimal.js';
-import { AppError, fieldError, notFound } from '../errors.js';
+import { AppError, conflict, fieldError, isUniqueViolation, notFound } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { nextCode } from '../numbering.js';
 import { lockBaseCurrency } from '../system/company.js';
@@ -311,6 +311,22 @@ export async function postStock(
     }
   }
   return { id: doc.id, code, moves: rows };
+}
+
+/** 执行一次过账。同一个 id 重复提交时什么都不做:已经过账的那一张就是结果 */
+export async function postOnce(db: Db, actor: Pick<Actor, 'id'>, id: string, run: (tx: Tx) => Promise<void>) {
+  const done = async () => {
+    const row = await db.stockDocument.findUnique({ where: { id }, select: { createdById: true } });
+    if (row && row.createdById !== actor.id) throw conflict();
+    return row !== null;
+  };
+  if (await done()) return;
+  try {
+    await db.$transaction(run);
+  } catch (e) {
+    // 同时到达两次时,后到的会因为库存已变或编号重复而失败
+    if (!(isUniqueViolation(e) || e instanceof AppError) || !(await done())) throw e;
+  }
 }
 
 /** 移仓类单据:每一行是一出一进两笔,冲回时要成对处理 */

@@ -12,6 +12,7 @@ const SOURCES = [
   { key: 'quotations', permission: 'quotation.view', path: '/sales/quotations' },
   { key: 'orders', permission: 'order.view', path: '/sales/orders' },
   { key: 'quality-cases', permission: 'quality.view', path: '/quality/cases' },
+  { key: 'purchase-orders', permission: 'purchase.view', path: '/purchase/orders' },
   { key: 'stock', permission: 'stock.view', path: '/stock/products?show=all' },
   { key: 'stock-documents', permission: 'stock.view', path: '/stock/documents' },
   { key: 'customers', permission: 'customer.view', path: '/master/customers' },
@@ -48,6 +49,7 @@ export function QuickSearch() {
     const product = key === 'boms' ? r.product : key === 'products' || key === 'stock' ? r : null;
     if (key === 'quotations' || key === 'orders') return <TitleCell mark title={r.customerName} sub={r.code} />;
     if (key === 'quality-cases') return <TitleCell mark title={r.title} sub={`${r.code} · ${r.customerName}`} />;
+    if (key === 'purchase-orders') return <TitleCell mark title={r.supplierName} sub={r.code} />;
     if (key === 'stock-documents') return <TitleCell mark title={r.code} sub={[t(`stock.kind.${r.kind as StockKind}`), r.date].join(' · ')} />;
     if (!product) return <TitleCell mark title={r.name} sub={r.code} />;
     return (

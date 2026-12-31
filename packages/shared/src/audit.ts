@@ -21,6 +21,8 @@ export const AUDIT_ACCESS = {
   'stock-batches': ['stock.view'],
   'stock-reservations': ['stock.view'],
   'stock-values': ['stock.cost'],
+  'purchase-orders': ['purchase.view'],
+  'purchase-settings': ['purchase.view'],
   boms: ['bom.view'],
   'bom-fees': ['bom.cost'],
   'exchange-rates': ['rate.view'],

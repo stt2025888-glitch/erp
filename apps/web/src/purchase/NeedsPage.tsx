@@ -1,0 +1,179 @@
+import { useState } from 'react';
+import { App, Button, InputNumber, Result, Segmented, Table } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
+import { useNavigate } from 'react-router';
+import { api, newId, useCan, type Row } from '../api';
+import { useAction } from '../forms';
+import { errorText, localName, useI18n } from '../i18n';
+import { localToday } from '../sales/common';
+import { Quantity } from '../stock/common';
+import { grouped, PageHead, ProductMark, TitleCell } from '../ui';
+import { SupplierSelect, type SupplierOption } from './common';
+
+type Show = 'buy' | 'make' | 'all';
+
+/** 缺料:还没出货的订单还差什么。选中要买的,一次按供应商生成采购单草稿 */
+export function NeedsPage() {
+  const { t, locale } = useI18n();
+  const { message } = App.useApp();
+  const navigate = useNavigate();
+  const canEdit = useCan()('purchase.edit');
+  const act = useAction();
+  const [show, setShow] = useState<Show>('buy');
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [suppliers, setSuppliers] = useState<Record<string, string | null>>({});
+  const [quantities, setQuantities] = useState<Record<string, string | null>>({});
+  const [busy, setBusy] = useState(false);
+  const needs = useQuery({ queryKey: ['purchase', 'needs'], queryFn: () => api<Row[]>('GET', '/purchase/needs') });
+  const all = needs.data ?? [];
+  const rows = all.filter((n) => show === 'all' || (n.shortage !== '0' && n.make === (show === 'make')));
+  const supplierOf = (n: Row) => (n.id in suppliers ? suppliers[n.id] : (n.last?.supplierId ?? null));
+  const selected = rows.filter((n) => chosen.includes(n.id));
+
+  const create = async () => {
+    if (selected.some((n) => !supplierOf(n))) return void message.warning(t('needs.pickSupplier'));
+    setBusy(true);
+    const groups = Map.groupBy(selected, (n) => supplierOf(n)!);
+    const done = await act(async () => {
+      for (const [supplierId, items] of groups) {
+        // 直接买来卖的产品,只有一张订单要的话就对上那张订单,收货后自动留给它
+        const demands = await Promise.all(items.map((n) => api<Row[]>('GET', `/purchase/options/demands/${n.id}`)));
+        const [s] = await api<SupplierOption[]>('GET', `/purchase/options/suppliers?id=${supplierId}`);
+        await api('POST', '/purchase/orders', {
+          id: newId(),
+          date: localToday(),
+          supplierId,
+          currencyCode: s!.currencyCode,
+          paymentTermId: s!.paymentTermId,
+          contactName: s!.contacts[0]?.name ?? '',
+          deliveryDate: s!.leadTimeDays === null ? null : dayjs().add(s!.leadTimeDays, 'day').format('YYYY-MM-DD'),
+          lines: items.map((n, i) => ({
+            id: newId(),
+            productId: n.id,
+            quantity: quantities[n.id] ?? n.shortage,
+            salesLineId: demands[i]!.length === 1 ? demands[i]![0]!.id : null,
+            unitPrice: n.last?.supplierId === supplierId && n.last.currencyCode === s!.currencyCode ? n.last.unitPrice : '0',
+          })),
+        });
+      }
+    });
+    setBusy(false);
+    if (!done) return;
+    void message.success(t('needs.created', { n: groups.size }));
+    void navigate('/purchase-orders?status=DRAFT');
+  };
+
+  const buying = canEdit && show === 'buy';
+  return (
+    <>
+      <PageHead title={t('purchase-needs')} note={t('needs.hint')} />
+      <div className="panel">
+        <div className="panel-tools">
+          <Segmented<Show>
+            value={show}
+            onChange={(v) => {
+              setShow(v);
+              setChosen([]);
+            }}
+            options={(['buy', 'make', 'all'] as const).map((v) => ({ value: v, label: t(`needs.${v}`) }))}
+          />
+          {buying && (
+            <span className="push tags">
+              {selected.length > 0 && <span className="muted">{t('needs.selected', { n: selected.length })}</span>}
+              <Button type="primary" disabled={selected.length === 0} loading={busy} onClick={() => void create()}>
+                {t('needs.create')}
+              </Button>
+            </span>
+          )}
+        </div>
+        {needs.error ? (
+          <Result status="warning" title={errorText(t, needs.error.message)} />
+        ) : (
+          <Table<Row>
+            className="needs-table"
+            rowKey="id"
+            loading={needs.isPending}
+            dataSource={rows}
+            pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }}
+            locale={{ emptyText: t('needs.none') }}
+            scroll={{ x: 'max-content' }}
+            rowSelection={buying ? { selectedRowKeys: chosen, onChange: (keys) => setChosen(keys as string[]) } : undefined}
+            columns={[
+              {
+                title: t('f.product'),
+                render: (_, n) => (
+                  <TitleCell mark={<ProductMark type={n.type} />} title={localName(locale, n)} sub={[n.code, n.spec].filter(Boolean).join(' · ')} />
+                ),
+              },
+              {
+                title: t('needs.shortage'),
+                align: 'right',
+                render: (_, n) => (
+                  <span className={n.shortage === '0' ? undefined : 'qty-out'}>
+                    <Quantity value={n.shortage} unit={n.unitCode} strong />
+                  </span>
+                ),
+              },
+              { title: t('needs.needed'), align: 'right', render: (_, n) => <Quantity value={n.needed} /> },
+              { title: t('needs.stock'), align: 'right', render: (_, n) => <Quantity value={n.stock} /> },
+              ...(rows.some((n) => n.pending !== '0')
+                ? [{ title: t('needs.pending'), align: 'right' as const, render: (_: unknown, n: Row) => <Quantity value={n.pending} /> }]
+                : []),
+              { title: t('stock.incoming'), align: 'right', render: (_, n) => <Quantity value={n.incoming} /> },
+              { title: t('needs.date'), render: (_, n) => <span className="num nowrap">{n.date}</span> },
+              {
+                title: t('needs.orders'),
+                render: (_, n) => (
+                  <span className="ellipsis" title={n.orders.join(', ')}>
+                    {n.orders.join(', ')}
+                  </span>
+                ),
+              },
+              ...(buying
+                ? [
+                    {
+                      title: t('f.supplier'),
+                      width: 210,
+                      render: (_: unknown, n: Row) => (
+                        <>
+                          <SupplierSelect
+                            style={{ width: 200 }}
+                            aria-label={t('f.supplier')}
+                            value={supplierOf(n)}
+                            onChange={(id) => {
+                              setSuppliers((s) => ({ ...s, [n.id]: id }));
+                              if (id && !chosen.includes(n.id)) setChosen((c) => [...c, n.id]);
+                            }}
+                          />
+                          {n.last && (
+                            <small className="muted num nowrap" style={{ display: 'block' }}>
+                              {t('purchase.lastPrice', { price: grouped(n.last.unitPrice), currency: n.last.currencyCode, date: n.last.date })}
+                            </small>
+                          )}
+                        </>
+                      ),
+                    },
+                    {
+                      title: t('needs.order'),
+                      width: 130,
+                      render: (_: unknown, n: Row) => (
+                        <InputNumber
+                          stringMode
+                          controls={false}
+                          style={{ width: 120 }}
+                          aria-label={t('needs.order')}
+                          value={quantities[n.id] ?? n.shortage}
+                          onChange={(v) => setQuantities((q) => ({ ...q, [n.id]: v === null ? null : String(v) }))}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+      </div>
+    </>
+  );
+}

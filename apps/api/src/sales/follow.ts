@@ -1,6 +1,7 @@
 import type { Db, Tx } from '../db.js';
 import { D } from '../decimal.js';
 import { fieldError } from '../errors.js';
+import { stockTotals } from '../stock/ledger.js';
 
 // 销售订单后面的执行情况:出了多少、留了多少。订单变更、作废和完成时也在这里检查和收尾。
 
@@ -23,7 +24,7 @@ export interface OrderDemand {
 }
 
 /** 已经出货的数量,按订单明细 */
-async function shippedByLine(_client: Db | Tx, _lineIds: string[]): Promise<Map<string, D>> {
+export async function shippedByLine(_client: Db | Tx, _lineIds: string[]): Promise<Map<string, D>> {
   return new Map();
 }
 
@@ -84,4 +85,40 @@ export async function releaseReservations(tx: Tx, orderId: string) {
     where: { salesLine: { documentId: orderId }, quantity: { gt: 0 } },
     data: { quantity: 0 },
   });
+}
+
+/** 收到专门为订单买(或做)的货,自动留给那张订单:不超过订单还要的,也不超过还能用的。调用前要先锁住产品 */
+export async function autoReserve(tx: Tx, items: { salesLineId: string; quantity: D }[]) {
+  for (const item of items) {
+    const line = await tx.salesLine.findFirst({
+      where: { id: item.salesLineId, document: { kind: 'ORDER', status: 'EFFECTIVE' } },
+      select: { documentId: true, productId: true },
+    });
+    if (!line) continue; // 订单已经取消或完成,就当普通库存
+    const [demand] = await orderDemand(tx, line.documentId, [item.salesLineId]);
+    const total = (await stockTotals(tx, [line.productId])).get(line.productId);
+    if (!demand || !total) continue;
+    const free = new D(total.usable).minus(total.reserved);
+    const more = D.min(item.quantity, new D(demand.remaining).minus(demand.reserved), free);
+    if (more.lessThanOrEqualTo(0)) continue;
+    await tx.stockReservation.upsert({
+      where: { salesLineId: item.salesLineId },
+      create: { salesLineId: item.salesLineId, productId: line.productId, quantity: more },
+      update: { quantity: { increment: more } },
+    });
+  }
+}
+
+/** 退回或冲回专门为订单买的货时,没留给别人的先用,不够的部分要放开多少预留 */
+export async function releaseForOut(tx: Tx, items: { salesLineId: string; quantity: D }[]) {
+  const release = new Map<string, D>();
+  for (const item of items) {
+    const r = await tx.stockReservation.findUnique({ where: { salesLineId: item.salesLineId } });
+    if (!r) continue;
+    const total = (await stockTotals(tx, [r.productId])).get(r.productId);
+    const free = total ? D.max(new D(total.usable).minus(total.reserved), 0) : new D(0);
+    const need = D.min(item.quantity.minus(free), r.quantity);
+    if (need.greaterThan(0)) release.set(item.salesLineId, need);
+  }
+  return release;
 }

@@ -45,6 +45,12 @@ export const PERMISSION_MODULES = {
     'stock.edit': { needs: ['stock.view'] }, // 出入库、移仓、盘点和检验
     'stock.cost': { needs: ['stock.view'], sensitive: true }, // 查看和调整库存成本
   },
+  purchase: {
+    'purchase.view': {}, // 采购单和缺料,看得到采购价
+    'purchase.edit': { needs: ['purchase.view'] },
+    'purchase.approve': { needs: ['purchase.view'], sensitive: true }, // 审批采购单,设置多少金额要审批
+    'purchase.receive': { needs: ['stock.view'] }, // 收货和退货,看不到采购价
+  },
   production: {
     'bom.view': {},
     'bom.edit': { needs: ['bom.view'] },

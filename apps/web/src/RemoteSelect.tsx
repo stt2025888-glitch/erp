@@ -46,14 +46,14 @@ export function RemoteSelect<T extends { id: string; active: boolean }>({
 
   const found = useQuery({
     queryKey: ['options', url, params, q],
-    queryFn: () => api<T[]>('GET', `${url}?${new URLSearchParams({ q, ...params })}`),
+    queryFn: () => api<T[]>('GET', `${url}${url.includes('?') ? '&' : '?'}${new URLSearchParams({ q, ...params })}`),
     enabled: open,
     placeholderData: keepPreviousData,
   });
   const current = value ? (known?.[value] ?? found.data?.find((p) => p.id === value)) : undefined;
   const missing = useQuery({
     queryKey: ['options', url, 'one', value],
-    queryFn: () => api<T[]>('GET', `${url}?id=${value}`),
+    queryFn: () => api<T[]>('GET', `${url}${url.includes('?') ? '&' : '?'}id=${value}`),
     enabled: Boolean(value) && !current,
   });
   const selected = current ?? missing.data?.[0];

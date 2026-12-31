@@ -16,7 +16,9 @@ export async function pick(page: Page, label: string, search: string, nth = 0, w
   await box.click();
   if (await box.isEditable()) await box.fill(search);
   await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
-  await page.keyboard.press('Escape').catch(() => undefined);
+  // 多选的下拉框选完还开着;单选的会自己关
+  if (await box.evaluate((el) => el.closest('.ant-select-multiple') !== null)) await box.blur();
+  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
 }
 export async function setDate(page: Page, label: string, value: string, within = drawer(page)) {
   const box = within.getByLabel(label);

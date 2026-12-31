@@ -14,6 +14,9 @@ import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
 import { MasterController } from './master/master.controller.js';
 import { MasterService } from './master/master.service.js';
+import { NeedsService } from './purchase/needs.js';
+import { PurchaseController, PurchaseService } from './purchase/purchase.js';
+import { ReceivingController, ReceivingService } from './purchase/receiving.js';
 import { QualityController, QualityService } from './quality/quality.js';
 import { CostsController, CostsService } from './sales/costs.js';
 import { SalesController, SalesService } from './sales/sales.js';
@@ -35,6 +38,8 @@ import { QueriesController } from './system/queries.js';
     CostsController,
     QualityController,
     StockController,
+    ReceivingController,
+    PurchaseController,
   ],
   providers: [
     Db,
@@ -47,6 +52,9 @@ import { QueriesController } from './system/queries.js';
     CostsService,
     QualityService,
     StockService,
+    PurchaseService,
+    ReceivingService,
+    NeedsService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
   ],

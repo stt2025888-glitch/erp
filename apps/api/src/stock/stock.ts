@@ -19,10 +19,11 @@ import { CurrentActor, Need, SignedIn } from '../auth/auth.guard.js';
 import { ownerScope } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { D, dayOf, toDate } from '../decimal.js';
-import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
+import { AppError, conflict, fieldError, forbidden, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { orderDemand } from '../sales/follow.js';
-import { lockStock, postStock, reverseStock, stockTotals, type NewMove } from './ledger.js';
+import { incomingByProduct } from '../purchase/progress.js';
+import { lockStock, postOnce, postStock, reverseStock, stockTotals, type NewMove } from './ledger.js';
 
 // 库存查询和手工出入库。规则见 docs/stock.md,过账在 ledger.ts
 
@@ -406,20 +407,8 @@ export class StockService {
     });
   }
 
-  /** 同一个 id 重复提交时,返回已经过账的那一张 */
   private async once(actor: Actor, id: string, run: (tx: Tx) => Promise<void>) {
-    const done = async () => {
-      const row = await this.db.stockDocument.findUnique({ where: { id }, select: { createdById: true } });
-      if (row && row.createdById !== actor.id) throw conflict();
-      return row !== null;
-    };
-    if (!(await done())) {
-      try {
-        await this.db.$transaction(run);
-      } catch (e) {
-        if (!(isUniqueViolation(e) || e instanceof AppError) || !(await done())) throw e;
-      }
-    }
+    await postOnce(this.db, actor, id, run);
     return this.document(actor, id);
   }
 
@@ -427,7 +416,7 @@ export class StockService {
 
   async inspect(actor: Actor, body: unknown) {
     const { productId, batchNo, version, status, note } = parse(inspectSchema, body);
-    if (!can(actor.permissions, 'stock.edit')) throw forbidden();
+    if (!can(actor.permissions, 'stock.edit') && !can(actor.permissions, 'purchase.edit')) throw forbidden();
     return this.db.$transaction(async (tx) => {
       await lockStock(tx, [productId]);
       const key = { productId_batchNo: { productId, batchNo } };
@@ -459,7 +448,7 @@ export class StockService {
       });
       if (!line) throw notFound();
       await lockStock(tx, [line.productId]);
-      if (line.document.status !== 'EFFECTIVE') throw new AppError(422, 'orderNotEffective');
+      if (line.document.status !== 'EFFECTIVE') throw new AppError(422, 'orderClosed');
       const wanted = new D(quantity);
       if (wanted.decimalPlaces() > line.unit.decimals) throw fieldError('quantity', 'scale');
       const [demand] = await orderDemand(tx, line.document.id, [salesLineId]);
@@ -511,9 +500,8 @@ export class StockService {
   // ───────────── 内部 ─────────────
 
   /** 在途:已经下单还没到的 */
-  private async incoming(productIds: string[]): Promise<Map<string, D>> {
-    void productIds;
-    return new Map();
+  private incoming(productIds: string[]) {
+    return incomingByProduct(this.db, productIds);
   }
 
   private totalsOf(t?: { usable: D; hold: D; outside: D; reserved: D }) {
@@ -576,15 +564,20 @@ export class StockService {
     };
   }
 
-  private async audit(tx: Tx, actor: Actor, id: string, code: string, action: string, costing: boolean, note: string) {
-    await writeAudit(tx, actor, {
-      entity: costing ? 'stock-values' : 'stock-documents',
-      entityId: id,
-      label: code,
-      action,
-      changes: { note: [null, note], ...(action === 'CREATE' && { items: [null, await describeMoves(tx, id)] }) },
-    });
+  private audit(tx: Tx, actor: Actor, id: string, code: string, action: string, costing: boolean, note: string) {
+    return auditStock(tx, actor, id, code, action, note, costing);
   }
+}
+
+/** 库存单据的操作记录。调整成本的记在 stock-values 里,只有能看成本的人看得到 */
+export async function auditStock(tx: Tx, actor: Pick<Actor, 'id' | 'name'>, id: string, code: string, action: string, note: string, costing = false) {
+  await writeAudit(tx, actor, {
+    entity: costing ? 'stock-values' : 'stock-documents',
+    entityId: id,
+    label: code,
+    action,
+    changes: { ...(note && { note: [null, note] }), ...(action === 'CREATE' && { items: [null, await describeMoves(tx, id)] }) },
+  });
 }
 
 /** 管序列号的一件一笔,其他的一行一笔。sign 是 1 入库、-1 出库 */

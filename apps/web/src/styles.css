@@ -165,6 +165,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .stock-line .cells { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .stock-line .cell { min-width: 0; }
 .stock-line .cell > label { display: block; margin-bottom: 3px; color: var(--soft); font-size: 12.5px; }
+.stock-line .cell.fixed { padding-top: 20px; }
 .stock-line .ant-form-item { margin: 0; }
 .stock-line :is(.ant-input-number, .ant-select) { width: 100%; }
 .row-changed > td { background: #fcf5e8 !important; }

@@ -7,6 +7,7 @@ import {
   HomeOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
+  ShoppingCartOutlined,
   TeamOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
@@ -26,6 +27,10 @@ import { RolesPage } from './pages/RolesPage';
 import { UsersPage } from './pages/UsersPage';
 import { QualityPage } from './quality/QualityPage';
 import { StatsPage } from './quality/StatsPage';
+import { NeedsPage } from './purchase/NeedsPage';
+import { PurchasePage } from './purchase/PurchasePage';
+import { PurchasePrint } from './purchase/PurchasePrint';
+import { ReceivingPage } from './purchase/ReceivingPage';
 import { CostsPage } from './sales/CostsPage';
 import { SalesPage } from './sales/SalesPage';
 import { SalesPrint } from './sales/SalesPrint';
@@ -64,6 +69,14 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'quality-stats', permission: 'quality.view', element: <StatsPage /> },
     ],
   },
+  {
+    group: 'nav.purchase',
+    icon: <ShoppingCartOutlined />,
+    pages: [
+      { key: 'purchase-orders', permission: 'purchase.view', element: <PurchasePage /> },
+      { key: 'purchase-needs', permission: 'purchase.view', element: <NeedsPage /> },
+    ],
+  },
   { group: 'nav.partners', icon: <TeamOutlined />, pages: [master('customers'), master('suppliers')] },
   {
     group: 'nav.goods',
@@ -71,6 +84,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     pages: [
       { key: 'stock', permission: 'stock.view', element: <StockPage /> },
       { key: 'stock-documents', permission: 'stock.view', element: <DocumentsPage /> },
+      { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
       master('products'),
       master('warehouses'),
       master('locations'),
@@ -146,6 +160,7 @@ export function Root() {
   if (me.data.mustChangePassword) return <ChangePassword forced />;
   return (
     <Routes>
+      <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/:kind/:id" element={<SalesPrint />} />
       <Route path="*" element={<Shell />} />
     </Routes>

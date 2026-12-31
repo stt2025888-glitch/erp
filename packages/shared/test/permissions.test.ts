@@ -40,7 +40,7 @@ describe('权限清单', () => {
       'customer.viewDept',
       'customer.viewAll',
       'customer.credit',
-      'stock.cost',
+      'stock.cost', 'purchase.approve',
       'bom.cost',
       'user.edit',
       'role.edit',
