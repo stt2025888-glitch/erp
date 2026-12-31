@@ -61,6 +61,23 @@ export class ReceiptsService {
     const order = await this.sales.find(this.db, actor, 'orders', orderId);
     const items = await this.db.salesReceipt.findMany({ where: { documentId: orderId }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] });
     const received = items.filter((r) => r.status === 'VALID').reduce((s, r) => s.plus(r.amount), new D(0));
+    // 同一个水单号录了两次,多半是重复登记。只提醒,因为一笔钱也会付几张订单
+    const references = [...new Set(items.filter((r) => r.status === 'VALID' && r.reference).map((r) => r.reference))];
+    const same = references.length
+      ? await this.db.salesReceipt.findMany({
+          where: {
+            status: 'VALID',
+            OR: references.map((v) => ({ reference: { equals: v, mode: 'insensitive' as const } })),
+            document: { customer: ownerScope(actor, 'customer') },
+          },
+          select: { id: true, reference: true, document: { select: { code: true } } },
+          orderBy: { createdAt: 'asc' },
+        })
+      : [];
+    const sameReference = (r: (typeof items)[number]) =>
+      r.status === 'VALID' && r.reference
+        ? [...new Set(same.filter((x) => x.id !== r.id && x.reference.toLowerCase() === r.reference.toLowerCase()).map((x) => x.document.code))]
+        : [];
     const percent = (order.paymentTerm as { depositPercent?: string } | null)?.depositPercent ?? '0';
     return {
       currencyCode: order.currencyCode,
@@ -69,7 +86,7 @@ export class ReceiptsService {
       deposit: order.total.times(percent).div(100).toDecimalPlaces(order.currencyDecimals).toFixed(),
       received: received.toFixed(),
       outstanding: order.total.minus(received).toFixed(),
-      items: items.map(serialize),
+      items: items.map((r) => ({ ...serialize(r), sameReference: sameReference(r) })),
     };
   }
 

@@ -159,6 +159,26 @@ test('老板设标准售价,按数量分两档', async () => {
   await boss.goto('/products?q=TB-750');
 });
 
+test('批量调价:先看新旧价格,涨 25% 再降 20% 回到原价', async () => {
+  const modal = boss.locator('.ant-modal');
+  for (const [way, percent, before, after] of [['涨', '25', '3.35', '4.1875'], ['降', '20', '4.1875', '3.35']] as const) {
+    await boss.goto('/products');
+    await boss.getByRole('button', { name: /批量调价$/ }).click();
+    await modal.getByRole('combobox', { name: '币种' }).fill('USD');
+    await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'USD' }).click();
+    await modal.getByText(way, { exact: true }).click();
+    await modal.getByLabel('百分比').fill(percent);
+    await modal.getByRole('combobox', { name: '保留小数位' }).click();
+    await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '4' }).click();
+    await expect(modal.getByText(before)).toBeVisible();
+    await expect(modal.getByText(`→ ${after}`)).toBeVisible();
+    if (way === '涨') await shot(boss, '批量调价');
+    await modal.getByRole('button', { name: '调整 1 个产品' }).click();
+    await expect(boss.getByText('已调整 1 个产品的标准售价')).toBeVisible();
+  }
+  await boss.goto('/products?q=TB-750');
+});
+
 test('业务员新建报价单:选客户带出条件,实时算合计', async () => {
   await sales.goto('/quotations');
   await expect(sales.getByRole('link', { name: '成本和利润率' })).toHaveCount(0);

@@ -132,6 +132,25 @@ export const priceSchema = z.object({
     .transform((list) => list.toSorted((a, b) => compareDecimal(a.minQuantity, b.minQuantity)))
     .refine((list) => list.every((p, i) => i === 0 || compareDecimal(p.minQuantity, list[i - 1]!.minQuantity) > 0), 'duplicate'),
 });
+export const PRICE_ADJUST_MAX = 500;
+/** 批量调价:勾选的产品,这种币种的每一档都涨或降同样的百分比 */
+export const priceAdjustSchema = z
+  .object({
+    currencyCode: currencyCode(),
+    direction: z.enum(['UP', 'DOWN']),
+    percent: decimal(5, 2).refine((v) => !isZero(v), 'positive').refine((v) => compareDecimal(v, '100') <= 0, 'range'),
+    /** 新单价保留几位小数 */
+    decimals: z.number({ error: 'required' }).int().min(0).max(4),
+    products: z.array(z.object({ productId: id(), version: z.number().int().min(1) })).min(1, 'required').max(PRICE_ADJUST_MAX, 'range'),
+  })
+  .refine((v) => new Set(v.products.map((p) => p.productId)).size === v.products.length, { path: ['products'], error: 'duplicate' });
+/** 涨或降之后的单价,四舍五入。前端预览和后端保存用同一个算法 */
+export function adjustPrice(unitPrice: string, p: { direction: 'UP' | 'DOWN'; percent: string; decimals: number }) {
+  const factor = 10_000n + (p.direction === 'UP' ? 1n : -1n) * toInteger(p.percent, 2);
+  // 单价 6 位小数 × 百分比 4 位,再去掉多出来的位数
+  const drop = 10n ** BigInt(10 - p.decimals);
+  return fromInteger((toInteger(unitPrice, 6) * factor + drop / 2n) / drop, p.decimals);
+}
 /** 要赚到 marginPercent 时的外币单价:成本 ÷ (1 − 利润率) ÷ 汇率,第 4 位小数向上取整。利润率要小于 100 */
 export function priceForMargin(p: { cost: string; rate: string; marginPercent: string }) {
   // 成本 4 位小数,汇率 8 位,利润率 2 位,结果 4 位:10^4 的成本 × 10^4(100%)× 10^8 ÷ (10^2 × 100 的利润 × 10^8 的汇率)

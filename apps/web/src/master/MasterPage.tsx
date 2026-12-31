@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { EditOutlined, ImportOutlined, PictureOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { EditOutlined, ImportOutlined, PercentageOutlined, PictureOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -14,6 +14,7 @@ import { Fields, RecordView, SourceSelect } from './fields';
 import { FollowUps } from './FollowUps';
 import { ImportDrawer } from './ImportDrawer';
 import { SimilarCustomers } from './SimilarCustomers';
+import { PriceAdjustModal } from '../sales/PriceAdjustModal';
 import { PriceList } from '../sales/PriceList';
 import { ProductPhoto } from './ProductPhoto';
 import { Related } from './Related';
@@ -77,6 +78,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   }, [search]);
 
   const open = params.get('open');
+  const [adjusting, setAdjusting] = useState(false);
   const [importing, setImporting] = useState(false);
   const filtered = ['q', 'active', ...filters.map((f) => f.name)].some((name) => params.get(name));
   const clear = () => {
@@ -92,6 +94,12 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
             {t('catalog.open')}
           </Button>
         )}
+        {resource === 'products' && allowed('sales.price') && (
+          <Button icon={<PercentageOutlined />} onClick={() => setAdjusting(true)}>
+            {t('price.adjust')}
+          </Button>
+        )}
+        {adjusting && <PriceAdjustModal onClose={() => setAdjusting(false)} />}
         {isImportable(resource) && <ExportButton name={resource} query={query} />}
         {canEdit && isImportable(resource) && (
           <Button icon={<ImportOutlined />} onClick={() => setImporting(true)}>

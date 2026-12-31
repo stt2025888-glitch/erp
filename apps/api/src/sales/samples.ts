@@ -111,12 +111,21 @@ export class SamplesService {
       VOID: { status: 'VOID' },
       ALL: { status: { not: 'VOID' } },
     };
+    // 样品内容存成 JSON,按名称和编号找要用 SQL。看不看得到由下面的条件决定
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const byItem = q
+      ? await this.db.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Sample" WHERE EXISTS (
+            SELECT 1 FROM jsonb_array_elements(items) x
+            WHERE concat_ws(' ', x->>'productCode', x->>'name', x->>'nameEn') ILIKE ${like}
+          ) ORDER BY date DESC LIMIT 5000`
+      : [];
     const where: Prisma.SampleWhereInput = {
       customer: ownerScope(actor, 'customer'),
       customerId,
       AND: [
         views[status],
-        q ? { OR: [{ code: contains }, { customerName: contains }, { customerCode: contains }, { trackingNo: contains }] } : {},
+        q ? { OR: [{ code: contains }, { customerName: contains }, { customerCode: contains }, { trackingNo: contains }, { id: { in: byItem.map((s) => s.id) } }] } : {},
         productId ? { items: { array_contains: [{ productId }] } } : {},
       ],
     };
