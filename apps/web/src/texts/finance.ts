@@ -15,7 +15,7 @@ export const financeTexts = {
   'cash.all': ['收入和支出', 'In and out'],
   'cash.IN': ['只看收入', 'Money in'],
   'cash.OUT': ['只看支出', 'Money out'],
-  'cash.noAccount': ['没有填账户的', 'No account'],
+  'cash.noAccount': ['没有填账户', 'No account'],
   'cash.amount': ['账户进出', 'Account movement'],
   'cash.fee': ['其中手续费', 'of which bank fee'],
   'cash.income': ['收入', 'In'],

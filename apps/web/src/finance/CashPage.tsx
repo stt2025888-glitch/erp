@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Select } from 'antd';
 import { Link } from 'react-router';
 import type { Row } from '../api';
@@ -39,11 +40,16 @@ export function CashPage() {
       summary={(d) =>
         d.totals.map((x: Row) => (
           <span key={x.currencyCode}>
-            {t('cash.income')} <b>{grouped(x.income)}</b>
-            {` · ${t('cash.spent')} `}
-            <b>{grouped(x.spent)}</b>
-            {` · ${t('cash.net')} `}
-            <b>{`${x.net.startsWith('-') ? '−' : ''}${grouped(x.net.replace('-', ''))} ${x.currencyCode}`}</b>
+            {(['income', 'spent', 'net'] as const)
+              // 只有收入或只有支出时,净额是同一个数,不重复写
+              .filter((k) => x[k] !== '0' && (k !== 'net' || (x.income !== '0' && x.spent !== '0')))
+              .map((k, i) => (
+                <Fragment key={k}>
+                  {i > 0 && ' · '}
+                  {t(`cash.${k}`)} <b>{`${x[k].startsWith('-') ? '−' : ''}${grouped(x[k].replace('-', ''))}`}</b>{' '}
+                </Fragment>
+              ))}
+            <b>{x.currencyCode}</b>
           </span>
         ))
       }
@@ -55,10 +61,9 @@ export function CashPage() {
           width: 150,
           render: (_, r) => <Link to={r.kind === 'PAYMENT' ? `/payments?open=${r.targetId}` : `/orders?open=${r.targetId}&tab=receipts`}>{r.code}</Link>,
         },
-        { title: t('f.bankAccount'), dataIndex: 'bank' },
-        { title: t('f.reference'), dataIndex: 'reference' },
-        { title: t('cash.fee'), align: 'right', render: (_, r) => <Money value={r.bankFee} /> },
-        { title: t('cash.amount'), align: 'right', render: (_, r) => <Money strong value={r.amount} currency={r.currencyCode} /> },
+        { title: t('f.bankAccount'), render: (_, r) => (r.bank || r.reference) && <TitleCell title={r.bank || t('cash.noAccount')} sub={r.reference} /> },
+        { title: t('cash.fee'), align: 'right', width: 120, render: (_, r) => <Money value={r.bankFee} /> },
+        { title: t('cash.amount'), align: 'right', width: 170, render: (_, r) => <Money strong value={r.amount} currency={r.currencyCode} /> },
       ]}
     />
   );
