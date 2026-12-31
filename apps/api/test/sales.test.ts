@@ -714,6 +714,36 @@ describe('权限', () => {
   });
 });
 
+describe('报价没成交', () => {
+  it('记下原因后不再提醒、不能转订单,取消后恢复;已经转了订单的不能标', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId));
+    const q = await effective('quotations', { customerId: c.id, validUntil: '2099-01-31' });
+    const mark = (doc: Json, extra: Json = {}, client: Client = sales) => client.post(`/quotation-loss/${doc.id}`, { id: randomUUID(), reason: 'PRICE', note: '', ...extra });
+    const listed = async (status: string) => ok(await sales.get(`/sales/quotations?customerId=${c.id}&status=${status}&today=2099-01-30`)).items as Json[];
+    const convert = () => sales.post(`/sales/quotations/${q.id}/order`, { id: randomUUID(), date: today, mode: 'all' });
+
+    expect((await listed('DUE')).map((d) => d.id)).toEqual([q.id]);
+    expect(fieldCode(await mark(q, { reason: 'OTHER' }), 'note')).toBe('required');
+    expect((await mark(q, {}, other)).status).toBe(404);
+    expect((await mark(q, {}, finance)).status).toBe(403);
+    const id = randomUUID();
+    const twice = await Promise.all([mark(q, { id }), mark(q, { id })]);
+    expect(twice.map((r) => r.status)).toEqual([200, 200]);
+    expect((await mark(q)).status).toBe(409);
+    expect(await listed('DUE')).toEqual([]);
+    expect(await listed('LOST')).toMatchObject([{ id: q.id, lossReason: 'PRICE' }]);
+    expect((await convert()).body.code).toBe('quotationLost');
+    expect(ok(await sales.get(`/sales-stats?customerId=${c.id}`)).quotations).toEqual({ count: 1, ordered: 0, losses: [{ reason: 'PRICE', count: 1 }] });
+
+    ok(await sales.post(`/quotation-loss/${q.id}/undo`));
+    expect((await sales.post(`/quotation-loss/${q.id}/undo`)).status).toBe(409);
+    ok(await convert());
+    expect((await mark(q)).body.code).toBe('quotationHasOrders');
+    expect((await mark(await create('quotations', { customerId: c.id }))).body.code).toBe('salesStatus');
+    await expect(app.db.quotationLoss.delete({ where: { id } })).rejects.toThrow(/locked/);
+  });
+});
+
 describe('对账单', () => {
   it('从之前的余额接着算,作废的不算,每种币种分开;看不到的客户打不开', async () => {
     const mine = await app.as('SALES');

@@ -51,8 +51,8 @@ const listQuery = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).default(''),
-  /** 默认不列作废的。PENDING 也包括有变更等待审批的;CONFIRMED 是已生效和已完成 */
-  status: z.enum([...SALES_STATUSES, 'DUE', 'CONFIRMED', 'all']).optional(),
+  /** 默认不列作废的。PENDING 也包括有变更等待审批的;CONFIRMED 是已生效和已完成;LOST 是没成交的报价 */
+  status: z.enum([...SALES_STATUSES, 'DUE', 'CONFIRMED', 'LOST', 'all']).optional(),
   /** 只有 DUE 用:以使用者那里的今天为准 */
   today: day().default(() => new Date().toISOString().slice(0, 10)),
   customerId: idField().optional(),
@@ -77,6 +77,7 @@ const full = {
   customer: { select: { ownerId: true } },
   source: { select: { id: true, code: true } },
   orders: { select: { id: true, code: true, status: true, date: true }, orderBy: { code: 'asc' } },
+  losses: { where: { status: 'VALID' } },
 } as const satisfies Prisma.SalesDocumentInclude;
 type FullDocument = Prisma.SalesDocumentGetPayload<{ include: typeof full }>;
 
@@ -282,6 +283,7 @@ function serialize(d: FullDocument, actor: Actor) {
     approvalReasons: reasons(d.approvalReasons),
     createdAt: d.createdAt,
     source: d.source,
+    loss: d.losses[0] ? { reason: d.losses[0].reason, note: d.losses[0].note, name: d.losses[0].createdByName } : null,
     orders: can(actor.permissions, 'order.view') ? d.orders : [],
     ...visibleContent(content, showCost),
     ...(showCost && { margin: marginOf(content) }),
@@ -320,7 +322,7 @@ export class SalesService {
     // 快到期:报价快过有效期、还没转订单;订单快到交期或已经过了、还没完成
     const due: Prisma.SalesDocumentWhereInput =
       kind === 'quotations'
-        ? { status: 'EFFECTIVE', validUntil: { gte: toDate(today)!, lte: soon }, orders: { none: { status: { not: 'VOID' } } } }
+        ? { status: 'EFFECTIVE', validUntil: { gte: toDate(today)!, lte: soon }, orders: { none: { status: { not: 'VOID' } } }, losses: { none: { status: 'VALID' } } }
         : { status: 'EFFECTIVE', deliveryDate: { lte: soon } };
     const contains = { contains: q, mode: 'insensitive' as const };
     const pendingChange = { changes: { some: { status: 'PENDING' } } };
@@ -339,6 +341,8 @@ export class SalesService {
               ? {}
               : status === 'DUE'
                 ? due
+                : status === 'LOST'
+                  ? { status: 'EFFECTIVE', losses: { some: { status: 'VALID' } } }
                 : status === 'CONFIRMED'
                   ? { status: { in: ['EFFECTIVE', 'DONE'] } }
                   : { status },
@@ -372,6 +376,7 @@ export class SalesService {
           validUntil: true,
           deliveryDate: true,
           customer: { select: { owner: { select: { name: true } } } },
+          losses: { where: { status: 'VALID' }, select: { reason: true } },
           ...(productId && {
             lines: { where: { productId }, orderBy: { position: 'asc' as const }, select: { quantity: true, unitPrice: true, unitCode: true } },
           }),
@@ -390,8 +395,9 @@ export class SalesService {
       this.db.salesDocument.count({ where }),
     ]);
     return {
-      items: rows.map(({ customer, _count, lines, ...d }) => ({
+      items: rows.map(({ customer, _count, lines, losses, ...d }) => ({
         ...d,
+        lossReason: losses[0]?.reason ?? null,
         ...(lines && { lines: lines.map((l) => ({ ...l, quantity: l.quantity.toFixed(), unitPrice: l.unitPrice.toFixed() })) }),
         date: dayOf(d.date),
         validUntil: dayOf(d.validUntil),
@@ -613,6 +619,7 @@ export class SalesService {
       const source = await this.find(tx, actor, 'quotations', quotationId);
       if (source.status !== 'EFFECTIVE') throw new AppError(422, 'salesStatus');
       if (source.changes.some((c) => c.status === 'PENDING')) throw new AppError(422, 'salesChangePending');
+      if (source.losses.length) throw new AppError(422, 'quotationLost');
       // 服务器用 UTC,要等全世界都过了那一天才算过期
       if (dayOf(source.validUntil)! < new Date(Date.now() - 12 * 3_600_000).toISOString().slice(0, 10)) {
         throw new AppError(422, 'quotationExpired');

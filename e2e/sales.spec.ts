@@ -307,6 +307,30 @@ test('客户和产品资料里看到往来', async () => {
   await expect(boss).toHaveURL(/\/orders\?open=/);
 });
 
+test('报价没成交:记下原因,汇总里看得到', async () => {
+  await sales.goto('/quotations');
+  await sales.getByRole('row', { name: /Nordwind/ }).first().click();
+  await button(sales, '复制').click();
+  await confirm(sales, '复制');
+  await expect(drawer(sales).locator('.ant-drawer-header').getByText('草稿')).toBeVisible();
+  await drawer(sales).getByLabel('有效期至').fill('2099-01-31');
+  await drawer(sales).getByLabel('有效期至').press('Tab');
+  await button(sales, '保存').click();
+  await button(sales, '提交').click();
+  await confirm(sales, '提交');
+  await drawer(sales).getByRole('button', { name: '没成交' }).click();
+  const box = sales.getByRole('dialog', { name: /没成交$/ });
+  await box.getByText('选了别的供应商').click();
+  await box.getByLabel('备注').fill('同款别家便宜 8%');
+  await shot(sales, '报价没成交');
+  await box.getByRole('button', { name: /保\s?存/ }).click();
+  await expect(drawer(sales).getByText('没成交：选了别的供应商（陈晓 记录）')).toBeVisible();
+  await shot(sales, '报价没成交记录');
+  await sales.goto('/sales-stats');
+  await sales.getByRole('link', { name: /选了别的供应商/ }).click();
+  await expect(sales.getByRole('row', { name: /Nordwind.*没成交 · 选了别的供应商/ })).toBeVisible();
+});
+
 test('客户跟进:写一条并约好日期,到了在首页提醒', async () => {
   await sales.goto('/customers');
   await sales.getByText('Nordwind Handels GmbH').first().click();

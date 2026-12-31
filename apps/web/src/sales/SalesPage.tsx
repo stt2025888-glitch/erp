@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router';
 import { SALES_PERMISSION, SALES_STATUSES, type SalesKind } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
 import { ExportButton } from '../ExportButton';
-import { errorText, useI18n } from '../i18n';
+import { errorText, useI18n, type Key } from '../i18n';
 import { EmptyList, grouped, PageHead, TitleCell } from '../ui';
 import { CustomerSelect, localToday, SalesStatusTag } from './common';
 import { SalesDrawer } from './SalesDrawer';
@@ -102,7 +102,7 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
             options={[
               { value: '', label: t('sales.notVoid') },
               { value: 'DUE', label: t(`sales.due.${kind}`) },
-              ...(kind === 'orders' ? [{ value: 'CONFIRMED', label: t('sales.status.CONFIRMED') }] : []),
+              kind === 'orders' ? { value: 'CONFIRMED', label: t('sales.status.CONFIRMED') } : { value: 'LOST', label: t('loss.mark') },
               ...SALES_STATUSES.filter((s) => s !== 'DONE' || kind === 'orders').map((s) => ({
                 value: s,
                 label: t(`sales.status.${s}`),
@@ -186,9 +186,10 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
                 render: (_, r) => (
                   <span className="tags">
                     <SalesStatusTag status={r.status} />
+                    {r.lossReason && <span className="code-chip">{`${t('loss.mark')} · ${t(`loss.${r.lossReason}` as Key)}`}</span>}
                     {r.changePending && <span className="code-chip warn">{t('sales.changePending')}</span>}
                     {r.orderCount > 0 && <span className="code-chip">{t('sales.ordered', { n: r.orderCount })}</span>}
-                    {kind === 'quotations' && r.status === 'EFFECTIVE' && r.orderCount === 0 && r.validUntil < today && (
+                    {kind === 'quotations' && r.status === 'EFFECTIVE' && r.orderCount === 0 && !r.lossReason && r.validUntil < today && (
                       <span className="code-chip">{t('sales.expired')}</span>
                     )}
                   </span>

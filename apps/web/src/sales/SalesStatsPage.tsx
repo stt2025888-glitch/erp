@@ -28,7 +28,7 @@ interface Stats {
   products: Group[];
   owners: Group[];
   countries: Group[];
-  quotations?: { count: number; ordered: number };
+  quotations?: { count: number; ordered: number; losses: { reason: string; count: number }[] };
   margin?: { profit: string | null; percent: string | null; missing: number };
 }
 
@@ -143,7 +143,7 @@ export function SalesStatsPage() {
             {(s.quotations?.count || s.margin?.profit || s.margin?.missing) ? (
               <p>
                 <RiseOutlined />
-                {s.quotations && s.quotations.count > 0 && t('sales.stat.rateText', { ...s.quotations })}
+                {s.quotations && s.quotations.count > 0 && t('sales.stat.rateText', { count: s.quotations.count, ordered: s.quotations.ordered })}
                 {s.margin?.profit && s.margin.percent && t('sales.stat.profit', { profit: grouped(s.margin.profit), percent: s.margin.percent, base })}
                 {s.margin && s.margin.missing > 0 && t('sales.stat.noCost', { n: s.margin.missing })}
               </p>
@@ -166,6 +166,20 @@ export function SalesStatsPage() {
             {bars('sales.stat.byCustomer', s.customers, undefined, (g) => orders({ customerId: g.id }))}
             {bars('sales.stat.byProduct', s.products, undefined, (g) => `/products?open=${g.id}`)}
             {bars('sales.stat.byCountry', s.countries, (g) => countryName(locale, g.id))}
+            {s.quotations && s.quotations.losses.length > 0 && (
+              <section className="panel panel-pad">
+                <h2>{t('loss.stat')}</h2>
+                {s.quotations.losses.map((l) => (
+                  <Link className="bar long" key={l.reason} to={`/quotations?${new URLSearchParams({ ...filter, status: 'LOST' })}`}>
+                    <span>{t(`loss.${l.reason}` as Key)}</span>
+                    <span className="bar-track">
+                      <i style={{ width: `${(l.count / s.quotations!.losses[0]!.count) * 100}%` }} />
+                    </span>
+                    <b className="num">{l.count}</b>
+                  </Link>
+                ))}
+              </section>
+            )}
           </div>
         </>
       )}

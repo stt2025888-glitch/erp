@@ -103,7 +103,11 @@ export class SalesStatsService {
              (count(*) FILTER (WHERE EXISTS (
                SELECT 1 FROM "SalesDocument" s WHERE s."sourceId" = q.id AND s.status <> 'VOID')))::int AS ordered
       FROM q`;
-    return row!;
+    const losses = await this.db.$queryRaw<{ reason: string; count: number }[]>`
+      WITH q AS (${this.documents(actor, 'QUOTATION', filter)})
+      SELECT l.reason, count(*)::int AS count FROM q JOIN "QuotationLoss" l ON l."documentId" = q.id AND l.status = 'VALID'
+      GROUP BY 1 ORDER BY 2 DESC, 1`;
+    return { ...row!, losses };
   }
 
   /** 估计利润,只给能看成本的人。有的行没有成本的订单整张不算,免得利润看起来偏高 */

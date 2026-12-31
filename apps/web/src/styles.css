@@ -567,3 +567,6 @@ small.block { display: block; }
 .photo-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .photo-pick:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
 .photo-pick.busy { opacity: 0.5; }
+
+/* 报价没成交的原因 */
+.loss-reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

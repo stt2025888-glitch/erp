@@ -22,6 +22,9 @@ export const SALES_KINDS = ['quotations', 'orders'] as const;
 export const SALES_STATUSES = ['DRAFT', 'PENDING', 'EFFECTIVE', 'DONE', 'VOID'] as const;
 export const SALES_ACTIONS = ['SUBMIT', 'APPROVE', 'REJECT', 'WITHDRAW', 'VOID', 'COMPLETE', 'REOPEN'] as const;
 /** 要审批的原因。MARGIN 只给能看成本的人看 */
+/** 报价没成交的原因 */
+export const LOSS_REASONS = ['PRICE', 'TERMS', 'DELIVERY', 'PRODUCT', 'COMPETITOR', 'CANCELLED', 'SILENT', 'OTHER'] as const;
+export type LossReason = (typeof LOSS_REASONS)[number];
 export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT'] as const;
 export type SalesKind = (typeof SALES_KINDS)[number];
 export type SalesStatus = (typeof SALES_STATUSES)[number];
@@ -193,3 +196,7 @@ export function amountInWords(amount: string, currencyName: string, decimals: nu
   const tail = /[1-9]/.test(cents) ? ` AND ${cents}/1${'0'.repeat(decimals)}` : '';
   return `SAY ${currencyName.toUpperCase()} ${parts.join(' ') || 'ZERO'}${tail} ONLY`;
 }
+
+export const lossSchema = z
+  .object({ reason: z.enum(LOSS_REASONS, { error: 'required' }), note: optionalText(500) })
+  .refine((v) => v.reason !== 'OTHER' || v.note !== '', { path: ['note'], error: 'required' });

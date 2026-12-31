@@ -10,6 +10,7 @@ import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { CreditLine, localToday, Reasons, SalesStatusTag } from './common';
+import { LossModal } from './LossModal';
 import { Receipts } from './Receipts';
 import { SalesForm } from './SalesForm';
 import { MarginLine, PackingLine, SalesView } from './SalesView';
@@ -48,6 +49,7 @@ export function SalesDrawer({
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [losing, setLosing] = useState(false);
   const [note, setNote] = useState<NoteRequest | null>(null);
   const [showing, setShowing] = useState<'now' | 'after'>('after');
   const [newDocId] = useState(newId);
@@ -190,6 +192,22 @@ export function SalesDrawer({
       {row.status === 'VOID' && row.statusNote && (
         <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('sales.voidNote', { note: row.statusNote })} />
       )}
+      {row.loss && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          title={t('loss.info', { reason: t(`loss.${row.loss.reason}` as Key), name: row.loss.name })}
+          description={row.loss.note}
+          action={
+            canEdit && (
+              <Button size="small" onClick={() => act(() => api('POST', `/quotation-loss/${id}/undo`))}>
+                {t('loss.undo')}
+              </Button>
+            )
+          }
+        />
+      )}
       {pending && (
         <>
           <Alert
@@ -295,6 +313,9 @@ export function SalesDrawer({
       {canComplete && row.status === 'EFFECTIVE' && (
         <Button onClick={() => confirm('COMPLETE', 'complete')}>{t('sales.complete')}</Button>
       )}
+      {canEdit && kind === 'quotations' && row.status === 'EFFECTIVE' && !row.loss && !row.orders.some((o: Row) => o.status !== 'VOID') && (
+        <Button onClick={() => setLosing(true)}>{t('loss.mark')}</Button>
+      )}
       {canEdit && <Button onClick={copy}>{t('sales.copy')}</Button>}
       {(canComplete || canEdit) && row.status === 'DONE' && <Button onClick={() => confirm('REOPEN', 'reopen')}>{t('sales.reopen')}</Button>}
     </>
@@ -335,7 +356,7 @@ export function SalesDrawer({
           {t('sales.change')}
         </Button>
       )}
-      {kind === 'quotations' && row?.status === 'EFFECTIVE' && !pending && !changing && can('order.edit') && (
+      {kind === 'quotations' && row?.status === 'EFFECTIVE' && !row.loss && !pending && !changing && can('order.edit') && (
         <Button type="primary" onClick={convert}>
           {t('sales.convert')}
         </Button>
@@ -392,6 +413,7 @@ export function SalesDrawer({
           ]}
         />
       )}
+      {losing && row && <LossModal doc={row} onClose={() => setLosing(false)} />}
       {note && <NoteModal request={note} onClose={() => setNote(null)} send={(text) => setStatus(note.action, text)} />}
     </Drawer>
   );
