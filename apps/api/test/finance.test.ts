@@ -127,6 +127,33 @@ describe('费用和订单利润', () => {
     expect(body.totals).toMatchObject({ revenue: '2800', profit: '1730' });
   });
 
+  it('收款时汇率变了算汇兑,银行手续费算费用;退款方向相反', async () => {
+    const before = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    await ctx.boss.make('exchange-rates', { currencyCode: 'USD', date: before, rate: '6.8' });
+    const buyer = await ctx.boss.make('customers', customer(meId, { currencyCode: 'USD', tradeTerm: 'FOB', paymentTermId: term.id }));
+    const p = await ctx.boss.make('products', product());
+    await ok(ctx.boss.post('/stock/documents', { id: randomUUID(), kind: 'IN', date: before, remark: '期初', lines: [{ productId: p.id, locationId: shelf, quantity: '10', unitCost: '30' }] }));
+    const [orderId, id] = [randomUUID(), randomUUID()];
+    await ok(ctx.boss.post('/sales/orders', { id: orderId, customerId: buyer.id, date: before, currencyCode: 'USD', tradeTerm: 'FOB', paymentTermId: term.id, deliveryDate: today, tolerancePercent: '10', lines: [{ id: randomUUID(), productId: p.id, quantity: '10', unitPrice: '10' }] }));
+    const o = await ok(ctx.boss.post(`/sales/orders/${orderId}/status`, { version: 1, action: 'SUBMIT' }));
+    await ok(ctx.boss.post('/shipments', { id, date: before, customerId: buyer.id, currencyCode: 'USD', tradeTerm: 'FOB', lines: [{ id: randomUUID(), salesLineId: o.lines[0].id, quantity: '10' }] }));
+    const s = await ok(ctx.boss.post(`/shipments/${id}/status`, { version: 1, action: 'READY' }));
+    await ok(ctx.boss.post(`/deliveries/${id}/ship`, { id: randomUUID(), date: before, lines: [{ lineId: s.lines[0].id, locationId: shelf, quantity: '10' }] }));
+    const profit = async () => (await finance.get(`/finance/order-profit?customerId=${buyer.id}`)).body.items[0];
+    // 收入 100 × 6.8,成本 300;还没收钱,没有汇兑
+    expect(await profit()).toMatchObject({ revenue: '680', cost: '300', expense: '0', exchange: '0', profit: '380' });
+    await ok(finance.post('/sales-receipts', { id: randomUUID(), documentId: orderId, date: today, amount: '110', bankFee: '5' }));
+    // 110 × (7 − 6.8) = 22,手续费 5 × 7 = 35
+    expect(await profit()).toMatchObject({ expense: '35', exchange: '22', profit: '367' });
+    const refund = await ok(finance.post('/sales-receipts/refunds', { id: randomUUID(), documentId: orderId, date: today, amount: '10', bankFee: '2', reason: '多付' }));
+    expect(await profit()).toMatchObject({ expense: '49', exchange: '20', profit: '351' });
+    const { total } = (await finance.get('/finance/overview')).body;
+    const all = (await finance.get('/finance/order-profit')).body.totals;
+    expect([total.exchange, total.revenue]).toEqual([all.exchange, all.revenue]);
+    await ok(finance.post(`/sales-receipts/refunds/${refund.id}/void`, { version: 1, reason: '录错' }));
+    expect(await profit()).toMatchObject({ expense: '35', exchange: '22' });
+  });
+
   it('费用付清后不能作废,要先作废付款;一笔费用只能算到一个地方', async () => {
     expect(await failed(expense({ shipmentId: randomUUID(), orderId: randomUUID() }))).toEqual({ path: 'orderId', code: 'expenseOneTarget' });
     expect(await failed(expense({ payeeName: '' }))).toEqual({ path: 'payeeName', code: 'required' });

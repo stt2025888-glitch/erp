@@ -7,7 +7,7 @@ import { ownerScope } from '../auth/scope.js';
 import { Db } from '../db.js';
 import { D, dayOf, sum, toDate } from '../decimal.js';
 import { conflict, fieldError, parse } from '../errors.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 
 // 订单利润和锁账。规则见 docs/finance.md
 
@@ -26,7 +26,16 @@ interface Sums {
   revenue: D;
   cost: D;
   expense: D;
+  exchange: D;
 }
+
+/** 每笔收款和退款的手续费和汇兑差额,本位币。退款的差额方向相反 */
+export const MONEY = Prisma.sql`
+  SELECT r."documentId", d."customerId", r.date, r."bankFee" * r.rate AS fee, r."baseAmount" - r.amount * d.rate AS exchange
+    FROM "SalesReceipt" r JOIN "SalesDocument" d ON d.id = r."documentId" WHERE r.status = 'VALID'
+  UNION ALL
+  SELECT r."documentId", d."customerId", r.date, r."bankFee" * r.rate, r.amount * d.rate - r."baseAmount"
+    FROM "SalesRefund" r JOIN "SalesDocument" d ON d.id = r."documentId" WHERE r.status = 'VALID'`;
 
 @Injectable()
 export class ProfitService {
@@ -34,7 +43,8 @@ export class ProfitService {
 
   /**
    * 按订单算利润,只算已经出货的部分,全部是本位币:
-   * 收入是发货单金额减去退货和扣款,成本是出库时的库存成本减去退回来的,费用是直接挂在订单上的,加上发货单费用按货款分摊的。
+   * 收入是发货单金额减去退货和扣款,成本是出库时的库存成本减去退回来的,费用是直接挂在订单上的,加上发货单费用按货款分摊的,
+   * 再加收款和退款的银行手续费。汇兑是收到的钱按收款当天的汇率和按订单汇率折算的差额,可以是负数。
    */
   async orders(actor: Actor, query: unknown) {
     const { page, pageSize, q, customerId, from, to, status } = parse(listQuery, query);
@@ -63,14 +73,14 @@ export class ProfitService {
     const rows = orders
       .map((o) => {
         const s = sums.get(o.id);
-        const [revenue, cost, expense] = [s?.revenue, s?.cost, s?.expense].map((v) => new D(v ?? 0).toDecimalPlaces(2)) as [D, D, D];
-        const profit = revenue.minus(cost).minus(expense);
-        return { o, revenue, cost, expense, profit };
+        const [revenue, cost, expense, exchange] = [s?.revenue, s?.cost, s?.expense, s?.exchange].map((v) => new D(v ?? 0).toDecimalPlaces(2)) as [D, D, D, D];
+        const profit = revenue.minus(cost).minus(expense).plus(exchange);
+        return { o, revenue, cost, expense, exchange, profit };
       })
       .filter((r) => status !== 'LOSS' || r.profit.isNegative());
     const percent = (profit: D, revenue: D) => (revenue.isZero() ? null : profit.times(100).div(revenue).toDecimalPlaces(1).toFixed());
-    const total = { revenue: sum(rows.map((r) => r.revenue)), cost: sum(rows.map((r) => r.cost)), expense: sum(rows.map((r) => r.expense)) };
-    const profit = total.revenue.minus(total.cost).minus(total.expense);
+    const total = { revenue: sum(rows.map((r) => r.revenue)), cost: sum(rows.map((r) => r.cost)), expense: sum(rows.map((r) => r.expense)), exchange: sum(rows.map((r) => r.exchange)) };
+    const profit = total.revenue.minus(total.cost).minus(total.expense).plus(total.exchange);
     return {
       items: rows.slice((page - 1) * pageSize, page * pageSize).map(({ o, ...r }) => ({
         id: o.id,
@@ -86,6 +96,7 @@ export class ProfitService {
         revenue: r.revenue.toFixed(),
         cost: r.cost.toFixed(),
         expense: r.expense.toFixed(),
+        exchange: r.exchange.toFixed(),
         profit: r.profit.toFixed(),
         percent: percent(r.profit, r.revenue),
       })),
@@ -94,6 +105,7 @@ export class ProfitService {
         revenue: total.revenue.toFixed(),
         cost: total.cost.toFixed(),
         expense: total.expense.toFixed(),
+        exchange: total.exchange.toFixed(),
         profit: profit.toFixed(),
         percent: percent(profit, total.revenue),
       },
@@ -127,10 +139,13 @@ export class ProfitService {
         GROUP BY 1
       ), direct AS (
         SELECT "orderId", sum("baseAmount") AS expense FROM "Expense" WHERE "orderId" = ANY(${ids}::uuid[]) AND status = 'VALID' GROUP BY 1
+      ), money AS (
+        SELECT m."documentId", sum(m.fee) AS fee, sum(m.exchange) AS exchange FROM (${MONEY}) m WHERE m."documentId" = ANY(${ids}::uuid[]) GROUP BY 1
       )
-      SELECT COALESCE(s."orderId", d."orderId") AS "orderId", COALESCE(s.revenue, 0) AS revenue, COALESCE(s.cost, 0) AS cost,
-        COALESCE(s.expense, 0) + COALESCE(d.expense, 0) AS expense
-      FROM shipped s FULL JOIN direct d ON d."orderId" = s."orderId"`;
+      SELECT o.id AS "orderId", COALESCE(s.revenue, 0) AS revenue, COALESCE(s.cost, 0) AS cost,
+        COALESCE(s.expense, 0) + COALESCE(d.expense, 0) + COALESCE(m.fee, 0) AS expense, COALESCE(m.exchange, 0) AS exchange
+      FROM unnest(${ids}::uuid[]) o(id)
+      LEFT JOIN shipped s ON s."orderId" = o.id LEFT JOIN direct d ON d."orderId" = o.id LEFT JOIN money m ON m."documentId" = o.id`;
   }
 
   // ───────────── 锁账 ─────────────

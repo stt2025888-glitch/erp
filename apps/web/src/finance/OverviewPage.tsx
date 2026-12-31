@@ -15,6 +15,7 @@ interface Sums {
   cost: string;
   direct: string;
   general: string;
+  exchange: string;
   profit: string;
   percent: string | null;
 }
@@ -117,6 +118,7 @@ export function OverviewPage() {
             column('cost', 'overview.cost'),
             column('direct', 'overview.direct'),
             column('general', 'overview.general'),
+            column('exchange', 'profit.exchange'),
             column('profit', 'overview.profit', true),
             { title: t('overview.percent'), align: 'right', render: (_, m) => m.percent !== null && <span className="num">{m.percent}%</span> },
             column('received', 'overview.received'),
@@ -125,7 +127,7 @@ export function OverviewPage() {
           summary={() => (
             <Table.Summary.Row className="sum-row">
               <Table.Summary.Cell index={0}>{t('f.total')}</Table.Summary.Cell>
-              {(['revenue', 'cost', 'direct', 'general', 'profit', null, 'received', 'paid'] as const).map((key, i) => (
+              {(['revenue', 'cost', 'direct', 'general', 'exchange', 'profit', null, 'received', 'paid'] as const).map((key, i) => (
                 <Table.Summary.Cell index={i + 1} key={key ?? 'percent'} align="right">
                   {key ? num(s.total[key], true) : s.total.percent !== null && <b className="num">{s.total.percent}%</b>}
                 </Table.Summary.Cell>

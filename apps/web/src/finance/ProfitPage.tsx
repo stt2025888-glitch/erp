@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import { ListPage } from '../ListPage';
 import { CustomerSelect } from '../sales/common';
 import { TitleCell } from '../ui';
+import { signed } from '../stock/common';
 import { DateRange, Money } from './common';
 
 /** 订单利润:只算已经出货的部分,全部折成本位币 */
@@ -38,6 +39,7 @@ export function ProfitPage() {
           <span>{t('profit.revenue')} <b><Money value={x.revenue} /></b></span>
           <span>{t('profit.cost')} <b><Money value={x.cost} /></b></span>
           <span>{t('profit.expense')} <b><Money value={x.expense} /></b></span>
+          {x.exchange !== '0' && <span>{t('profit.exchange')} <b className="num">{signed(x.exchange)}</b></span>}
           <span>
             {t('profit.profit')} <b><Money value={x.profit} /></b>
             {x.percent !== null && ` (${x.percent}%)`}
@@ -58,6 +60,7 @@ export function ProfitPage() {
         { title: t('profit.revenue'), align: 'right', render: (_, r) => <Money value={r.revenue} /> },
         { title: t('profit.cost'), align: 'right', render: (_, r) => <Money value={r.cost} /> },
         { title: t('profit.expense'), align: 'right', render: (_, r) => <Money value={r.expense} /> },
+        { title: t('profit.exchange'), align: 'right', render: (_, r) => (r.exchange === '0' ? <span className="muted">–</span> : <span className="num nowrap">{signed(r.exchange)}</span>) },
         { title: t('profit.profit'), align: 'right', render: (_, r) => <Money strong value={r.profit} /> },
         { title: t('profit.percent'), width: 100, align: 'right', render: (_, r) => r.percent !== null && <span className="num">{r.percent}%</span> },
       ]}

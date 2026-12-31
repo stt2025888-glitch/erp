@@ -5,12 +5,13 @@ import { Db } from '../db.js';
 import { D, dayOf, sum, toDate } from '../decimal.js';
 import { ReceiptsService } from '../sales/receipts.js';
 import { payableExpenses, payableOrders } from './payables.js';
+import { MONEY } from './profit.js';
 
 // 经营概况:最近 12 个月出货赚了多少,钱在哪里。规则见 docs/finance.md
 
 /** 这么多天没进没出的库存算呆滞 */
 const SLOW_DAYS = 90;
-type Part = 'revenue' | 'cost' | 'direct';
+type Part = 'revenue' | 'cost' | 'direct' | 'exchange';
 interface PartRow {
   month: string;
   customerId: string;
@@ -47,8 +48,11 @@ export class OverviewService {
       this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
       this.parts(from),
       this.db.$queryRaw<{ month: string; amount: D }[]>`
-        SELECT to_char(date, 'YYYY-MM') AS month, sum("baseAmount") AS amount FROM "Expense"
-        WHERE status = 'VALID' AND "shipmentId" IS NULL AND "orderId" IS NULL AND "operationId" IS NULL AND date >= ${from} GROUP BY 1`,
+        SELECT to_char(date, 'YYYY-MM') AS month, sum(amount) AS amount FROM (
+          SELECT date, "baseAmount" AS amount FROM "Expense"
+            WHERE status = 'VALID' AND "shipmentId" IS NULL AND "orderId" IS NULL AND "operationId" IS NULL AND date >= ${from}
+          UNION ALL SELECT date, "bankFee" * rate FROM "Payment" WHERE status = 'VALID' AND "bankFee" > 0 AND date >= ${from}
+        ) e GROUP BY 1`,
       this.db.$queryRaw<{ month: string; amount: D }[]>`
         SELECT to_char(date, 'YYYY-MM') AS month, sum("baseAmount") AS amount FROM "SalesReceipt" WHERE status = 'VALID' AND date >= ${from} GROUP BY 1`,
       this.db.$queryRaw<{ month: string; amount: D }[]>`
@@ -64,9 +68,9 @@ export class OverviewService {
     ]);
     const total = (list: PartRow[], part: Part) => sum(list.filter((r) => r.part === part).map((r) => r.amount));
     const summary = (list: PartRow[], other: D) => {
-      const [revenue, cost, direct] = [total(list, 'revenue'), total(list, 'cost'), total(list, 'direct')];
-      const profit = revenue.minus(cost).minus(direct).minus(other);
-      return { revenue: money(revenue), cost: money(cost), direct: money(direct), general: money(other), profit: money(profit), percent: percent(profit, revenue) };
+      const [revenue, cost, direct, exchange] = [total(list, 'revenue'), total(list, 'cost'), total(list, 'direct'), total(list, 'exchange')];
+      const profit = revenue.minus(cost).minus(direct).minus(other).plus(exchange);
+      return { revenue: money(revenue), cost: money(cost), direct: money(direct), general: money(other), exchange: money(exchange), profit: money(profit), percent: percent(profit, revenue) };
     };
     const at = (rows: { month: string; amount: D }[], month: string) => new D(rows.find((r) => r.month === month)?.amount ?? 0);
     const ids = [...new Set(parts.map((p) => p.customerId))];
@@ -122,6 +126,10 @@ export class OverviewService {
         SELECT e.date, COALESCE(s."customerId", o."customerId"), 'direct', e."baseAmount"
           FROM "Expense" e LEFT JOIN "Shipment" s ON s.id = e."shipmentId" LEFT JOIN "SalesDocument" o ON o.id = e."orderId"
           WHERE e.status = 'VALID' AND (e."shipmentId" IS NOT NULL OR e."orderId" IS NOT NULL)
+        UNION ALL
+        SELECT date, "customerId", 'direct', fee FROM (${MONEY}) m
+        UNION ALL
+        SELECT date, "customerId", 'exchange', exchange FROM (${MONEY}) m
       ) x WHERE day >= ${from} GROUP BY 1, 2, 3`;
   }
 

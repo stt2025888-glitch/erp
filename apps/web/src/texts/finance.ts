@@ -90,6 +90,7 @@ export const financeTexts = {
   'profit.revenue': ['出货收入', 'Shipped revenue'],
   'profit.cost': ['货物成本', 'Cost of goods'],
   'profit.expense': ['费用', 'Expenses'],
+  'profit.exchange': ['汇兑', 'Exchange'],
   'profit.profit': ['利润', 'Profit'],
   'profit.percent': ['利润率', 'Margin'],
 

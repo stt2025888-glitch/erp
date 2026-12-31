@@ -64,7 +64,7 @@ it('没有数据时也能打开;按月和按客户加总,跟订单利润一致;�
 
   const seen = await overview();
   // 收入 700 + 280 - 140;成本 300 + 120 - 60;费用 50 + 20,公司费用 100
-  expect(seen.months.at(-1)).toEqual({ month: today.slice(0, 7), revenue: '840', cost: '360', direct: '70', general: '100', profit: '310', percent: '36.9', received: '210', paid: '40' });
+  expect(seen.months.at(-1)).toEqual({ month: today.slice(0, 7), revenue: '840', cost: '360', direct: '70', general: '100', exchange: '0', profit: '310', percent: '36.9', received: '210', paid: '40' });
   expect(seen.total).toMatchObject({ revenue: '840', profit: '310', received: '210', paid: '40' });
   expect(seen.customers).toEqual([
     { id: a.customer.id, name: 'Alpha', revenue: '560', profit: '270', percent: '48.2' },
