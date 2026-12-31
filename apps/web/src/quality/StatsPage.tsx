@@ -1,4 +1,4 @@
-import { CheckCircleOutlined, ClockCircleOutlined, FieldTimeOutlined, FileSearchOutlined, WarningOutlined } from '@ant-design/icons';
+import { BulbOutlined } from '@ant-design/icons';
 import { DatePicker, Result, Segmented, Skeleton } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -59,12 +59,12 @@ export function StatsPage() {
   const s = stats.data;
   const day = (d: dayjs.Dayjs) => d.format('YYYY-MM-DD');
   const share = (n: number) => `${Math.round((n / Math.max(1, s!.total)) * 100)}%`;
-  const bars = (title: Key, list: Group[], param: string, name: (g: Group) => string = (g) => localName(locale, g)) => (
+  const bars = (title: Key, list: Group[], param: string, name: (g: Group) => string = (g) => localName(locale, g), long = false) => (
     <section className="panel panel-pad">
       <h2>{t(title)}</h2>
       {list.length === 0 && <p className="muted">{t('quality.stat.none')}</p>}
       {list.map((g) => (
-        <Link className="bar" key={g.id} to={to_({ [param]: g.id })} title={t('quality.stat.count', { name: name(g), n: g.count })}>
+        <Link className={long ? 'bar long' : 'bar'} key={g.id} to={to_({ [param]: g.id })} title={t('quality.stat.count', { name: name(g), n: g.count })}>
           <span>{name(g)}</span>
           <span className="bar-track">
             <i style={{ width: share(g.count) }} />
@@ -121,19 +121,23 @@ export function StatsPage() {
         <Skeleton active />
       ) : (
         <>
-          <div className="tiles">
-            <Tile icon={<FileSearchOutlined />} tone={0} to={to_({})} value={s.total} name={t('quality.stat.total')} />
-            <Tile icon={<ClockCircleOutlined />} tone={2} to={to_({ status: 'UNFINISHED' })} value={s.unfinished} name={t('quality.stat.unfinished')} />
-            <Tile icon={<WarningOutlined />} tone={4} to={to_({ status: 'OVERDUE' })} value={s.overdue} name={t('quality.stat.overdue')} late={s.overdue > 0} />
-            <Tile icon={<CheckCircleOutlined />} tone={1} to={to_({ status: 'CLOSED' })} value={s.closed} name={t('quality.stat.closed')} />
-            <Tile icon={<FieldTimeOutlined />} tone={5} value={s.averageDays ?? '–'} name={t('quality.stat.days')} />
-          </div>
-          {type && (
-            <p className="insight">
-              {t('quality.stat.topType', { name: localName(locale, type), n: type.count, share: share(type.count) })}
-              {product && t('quality.stat.topProduct', { name: localName(locale, product), n: product.count })}
-            </p>
-          )}
+          <section className="hero stat-hero">
+            <Ring share={s.total ? s.closed / s.total : 0} text={s.total ? share(s.closed) : '–'} name={t('quality.stat.rate')} />
+            <div className="stats">
+              <Stat to={to_({})} value={s.total} name={t('quality.stat.total')} />
+              <Stat to={to_({ status: 'UNFINISHED' })} value={s.unfinished} name={t('quality.stat.unfinished')} />
+              <Stat to={to_({ status: 'OVERDUE' })} value={s.overdue} name={t('quality.stat.overdue')} late={s.overdue > 0} />
+              <Stat to={to_({ status: 'CLOSED' })} value={s.closed} name={t('quality.stat.closed')} />
+              <Stat value={s.averageDays ?? '–'} name={t('quality.stat.days')} />
+            </div>
+            {type && (
+              <p>
+                <BulbOutlined />
+                {t('quality.stat.topType', { name: localName(locale, type), n: type.count, share: share(type.count) })}
+                {product && t('quality.stat.topProduct', { name: localName(locale, product), n: product.count })}
+              </p>
+            )}
+          </section>
           <div className="chart-top">
             <section className="panel panel-pad chart-months">
               <h2>{t('quality.stat.months')}</h2>
@@ -153,25 +157,13 @@ export function StatsPage() {
                 {months.map((m) => <span className="num" key={m.month}><i>{m.month.slice(2, 5)}</i>{m.month.slice(5)}</span>)}
               </div>
             </section>
-            <div className="chart-side">
-              {bars('quality.stat.severities', SEVERITIES.flatMap((v) => s.severities.filter((g) => g.id === v)), 'severity', (g) => t(`quality.severity.${g.id}` as Key))}
-              <section className="panel panel-pad">
-                <h2>{t('quality.stat.rate')}</h2>
-                <div className="rate">
-                  <b className="num">{s.total ? share(s.closed) : '–'}</b>
-                  <span className="muted">{t('quality.stat.rateText', { closed: s.closed, open: s.unfinished })}</span>
-                </div>
-                <span className="bar-track">
-                  <i style={{ width: s.total ? share(s.closed) : 0 }} />
-                </span>
-              </section>
-            </div>
+            {bars('quality.stat.defectTypes', s.defectTypes, 'defectTypeId')}
           </div>
           <div className="chart-grid">
-            {bars('quality.stat.defectTypes', s.defectTypes, 'defectTypeId')}
+            {bars('quality.stat.severities', SEVERITIES.flatMap((v) => s.severities.filter((g) => g.id === v)), 'severity', (g) => t(`quality.severity.${g.id}` as Key))}
             {bars('quality.stat.causeTypes', s.causeTypes, 'causeType', (g) => t(`quality.cause.${g.id}` as Key))}
-            {bars('quality.stat.products', s.products, 'productId')}
-            {bars('quality.stat.customers', s.customers, 'customerId')}
+            {bars('quality.stat.products', s.products, 'productId', undefined, true)}
+            {bars('quality.stat.customers', s.customers, 'customerId', undefined, true)}
           </div>
         </>
       )}
@@ -179,18 +171,32 @@ export function StatsPage() {
   );
 }
 
-function Tile({ icon, tone, value, name, to, late }: { icon: React.ReactNode; tone: number; value: React.ReactNode; name: string; to?: string; late?: boolean }) {
+function Stat({ value, name, to, late }: { value: React.ReactNode; name: string; to?: string; late?: boolean }) {
   const content = (
     <>
-      <span className={`icon tone-${tone}`}>{icon}</span>
-      <span>
-        <b>{value}</b>
-        {name}
-      </span>
+      <b>{value}</b>
+      {name}
     </>
   );
-  const className = `panel tile${late ? ' late' : ''}`;
+  const className = `stat${late ? ' late' : ''}`;
   return to ? <Link className={className} to={to}>{content}</Link> : <div className={className}>{content}</div>;
+}
+
+/** 结案率的圆环 */
+function Ring({ share, text, name }: { share: number; text: string; name: string }) {
+  const length = 2 * Math.PI * 46;
+  return (
+    <div className="ring">
+      <svg viewBox="0 0 108 108" aria-hidden>
+        <circle cx="54" cy="54" r="46" />
+        {share > 0 && <circle className="value" cx="54" cy="54" r="46" strokeDasharray={`${length * share} ${length}`} transform="rotate(-90 54 54)" />}
+      </svg>
+      <span>
+        <b className="num">{text}</b>
+        {name}
+      </span>
+    </div>
+  );
 }
 
 /** 没有反馈的月份也要占一格。至少显示 12 个月,最多 24 个月 */

@@ -166,7 +166,7 @@ export async function uploadFile(caseId: string, stage: QualityFileStage, file: 
   throw new ApiFailure(res.status, body?.code ? body : { code: res.status === 413 ? 'tooLarge' : 'server' });
 }
 
-/** 照片墙:可以选文件,也可以截图后直接粘贴。onAdd 不传就是只看 */
+/** 照片墙:可以选文件、拖进来,也可以截图后直接粘贴。onAdd 不传就是只看 */
 export function Photos({
   caseId,
   files = [],
@@ -188,6 +188,7 @@ export function Photos({
   const { t } = useI18n();
   const { message } = App.useApp();
   const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
 
   const add = async (list: File[], pasted = false) => {
     const good = list.filter((f) => (QUALITY_FILE_TYPES as readonly string[]).includes(f.type));
@@ -221,8 +222,20 @@ export function Photos({
       e.preventDefault();
       void add(found, true);
     };
+    // 拖到格子外面也收下,不然浏览器会离开这一页去打开文件
+    const drag = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      if (e.type === 'drop') void add([...e.dataTransfer.files]);
+    };
     document.addEventListener('paste', listen);
-    return () => document.removeEventListener('paste', listen);
+    document.addEventListener('dragover', drag);
+    document.addEventListener('drop', drag);
+    return () => {
+      document.removeEventListener('paste', listen);
+      document.removeEventListener('dragover', drag);
+      document.removeEventListener('drop', drag);
+    };
   });
 
   const items = [
@@ -236,7 +249,7 @@ export function Photos({
         {items.map((f) => (
           <div className="photo" key={f.id}>
             {f.image ? (
-              <Image src={f.url} alt={f.name} width={124} height={124} />
+              <Image src={f.url} alt={f.name} width={148} height={148} />
             ) : (
               <a className="photo-file" href={f.url} title={f.name}>
                 <FilePdfOutlined />
@@ -252,7 +265,19 @@ export function Photos({
         ))}
       </Image.PreviewGroup>
       {onAdd && (
-        <label className="photo-add">
+        <label
+          className={`photo-add${over ? ' over' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            void add([...e.dataTransfer.files]);
+          }}
+        >
           <PaperClipOutlined spin={busy} />
           {t('quality.addPhoto')}
           {paste && <small>{t('quality.pasteHint')}</small>}
