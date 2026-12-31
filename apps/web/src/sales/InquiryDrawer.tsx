@@ -247,6 +247,13 @@ function InquiryForm() {
   );
 }
 
+/** 建立客户时把询盘上写的带过去,不用再打一遍 */
+function prospect(row: Row) {
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.contact);
+  const contact = { id: newId(), name: row.contactName, ...(row.contact && (email ? { email: row.contact } : { phone: row.contact.slice(0, 50) })) };
+  return { name: row.companyName, source: row.source ?? undefined, ownerId: row.ownerId, ...(row.contactName && { contacts: [contact] }) };
+}
+
 function InquiryView({ row, canEdit }: { row: Row; canEdit: boolean }) {
   const { t } = useI18n();
   const can = useCan();
@@ -276,7 +283,7 @@ function InquiryView({ row, canEdit }: { row: Row; canEdit: boolean }) {
           title={t('inquiry.noCustomer')}
           action={
             can('customer.edit') && (
-              <Button size="small" onClick={() => void navigate('/customers?open=new')}>
+              <Button size="small" onClick={() => void navigate('/customers?open=new', { state: { defaults: prospect(row) } })}>
                 {t('inquiry.newCustomer')}
               </Button>
             )

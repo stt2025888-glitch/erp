@@ -39,7 +39,7 @@ export class SalesStatsService {
       WITH o AS (${orders})
       SELECT ${id} AS id, ${name} AS "nameZh", ${name} AS "nameEn", count(*)::int AS count, round(sum("baseTotal"), 0)::text AS amount
       FROM o GROUP BY 1 ORDER BY sum("baseTotal") DESC, 1 LIMIT 10`;
-    const [[total], months, customers, owners, countries, sources, products, quotations, margin, company] = await Promise.all([
+    const [[total], months, customers, owners, countries, sources, products, quotations, inquiries, margin, company] = await Promise.all([
       this.db.$queryRaw<{ count: number; amount: string; customerCount: number; open: number; openAmount: string }[]>`
         WITH o AS (${orders})
         SELECT count(*)::int AS count, round(coalesce(sum("baseTotal"), 0), 0)::text AS amount,
@@ -69,6 +69,7 @@ export class SalesStatsService {
         GROUP BY 1 ORDER BY sum(CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END) DESC, 1
         LIMIT 10`,
       can(actor.permissions, 'quotation.view') ? this.quotations(actor, filter) : null,
+      can(actor.permissions, 'inquiry.view') ? this.inquiries(actor, filter) : null,
       can(actor.permissions, 'sales.margin') ? this.margin(orders) : null,
       this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
     ]);
@@ -83,6 +84,7 @@ export class SalesStatsService {
       sources,
       products,
       ...(quotations && { quotations }),
+      ...(inquiries?.length && { inquiries }),
       ...(margin && { margin }),
     };
   }
@@ -146,6 +148,25 @@ export class SalesStatsService {
       SELECT l.reason, count(*)::int AS count FROM q JOIN "QuotationLoss" l ON l."documentId" = q.id AND l.status = 'VALID'
       GROUP BY 1 ORDER BY 2 DESC, 1`;
     return { ...row!, losses };
+  }
+
+  /** 这段时间收到的询盘,按来源看有多少报了价、多少下了单。垃圾询盘不算 */
+  private inquiries(actor: Actor, { from, to, customerId }: Filter) {
+    const and = [
+      Prisma.sql`i.status <> 'VOID' AND i."closeReason" IS DISTINCT FROM 'SPAM'`,
+      from && Prisma.sql`i.date >= ${from}::date`,
+      to && Prisma.sql`i.date <= ${to}::date`,
+      customerId && Prisma.sql`i."customerId" = ${customerId}::uuid`,
+      ownerScopeSql(actor, 'customer', Prisma.sql`u`),
+    ].filter((s): s is Prisma.Sql => Boolean(s));
+    return this.db.$queryRaw<{ source: string; count: number; quoted: number; ordered: number }[]>`
+      SELECT coalesce(i.source, '') AS source, count(*)::int AS count, (count(*) FILTER (WHERE i.status = 'QUOTED'))::int AS quoted,
+             (count(*) FILTER (WHERE EXISTS (
+               SELECT 1 FROM "SalesDocument" s WHERE s."sourceId" = i."quotationId" AND s.status <> 'VOID')))::int AS ordered
+      FROM "Inquiry" i LEFT JOIN "Customer" c ON c.id = i."customerId"
+      JOIN "User" u ON u.id = coalesce(c."ownerId", i."ownerId")
+      WHERE ${Prisma.join(and, ' AND ')}
+      GROUP BY 1 ORDER BY 2 DESC, 1`;
   }
 
   /** 估计利润,只给能看成本的人。有的行没有成本的订单整张不算,免得利润看起来偏高 */
