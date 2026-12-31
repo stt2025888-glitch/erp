@@ -16,8 +16,8 @@
 
 ```
 packages/shared   字段校验、权限清单、接口类型,前后端共用。先改这里
-apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/bom 物料清单,src/sales 报价和订单,src/quality 质量反馈,src/auth 登录
-apps/web          前端。src/master 基础资料通用页面,src/bom 物料清单,src/sales 报价和订单、打印,src/quality 质量反馈和汇总,src/pages 其他页面,src/i18n.ts 全部界面文字
+apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/bom 物料清单,src/sales 询盘、报价、订单、样品、收款和汇总,src/quality 质量反馈,src/auth 登录
+apps/web          前端。src/master 基础资料通用页面,src/bom 物料清单,src/sales 询盘、报价、订单、样品、收款、汇总和打印,src/quality 质量反馈和汇总,src/pages 其他页面,src/i18n.ts 全部界面文字
 e2e               在真实浏览器里走完整流程
 scripts           升级演练、压力测试
 ```
@@ -34,6 +34,10 @@ scripts           升级演练、压力测试
 - 物料清单的规则在 `docs/bom.md`。加工费只有 `bom.cost` 权限能看,新接口和操作记录都不能漏出去。生产单要抄下当时的用料、工序和加工费,不能只引用 BOM。
 - 报价和订单的规则在 `docs/sales.md`。成本、利润和“低于最低利润率”只有 `sales.margin` 权限能看,新接口和操作记录都不能漏出去。已生效的单据由数据库触发器保护,只能走变更。做采购、生产、出货时引用订单明细的 id,并抄下当时的内容。
 - 收款(`SalesReceipt`)登记后不能改,只能作废重录,由触发器保护。已收的钱不占信用额度。汇总页共用的图在 `web/src/stats.tsx`。
+- 询盘(`sales/inquiries.ts`)、样品单(`samples.ts`)、附件(`files.ts`)、标准售价(`prices.ts`)、没成交原因(`loss.ts`)、销售目标(`targets.ts`)、销售汇总(`stats.ts`)的规则都在 `docs/sales.md`。询盘和样品跟客户的数据范围走;还没有客户的询盘看它自己的负责人,移交客户时要一起移交。
+- 客户跟进、产品图片、Excel 导入和撞单提醒的规则在 `docs/phase-1.md`,导出在 `docs/access.md`(可导出的列表在 `shared/exports.ts`)。跟进、图片、附件都只增加,由触发器保护。
+- 打印单据的抬头、标志和印章用单据上抄下的,产品目录和对账单用公司现在的。
+- 从别的页面带内容去新建,用 `navigate(…?open=new, { state })`,例子见 `MasterPage.tsx` 和 `BomDrawer.tsx`。
 - 质量反馈的规则在 `docs/quality.md`。状态流程在 `shared/quality.ts` 的 `QUALITY_FLOW`,前后端共用。照片存在数据库里,只按文件内容判断格式。使用者决定先不接 AI,没有要求前不要加。
 - 错误只返回代码,文字在 `i18n.ts` 的 `err.*`,中英文都要有。
 

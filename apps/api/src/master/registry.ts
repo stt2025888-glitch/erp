@@ -19,6 +19,8 @@ export interface ResourceRules {
   model: string;
   /** 列表关键字搜索的字段 */
   search: string[];
+  /** 有联系人的表:关键字也搜索联系人的姓名、邮箱和电话 */
+  contactsIn?: 'Customer' | 'Supplier';
   /** 列表允许的精确筛选 */
   filters?: string[];
   orderBy: Record<string, 'asc' | 'desc'>[];
@@ -101,7 +103,8 @@ export const ownerRoles = { roles: { select: { role: { select: { active: true, p
 export const RULES: Record<ResourceKey, ResourceRules> = {
   customers: {
     model: 'customer',
-    search: ['code', 'name', 'shortName'],
+    search: ['code', 'name', 'shortName', 'website'],
+    contactsIn: 'Customer',
     filters: ['country', 'ownerId', 'currencyCode', 'source', 'level'],
     orderBy: byCode,
     include: { owner: { select: { name: true } }, paymentTerm: { select: { code: true, nameZh: true, nameEn: true } } },
@@ -138,6 +141,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
   suppliers: {
     model: 'supplier',
     search: ['code', 'name', 'nameEn', 'shortName'],
+    contactsIn: 'Supplier',
     filters: ['country', 'currencyCode', 'isMaterial', 'isSubcontract'],
     orderBy: byCode,
     include: { paymentTerm: { select: { code: true, nameZh: true, nameEn: true } } },

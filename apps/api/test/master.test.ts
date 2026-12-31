@@ -191,6 +191,16 @@ describe('权限', () => {
 });
 
 describe('各资料的规则', () => {
+  it('按联系人的姓名、邮箱、电话找客户,还是只看得到自己的', async () => {
+    const [mine, other] = [await app.as('SALES'), await app.as('SALES')];
+    const c = await mine.make('customers', customer(mine.userId, { contacts: [{ id: randomUUID(), name: 'Zelda Finder', email: 'zelda@finder.example', phone: '+49 171-22 33 44' }] }));
+    const find = async (who: typeof mine, q: string) => (await who.get(`/master/customers?q=${encodeURIComponent(q)}`)).body.items.map((r: Json) => r.id);
+    for (const q of ['zelda@finder', 'Zelda F', '49 17122', '171 22 3344']) expect(await find(mine, q), q).toEqual([c.id]);
+    // 不搜字段名,也不把 % 当通配符
+    for (const q of ['email', '%finder%', '99999']) expect(await find(mine, q), q).toEqual([]);
+    expect(await find(other, 'zelda@finder')).toEqual([]);
+  });
+
   it('没有信用额度权限的人,不能靠改币种改变额度', async () => {
     const sales = await app.as('SALES');
     const row = await app.boss.make('customers', customer(sales.userId, { currencyCode: 'JPY', creditLimit: '1000000' }));
