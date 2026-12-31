@@ -511,6 +511,7 @@ model SalesDocument {
   orders            SalesDocument[] @relation("orders")
   lines             SalesLine[]
   changes           SalesChange[]
+  receipts          SalesReceipt[]
   qualityCases      QualityCase[]
 
   @@index([kind, date])
@@ -580,6 +581,38 @@ model ProductCost {
   version          Int      @default(1)
   updatedAt        DateTime @updatedAt @db.Timestamptz(3)
   product          Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+}
+
+// 订单的收款。登记后不能改内容,录错了就作废重录(触发器保护)
+model SalesReceipt {
+  id               String        @id @db.Uuid
+  documentId       String        @db.Uuid
+  // VALID 有效;VOID 已作废
+  status           String        @default("VALID")
+  date             DateTime      @db.Date
+  // 币种和订单一样。amount 是客户付的,实际到账 = amount − bankFee
+  currencyCode     String
+  amount           Decimal       @db.Decimal(18, 4)
+  bankFee          Decimal       @default(0) @db.Decimal(18, 4)
+  baseCurrencyCode String
+  rate             Decimal       @db.Decimal(18, 8)
+  baseAmount       Decimal       @db.Decimal(18, 4)
+  bankAccountId    String?       @db.Uuid
+  // 当时抄下来的账户编号和银行名称
+  bank             String        @default("")
+  // 银行水单号
+  reference        String        @default("")
+  remark           String        @default("")
+  version          Int           @default(1)
+  createdById      String?       @db.Uuid
+  createdByName    String
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  voidReason       String        @default("")
+  voidedByName     String        @default("")
+  voidedAt         DateTime?     @db.Timestamptz(3)
+  document         SalesDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([documentId])
 }
 
 // 只有一行(id 固定为 1)。minMarginPercent 为空表示不检查利润率

@@ -211,6 +211,32 @@ test('打印形式发票', async () => {
   await print.close();
 });
 
+test('老板登记定金,业务员看得到还差多少', async () => {
+  await boss.goto('/');
+  await boss.locator('.panel', { hasText: '定金没到' }).getByText('Nordwind Handels GmbH').click();
+  await expect(drawer(boss).getByText('还没有收款记录。')).toBeVisible();
+  await button(boss, '登记收款').click();
+  const modal = boss.locator('.ant-modal');
+  await modal.getByLabel('客户付款金额').fill('99999');
+  await modal.getByRole('button', { name: '保存' }).click();
+  await expect(modal.getByText(/超过了订单金额/)).toBeVisible();
+  await modal.getByRole('button', { name: /^定金/ }).click();
+  await modal.getByLabel('银行手续费').fill('20');
+  await modal.getByLabel('银行水单号').fill('TT-0001');
+  await shot(boss, '登记收款');
+  await modal.getByRole('button', { name: '保存' }).click();
+  await expect(drawer(boss).getByText('定金已到')).toBeVisible();
+  await expect(drawer(boss).getByText('17,080 USD')).toBeVisible(); // 24400 − 7320
+  await shot(boss, '订单收款');
+  await sales.goto('/receivables');
+  await expect(sales.getByText(/未收 17,080 USD/)).toBeVisible();
+  await shot(sales, '收款页面');
+  await sales.getByText('Nordwind Handels GmbH').click();
+  await expect(drawer(sales).getByText('TT-0001')).toBeVisible();
+  await expect(button(sales, '登记收款')).toHaveCount(0);
+  await sales.getByRole('tab', { name: '内容' }).click();
+});
+
 test('复制订单,上次的价格点一下填进来', async () => {
   await button(sales, '复制').click();
   await shot(sales, '复制订单');

@@ -19,6 +19,7 @@ export const PERMISSION_MODULES = {
     'order.view': {},
     'order.edit': { needs: ['order.view'] },
     'order.complete': { needs: ['order.view'], sensitive: true }, // 标记已完成。完成后释放客户的信用额度
+    'order.receipt': { needs: ['order.view'], sensitive: true }, // 登记和作废收款。能看订单的人都看得到收了多少
     'sales.approve': { sensitive: true }, // 审批报价、订单和变更
     'sales.margin': { sensitive: true }, // 查看成本和利润,设置参考成本和最低利润率
   },

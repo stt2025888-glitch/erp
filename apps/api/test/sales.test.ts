@@ -377,6 +377,72 @@ describe('变更', () => {
   });
 });
 
+describe('收款', () => {
+  const pay = (o: Json, amount: string, extra: Json = {}, client: Client = finance) =>
+    client.post('/sales-receipts', { id: randomUUID(), documentId: o.id, date: today, amount, ...extra });
+  const state = async (o: Json, client: Client = sales) => ok(await client.get(`/sales-receipts/order/${o.id}`));
+
+  it('定金和余款:抄下汇率和账户,不能收多,作废后重新算;只有财务和老板能登记', async () => {
+    const o = await effective('orders', { tolerancePercent: '5', lines: [line('100', '10')] }); // 1000 USD,30% 定金
+    const first = ok(await pay(o, '300', { bankFee: '15', bankAccountId: bank.id, reference: 'TT-1' }));
+    expect(first).toMatchObject({ amount: '300', bankFee: '15', currencyCode: 'USD', baseCurrencyCode: 'CNY', bank: 'USD1 Test Bank', status: 'VALID' });
+    expect(first.baseAmount).toBe((300 * Number(first.rate)).toFixed(2).replace(/\.?0+$/, ''));
+    expect(await state(o)).toMatchObject({ total: '1000', deposit: '300', received: '300', outstanding: '700' });
+    expect(fieldCode(await pay(o, '750.01'), 'amount')).toBe('receiptTooMuch');
+    expect(fieldCode(await pay(o, '1.001'), 'amount')).toBe('scale');
+    expect(fieldCode(await pay(o, '0'), 'amount')).toBe('positive');
+    expect(fieldCode(await pay(o, '1', { bankFee: '2' }), 'bankFee')).toBe('receiptFee');
+    expect(fieldCode(await pay(o, '1', { date: '2999-01-01' }), 'date')).toBe('futureDate');
+    expect((await pay(o, '1', {}, sales)).status).toBe(403);
+    ok(await pay(o, '750'));
+    expect(await state(o)).toMatchObject({ received: '1050', outstanding: '-50' });
+
+    // 有收款的订单不能作废
+    expect((await act('orders', o, 'VOID', sales, '取消')).body.code).toBe('orderHasReceipts');
+    expect((await finance.post(`/sales-receipts/${first.id}/void`, { version: 1 })).status).toBe(422);
+    const gone = ok(await finance.post(`/sales-receipts/${first.id}/void`, { version: 1, reason: '录错订单' }));
+    expect(gone).toMatchObject({ status: 'VOID', voidReason: '录错订单' });
+    expect((await finance.post(`/sales-receipts/${first.id}/void`, { version: 1, reason: '再来' })).status).toBe(409);
+    expect(await state(o)).toMatchObject({ received: '750', outstanding: '250' });
+    const log = ok(await sales.get(`/sales/orders/${o.id}/history`)) as unknown as Json[];
+    expect(log.slice(0, 3).map((e) => e.action)).toEqual(['RECEIPT_VOID', 'RECEIPT', 'RECEIPT']);
+    expect((await other.get(`/sales-receipts/order/${o.id}`)).status).toBe(404);
+  });
+
+  it('重复提交只登记一笔;同时登记两笔也不会收多;草稿不能收款;数据库不让改和删', async () => {
+    const o = await effective('orders', { lines: [line('10', '10')] });
+    const id = randomUUID();
+    const twice = await Promise.all([1, 2, 3].map(() => pay(o, '60', { id })));
+    expect(twice.map((r) => r.status)).toEqual([201, 201, 201]);
+    const both = await Promise.all([pay(o, '30'), pay(o, '30')]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 422]);
+    expect(await state(o)).toMatchObject({ received: '90', items: [{}, {}] });
+    expect((await pay(await create('orders'), '1')).body.code).toBe('salesStatus');
+    await expect(app.db.salesReceipt.update({ where: { id }, data: { amount: '1' } })).rejects.toThrow(/locked/);
+    await expect(app.db.salesReceipt.delete({ where: { id } })).rejects.toThrow(/locked/);
+  });
+
+  it('应收款列表按范围和状态筛选;已收的钱不再占用信用额度', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId, { currencyCode: 'USD', creditLimit: '1000' }));
+    const at = (amount: string, extra: Json = {}) => ({ customerId: c.id, lines: [line('1', amount)], ...extra });
+    const first = await effective('orders', at('900', { deliveryDate: '2099-01-01' }));
+    const list = async (status: string, client: Client = sales) => ok(await client.get(`/sales-receipts?status=${status}&customerId=${c.id}`));
+    expect(await list('DEPOSIT')).toMatchObject({ total: 1, items: [{ id: first.id, deposit: '270', received: '0', outstanding: '900' }] });
+    ok(await pay(first, '400'));
+    expect((await list('DEPOSIT')).total).toBe(0);
+    // 900 − 400 + 450 = 950,没超过 1000
+    const second = await effective('orders', at('450', { deliveryDate: '2099-01-02' }));
+    expect(await list('OPEN')).toMatchObject({ total: 2, items: [{ id: first.id, outstanding: '500', lastDate: today }, { id: second.id }], totals: [{ currencyCode: 'USD', outstanding: '950' }] });
+    // 再来 60 就超过了
+    expect(ok(await act('orders', await create('orders', at('60')), 'SUBMIT')).status).toBe('PENDING');
+    ok(await pay(first, '500'));
+    expect((await list('PAID')).items).toMatchObject([{ id: first.id, outstanding: '0' }]);
+    expect((await list('ALL', other)).total).toBe(0);
+    expect(ok(await sales.get(`/sales-receipts?status=ALL&q=${first.code}`)).total).toBe(1);
+    expect(ok(await sales.get('/sales-receipts?q=%25')).total).toBe(0);
+  });
+});
+
 describe('估算装箱', () => {
   it('每一行不满一箱算一箱;没填装箱资料的行不算,并说明有几行', async () => {
     const p = await app.boss.make('products', product({ qtyPerCarton: '24', cartonVolume: '0.045', cartonGrossWeight: '9.5', cartonNetWeight: '8' }));

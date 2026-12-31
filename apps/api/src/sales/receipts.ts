@@ -1,0 +1,243 @@
+import { Body, Controller, Get, HttpCode, Injectable, Param, Post, Query } from '@nestjs/common';
+import { hasScale, id as idField, RECEIVABLE_FILTERS, receiptSchema, text } from '@erp/shared';
+import { z } from 'zod';
+import { diff, writeAudit, type Actor } from '../audit.js';
+import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { ownerScopeSql } from '../auth/scope.js';
+import { Db, type Tx } from '../db.js';
+import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
+import { Prisma, type SalesReceipt } from '../generated/prisma/client.js';
+import { SalesService } from './sales.js';
+
+// 订单的收款和应收款。登记后不能改,录错了作废重录。规则见 docs/sales.md
+
+const createInput = z.object({ id: idField(), documentId: idField() });
+const voidInput = z.object({ version: z.number().int().min(1), reason: text(500) });
+const listQuery = z.object({
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  q: z.string().trim().max(100).default(''),
+  status: z.enum(RECEIVABLE_FILTERS).default('OPEN'),
+  customerId: idField().optional(),
+});
+
+const D = Prisma.Decimal;
+const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+const serialize = ({ createdById: _, ...r }: SalesReceipt) => ({
+  ...r,
+  date: dayOf(r.date),
+  amount: r.amount.toFixed(),
+  bankFee: r.bankFee.toFixed(),
+  rate: r.rate.toFixed(),
+  baseAmount: r.baseAmount.toFixed(),
+});
+
+interface Receivable {
+  id: string;
+  code: string;
+  status: string;
+  date: string;
+  deliveryDate: string | null;
+  customerName: string;
+  ownerName: string;
+  currencyCode: string;
+  total: string;
+  deposit: string;
+  received: string;
+  outstanding: string;
+  lastDate: string | null;
+}
+
+@Injectable()
+export class ReceiptsService {
+  constructor(
+    private readonly db: Db,
+    private readonly sales: SalesService,
+  ) {}
+
+  /** 一张订单收了多少、还差多少。作废的收款也列出来 */
+  async ofOrder(actor: Actor, orderId: string) {
+    const order = await this.sales.find(this.db, actor, 'orders', orderId);
+    const items = await this.db.salesReceipt.findMany({ where: { documentId: orderId }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] });
+    const received = items.filter((r) => r.status === 'VALID').reduce((s, r) => s.plus(r.amount), new D(0));
+    const percent = (order.paymentTerm as { depositPercent?: string } | null)?.depositPercent ?? '0';
+    return {
+      currencyCode: order.currencyCode,
+      total: order.total.toFixed(),
+      depositPercent: percent,
+      deposit: order.total.times(percent).div(100).toDecimalPlaces(order.currencyDecimals).toFixed(),
+      received: received.toFixed(),
+      outstanding: order.total.minus(received).toFixed(),
+      items: items.map(serialize),
+    };
+  }
+
+  async create(actor: Actor, body: unknown) {
+    const { id, documentId } = parse(createInput, body);
+    const input = parse(receiptSchema, body);
+    // 服务器用 UTC,留一天余量给东边的时区
+    if (input.date > dayOf(new Date(Date.now() + 86_400_000))) throw fieldError('date', 'futureDate');
+    const alreadyCreated = async (client: Db | Tx) => {
+      const row = await client.salesReceipt.findUnique({ where: { id } });
+      if (row && (row.createdById !== actor.id || row.documentId !== documentId)) throw conflict();
+      return row && serialize(row);
+    };
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const { customerId } = await this.sales.find(tx, actor, 'orders', documentId);
+        // 和作废订单、额度检查、同时登记的另一笔收款互斥
+        await this.sales.lockCustomer(tx, customerId);
+        const created = await alreadyCreated(tx);
+        if (created) return created;
+        const order = await this.sales.find(tx, actor, 'orders', documentId);
+        if (!['EFFECTIVE', 'DONE'].includes(order.status)) throw new AppError(422, 'salesStatus');
+        for (const field of ['amount', 'bankFee'] as const) {
+          if (!hasScale(input[field], order.currencyDecimals)) throw fieldError(field, 'scale');
+        }
+        const { _sum } = await tx.salesReceipt.aggregate({ where: { documentId, status: 'VALID' }, _sum: { amount: true } });
+        // 溢短装以内允许多收,再多就是录错了
+        const most = order.total.times(order.tolerancePercent.div(100).plus(1));
+        if (new D(input.amount).plus(_sum.amount ?? 0).greaterThan(most)) throw fieldError('amount', 'receiptTooMuch');
+        const bank = input.bankAccountId ? await tx.companyBankAccount.findUnique({ where: { id: input.bankAccountId } }) : null;
+        if (input.bankAccountId && !bank) throw fieldError('bankAccountId', 'reference');
+        if (bank && !bank.active) throw fieldError('bankAccountId', 'referenceInactive');
+        const { rate } = await this.sales.findRate(tx, order.currencyCode, order.baseCurrencyCode, input.date);
+        if (rate === null) throw fieldError('date', 'rateMissing');
+        const base = await tx.currency.findUniqueOrThrow({ where: { code: order.baseCurrencyCode } });
+        const row = await tx.salesReceipt.create({
+          data: {
+            id,
+            documentId,
+            date: new Date(`${input.date}T00:00:00Z`),
+            currencyCode: order.currencyCode,
+            amount: input.amount,
+            bankFee: input.bankFee,
+            baseCurrencyCode: order.baseCurrencyCode,
+            rate,
+            baseAmount: new D(input.amount).times(rate).toDecimalPlaces(base.decimals),
+            bankAccountId: input.bankAccountId,
+            bank: bank ? `${bank.code} ${bank.bankName}` : '',
+            reference: input.reference,
+            remark: input.remark,
+            createdById: actor.id,
+            createdByName: actor.name,
+          },
+        });
+        await writeAudit(tx, actor, {
+          entity: 'orders',
+          entityId: documentId,
+          label: `${order.code} ${order.customerName}`,
+          action: 'RECEIPT',
+          changes: diff(null, this.describe(row)),
+        });
+        return serialize(row);
+      });
+    } catch (e) {
+      const row = isUniqueViolation(e) ? await alreadyCreated(this.db) : null;
+      if (row) return row;
+      throw e;
+    }
+  }
+
+  async void(actor: Actor, id: string, body: unknown) {
+    if (!idField().safeParse(id).success) throw notFound();
+    const { version, reason } = parse(voidInput, body);
+    return this.db.$transaction(async (tx) => {
+      const receipt = await tx.salesReceipt.findUnique({ where: { id } });
+      if (!receipt) throw notFound();
+      const order = await this.sales.find(tx, actor, 'orders', receipt.documentId);
+      await this.sales.lockCustomer(tx, order.customerId);
+      const { count } = await tx.salesReceipt.updateMany({
+        where: { id, version, status: 'VALID' },
+        data: { status: 'VOID', version: { increment: 1 }, voidReason: reason, voidedByName: actor.name, voidedAt: new Date() },
+      });
+      if (count === 0) throw conflict();
+      await writeAudit(tx, actor, {
+        entity: 'orders',
+        entityId: order.id,
+        label: `${order.code} ${order.customerName}`,
+        action: 'RECEIPT_VOID',
+        changes: { ...Object.fromEntries(Object.entries(diff(null, this.describe(receipt))).map(([k, [a, b]]) => [k, [b, a]])), note: [null, reason] },
+      });
+      return serialize(await tx.salesReceipt.findUniqueOrThrow({ where: { id } }));
+    });
+  }
+
+  /** 应收款:每张生效或完成的订单应收、已收、未收,以及各币种合计 */
+  async receivables(actor: Actor, query: unknown) {
+    const { page, pageSize, q, status, customerId } = parse(listQuery, query);
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const rows = Prisma.sql`
+      SELECT * FROM (
+        SELECT d.id, d.code, d.status, d.date, d."deliveryDate", d."customerName", u.name AS "ownerName", d."currencyCode",
+               d.total, d.rate, coalesce(r.received, 0) AS received, d.total - coalesce(r.received, 0) AS outstanding, r."lastDate",
+               round(d.total * coalesce((d."paymentTerm"->>'depositPercent')::numeric, 0) / 100, d."currencyDecimals") AS deposit
+        FROM "SalesDocument" d
+        JOIN "Customer" c ON c.id = d."customerId"
+        JOIN "User" u ON u.id = c."ownerId"
+        LEFT JOIN (
+          SELECT "documentId", sum(amount) AS received, max(date) AS "lastDate" FROM "SalesReceipt" WHERE status = 'VALID' GROUP BY 1
+        ) r ON r."documentId" = d.id
+        WHERE d.kind = 'ORDER' AND d.status IN ('EFFECTIVE', 'DONE') AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
+          ${customerId ? Prisma.sql`AND d."customerId" = ${customerId}::uuid` : Prisma.empty}
+          ${q ? Prisma.sql`AND (d.code ILIKE ${like} OR d."customerName" ILIKE ${like} OR d."customerCode" ILIKE ${like} OR d."customerRef" ILIKE ${like})` : Prisma.empty}
+      ) x WHERE ${{
+        OPEN: Prisma.sql`outstanding > 0`,
+        DEPOSIT: Prisma.sql`received < deposit`,
+        PAID: Prisma.sql`outstanding <= 0`,
+        ALL: Prisma.sql`true`,
+      }[status]}`;
+    const [items, [count], totals] = await Promise.all([
+      this.db.$queryRaw<Receivable[]>`
+        SELECT id, code, status, date::text, "deliveryDate"::text, "customerName", "ownerName", "currencyCode", "lastDate"::text,
+               trim_scale(total)::text AS total, trim_scale(deposit)::text AS deposit,
+               trim_scale(received)::text AS received, trim_scale(outstanding)::text AS outstanding
+        FROM (${rows}) y ORDER BY "deliveryDate" NULLS LAST, code LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+      this.db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM (${rows}) y`,
+      this.db.$queryRaw<{ currencyCode: string; outstanding: string }[]>`
+        SELECT "currencyCode", trim_scale(sum(greatest(outstanding, 0)))::text AS outstanding FROM (${rows}) y GROUP BY 1 ORDER BY sum(outstanding * rate) DESC`,
+    ]);
+    return { items, total: count!.total, totals };
+  }
+
+  private describe(r: SalesReceipt) {
+    return {
+      date: dayOf(r.date),
+      amount: `${r.amount.toFixed()} ${r.currencyCode}`,
+      bankFee: r.bankFee.isZero() ? '' : `${r.bankFee.toFixed()} ${r.currencyCode}`,
+      bankAccountId: r.bank,
+      reference: r.reference,
+      remark: r.remark,
+    };
+  }
+}
+
+@Controller('sales-receipts')
+export class ReceiptsController {
+  constructor(private readonly receipts: ReceiptsService) {}
+
+  @Need('order.view')
+  @Get()
+  list(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.receipts.receivables(actor, query);
+  }
+
+  @Need('order.view')
+  @Get('order/:id')
+  ofOrder(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.receipts.ofOrder(actor, id);
+  }
+
+  @Need('order.receipt')
+  @Post()
+  create(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    return this.receipts.create(actor, body);
+  }
+
+  @Need('order.receipt')
+  @Post(':id/void')
+  @HttpCode(200)
+  void(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
+    return this.receipts.void(actor, id, body);
+  }
+}

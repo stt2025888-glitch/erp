@@ -41,6 +41,7 @@ export function HomePage() {
         <Recent />
         <div className="home-side">
           <Approvals />
+          <Deposits />
           <SalesDue />
           <QualityTodo />
           <Drafts />
@@ -225,6 +226,28 @@ function Approvals() {
       </section>
     );
   });
+}
+
+/** 定金还没到的订单。定金没到一般不开工,所以放在交期前面 */
+function Deposits() {
+  const { t } = useI18n();
+  const allowed = useCan()('order.view');
+  const list = useQuery({
+    queryKey: ['sales', 'receivables', 'home'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/sales-receipts?status=DEPOSIT&pageSize=4'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('receipt.depositDue')} (${list.data.total})`} to="/receivables?status=DEPOSIT" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/orders?open=${r.id}&tab=receipts`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${t('receipt.fillDeposit')} ${grouped(r.deposit)} ${r.currencyCode}`} />
+        </Link>
+      ))}
+    </section>
+  );
 }
 
 /** 快过有效期还没成交的报价、快到交期还没完成的订单。只有能处理的人和看得到的客户 */

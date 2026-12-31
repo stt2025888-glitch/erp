@@ -3,7 +3,7 @@ import { can, day, id as idField } from '@erp/shared';
 import { z } from 'zod';
 import type { Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
-import { ownerScope } from '../auth/scope.js';
+import { ownerScopeSql } from '../auth/scope.js';
 import { Db } from '../db.js';
 import { parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -82,19 +82,17 @@ export class SalesStatsService {
 
   /** 查询条件里总是带上数据范围 */
   private documents(actor: Actor, kind: 'ORDER' | 'QUOTATION', { from, to, customerId }: Filter) {
-    const scope = ownerScope(actor, 'customer');
     const and = [
       from && Prisma.sql`d.date >= ${from}::date`,
       to && Prisma.sql`d.date <= ${to}::date`,
       customerId && Prisma.sql`d."customerId" = ${customerId}::uuid`,
-      scope.ownerId && Prisma.sql`c."ownerId" = ${scope.ownerId}::uuid`,
-      scope.owner && Prisma.sql`u."departmentId" = ${scope.owner.departmentId}::uuid`,
+      ownerScopeSql(actor, 'customer', Prisma.sql`u`),
     ].filter((s): s is Prisma.Sql => Boolean(s));
     return Prisma.sql`
       SELECT d.* FROM "SalesDocument" d
       JOIN "Customer" c ON c.id = d."customerId"
       JOIN "User" u ON u.id = c."ownerId"
-      WHERE d.kind = ${kind} AND d.status IN ('EFFECTIVE', 'DONE') ${and.length ? Prisma.sql`AND ${Prisma.join(and, ' AND ')}` : Prisma.empty}`;
+      WHERE d.kind = ${kind} AND d.status IN ('EFFECTIVE', 'DONE') AND ${Prisma.join(and, ' AND ')}`;
   }
 
   /** 这段时间生效的报价,有多少张转成了订单(不算作废的) */

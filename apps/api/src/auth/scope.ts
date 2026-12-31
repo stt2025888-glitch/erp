@@ -1,5 +1,6 @@
 import { can, type Permission } from '@erp/shared';
 import type { Actor } from '../audit.js';
+import { Prisma } from '../generated/prisma/client.js';
 
 // 数据范围:有负责人的资料,每个人能看到哪些行。所有模块都用这里的函数,不要各写各的。
 //
@@ -18,4 +19,12 @@ export function ownerScope(actor: Actor, subject: Scoped): OwnerScope {
     return { owner: { departmentId: actor.departmentId } };
   }
   return { ownerId: actor.id };
+}
+
+/** 手写 SQL 用的同一个范围。owner 是查询里负责人那张 User 表的别名 */
+export function ownerScopeSql(actor: Actor, subject: Scoped, owner: Prisma.Sql) {
+  const scope = ownerScope(actor, subject);
+  if (scope.ownerId) return Prisma.sql`${owner}.id = ${scope.ownerId}::uuid`;
+  if (scope.owner) return Prisma.sql`${owner}."departmentId" = ${scope.owner.departmentId}::uuid`;
+  return Prisma.sql`true`;
 }

@@ -10,6 +10,7 @@ import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { CreditLine, localToday, Reasons, SalesStatusTag } from './common';
+import { Receipts } from './Receipts';
 import { SalesForm } from './SalesForm';
 import { MarginLine, PackingLine, SalesView } from './SalesView';
 
@@ -25,12 +26,15 @@ interface NoteRequest {
 export function SalesDrawer({
   kind,
   id,
+  tab,
   canEdit,
   onOpen,
   onClose,
 }: {
   kind: SalesKind;
   id: string | null;
+  /** 一打开就显示哪一页,例如从收款页面点进来 */
+  tab?: string;
   canEdit: boolean;
   onOpen: (id: string) => void;
   onClose: () => void;
@@ -375,10 +379,14 @@ export function SalesDrawer({
         details
       ) : (
         <Tabs
+          defaultActiveKey={tab}
           items={[
             { key: 'details', label: t('sales.content'), children: details, forceRender: true },
             ...(row!.changes.length
               ? [{ key: 'versions', label: t('sales.versions'), children: <Versions kind={kind} row={row!} /> }]
+              : []),
+            ...(kind === 'orders' && ['EFFECTIVE', 'DONE'].includes(row!.status)
+              ? [{ key: 'receipts', label: t('receipt.title'), children: <Receipts order={row!} /> }]
               : []),
             { key: 'history', label: t('ui.history'), children: <History kind={kind} id={id} /> },
           ]}

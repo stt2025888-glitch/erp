@@ -84,6 +84,20 @@ export function missingForSubmit(kind: SalesKind, v: SalesInput) {
   return missing;
 }
 
+/** 登记一笔收款,币种和订单一样。amount 是客户付的,bankFee 是银行从里面扣掉的 */
+export const receiptSchema = z
+  .object({
+    date: day(),
+    amount: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
+    bankFee: zeroIfBlank(18, 4),
+    bankAccountId: optionalRef(),
+    reference: optionalText(100),
+    remark: optionalText(500),
+  })
+  .refine((v) => compareDecimal(v.bankFee, v.amount) <= 0, { path: ['bankFee'], error: 'receiptFee' });
+/** 应收款的筛选:还没收齐、定金没到、已收齐、全部 */
+export const RECEIVABLE_FILTERS = ['OPEN', 'DEPOSIT', 'PAID', 'ALL'] as const;
+
 export const productCostSchema = z.object({ cost: optionalDecimal(18, 6) });
 export const salesSettingSchema = z.object({
   minMarginPercent: z.preprocess(

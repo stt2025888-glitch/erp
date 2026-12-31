@@ -796,6 +796,10 @@ export class SalesService {
         COMPLETE: 'DONE',
         REOPEN: 'EFFECTIVE',
       }[action];
+      // 收了钱的订单要先处理收款(退款后作废那笔收款),否则钱就对不上了
+      if (action === 'VOID' && (await tx.salesReceipt.count({ where: { documentId: id, status: 'VALID' } }))) {
+        throw new AppError(422, 'orderHasReceipts');
+      }
       if (action === 'REOPEN' && !can(actor.permissions, 'sales.approve')) {
         // 否则先标完成、再下新单、再重新打开,就能绕过额度审批
         if ((await this.creditUse(tx, id, contentOf(doc)))?.over) throw new AppError(422, 'reopenOverCredit');
@@ -906,7 +910,7 @@ export class SalesService {
     if (!can(actor.permissions, `${SALES_PERMISSION[kind]}.${action}` as Permission)) throw forbidden();
   }
 
-  private async find(client: Db | Tx, actor: Actor, kind: SalesKind, id: string): Promise<FullDocument> {
+  async find(client: Db | Tx, actor: Actor, kind: SalesKind, id: string): Promise<FullDocument> {
     if (!idField().safeParse(id).success) throw notFound();
     const row = await client.salesDocument.findFirst({
       where: { id, kind: DB_KIND[kind], customer: scope(actor) },
@@ -921,7 +925,7 @@ export class SalesService {
     if (missing.length) throw new AppError(422, 'validation', missing);
   }
 
-  private async findRate(client: Db | Tx, currencyCode: string, baseCurrencyCode: string, date: string) {
+  async findRate(client: Db | Tx, currencyCode: string, baseCurrencyCode: string, date: string) {
     if (currencyCode === baseCurrencyCode) return { rate: '1', rateDate: null };
     const row = await client.exchangeRate.findFirst({
       where: { currencyCode, baseCurrencyCode, active: true, date: { lte: toDate(date)! } },
@@ -1132,9 +1136,22 @@ export class SalesService {
     const credit = { limit: customer.creditLimit.toFixed(), currencyCode: customer.currencyCode };
     const open = await tx.salesDocument.findMany({
       where: { kind: 'ORDER', status: 'EFFECTIVE', customerId: c.customerId, id: { not: id } },
-      select: { currencyCode: true, total: true, baseTotal: true },
+      select: { id: true, currencyCode: true, total: true, baseTotal: true },
     });
-    const orders = [...open, { currencyCode: c.currencyCode, total: c.total, baseTotal: c.baseTotal }];
+    const D = Prisma.Decimal;
+    const paid = await tx.salesReceipt.groupBy({
+      by: ['documentId'],
+      where: { status: 'VALID', documentId: { in: [id, ...open.map((o) => o.id)] } },
+      _sum: { amount: true },
+    });
+    // 占用的是还没收到的部分。本位币金额按没收的比例算
+    const orders = [...open, { id, currencyCode: c.currencyCode, total: c.total, baseTotal: c.baseTotal }].map((o) => {
+      const received = paid.find((p) => p.documentId === o.id)?._sum.amount;
+      const total = new D(o.total);
+      if (!received) return { currencyCode: o.currencyCode, total, baseTotal: new D(o.baseTotal!) };
+      const left = D.max(0, total.minus(received));
+      return { currencyCode: o.currencyCode, total: left, baseTotal: total.isZero() ? left : left.times(o.baseTotal!).div(total) };
+    });
     // 和额度同币种的直接加,其他的用本位币换算
     let rate = '1';
     if (orders.some((o) => o.currencyCode !== customer.currencyCode)) {
@@ -1145,15 +1162,15 @@ export class SalesService {
     }
     const used = orders.reduce(
       (sum, o) =>
-        sum.plus(o.currencyCode === customer.currencyCode ? o.total : new Prisma.Decimal(o.baseTotal!).div(rate)),
-      new Prisma.Decimal(0),
+        sum.plus(o.currencyCode === customer.currencyCode ? o.total : o.baseTotal.div(rate)),
+      new D(0),
     );
     // 显示时进位到 2 位小数,免得超了一点点却显示刚好
     return { ...credit, used: used.toDecimalPlaces(2, Prisma.Decimal.ROUND_UP).toFixed(), over: used.greaterThan(customer.creditLimit) };
   }
 
-  /** 同一个客户的订单一张一张处理,两张同时提交时额度才不会都算漏 */
-  private lockCustomer(tx: Tx, customerId: string) {
+  /** 同一个客户的订单一张一张处理,两张同时提交时额度才不会都算漏。登记收款也用这个锁 */
+  lockCustomer(tx: Tx, customerId: string) {
     return tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId}::uuid FOR NO KEY UPDATE`;
   }
 

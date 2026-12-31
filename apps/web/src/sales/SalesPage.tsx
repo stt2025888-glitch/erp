@@ -21,6 +21,7 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
   const query = useMemo(() => {
     const q = new URLSearchParams(params);
     q.delete('open');
+    q.delete('tab');
     if (q.get('status') === 'DUE') q.set('today', localToday());
     q.set('pageSize', String(PAGE_SIZE));
     return q.toString();
@@ -200,9 +201,10 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
           key={open}
           kind={kind}
           id={open === 'new' ? null : open}
+          tab={params.get('tab') ?? undefined}
           canEdit={canEdit}
-          onOpen={(id) => change({ open: id }, false)}
-          onClose={() => change({ open: null }, false)}
+          onOpen={(id) => change({ open: id, tab: null }, false)}
+          onClose={() => change({ open: null, tab: null }, false)}
         />
       )}
     </>
