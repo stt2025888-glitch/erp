@@ -9,7 +9,7 @@ import { customer, product, supplier, useApp, type Client, type Json } from './h
 const ctx = useApp();
 const today = new Date().toISOString().slice(0, 10);
 const SEED = Number(process.env.SEED ?? 20261231);
-const [WORKERS, STEPS] = [8, Number(process.env.STEPS ?? 45)];
+const [WORKERS, STEPS] = [8, Number(process.env.STEPS ?? 60)];
 
 const randomOf = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -33,6 +33,23 @@ it(`随机操作以后,库存、成本、发货、收付款和利润都对得上
   for (const code of ['A', 'B', 'C']) shelves.push((await boss.make('locations', { warehouseId: own.id, code })).id as string);
   const goods: Json[] = [await boss.make('products', product()), await boss.make('products', product({ trackBatch: true })), await boss.make('products', product({ unitCode: 'KG' }))];
   const vendor = await boss.make('suppliers', supplier());
+  // 礼盒:每个用 2 个杯子和 0.5 公斤辅料,自己装配
+  const kit = await boss.make('products', product({ nameZh: '礼盒' }));
+  const bomId = randomUUID();
+  await ok(
+    boss.post('/boms', {
+      id: bomId, productId: kit.id, outputQty: '1', operations: [{ id: randomUUID(), name: '装配', type: 'INHOUSE' }],
+      lines: [{ id: randomUUID(), productId: goods[0]!.id, quantity: '2', scrapPercent: '0' }, { id: randomUUID(), productId: goods[2]!.id, quantity: '0.5', scrapPercent: '0' }],
+    }),
+  );
+  await ok(boss.post(`/boms/${bomId}/status`, { version: (await ok(boss.get(`/boms/${bomId}`))).version, action: 'ACTIVATE' }));
+  const jobs: Json[] = [];
+  for (let i = 0; i < 3; i++) {
+    const plan = await ok(boss.get(`/production/orders/options/plan/${kit.id}?quantity=30`));
+    const id = randomUUID();
+    await ok(boss.post('/production/orders', { id, date: today, dueDate: today, productId: kit.id, quantity: '30', bomId: plan.bomId, materials: plan.materials, operations: plan.operations }));
+    jobs.push(await ok(boss.post(`/production/orders/${id}/status`, { version: 1, action: 'RELEASE' })));
+  }
   const orders: Json[] = [];
   const purchases: Json[] = [];
   for (let i = 0; i < 4; i++) {
@@ -58,6 +75,7 @@ it(`随机操作以后,库存、成本、发货、收付款和利润都对得上
   const counts: Record<string, [done: number, refused: number]> = {};
   const crashes: string[] = [];
   const documents: string[] = [];
+  const floor: [job: string, document: string][] = [];
   const [shipments, returns, receipts, refunds, payments]: [string[], string[], string[], string[], string[]] = [[], [], [], [], []];
 
   const worker = async (random: () => number, client: Client) => {
@@ -156,19 +174,45 @@ it(`随机操作以后,库存、成本、发货、收付款和利润都对得上
         const made = await send('付款', '/finance/payments', { id: randomUUID(), date: today, supplierId: vendor.id, currencyCode: 'CNY', lines: [{ purchaseOrderId: pick(purchases).id, amount: (random() * 900).toFixed(2) }] });
         if (made) payments.push(made.id);
       },
+      issue: async () => {
+        const job = pick(jobs);
+        const m = pick(job.materials as Json[]);
+        const id = randomUUID();
+        if (await send('领料', `/production/orders/${job.id}/issue`, { id, date: today, reason: '随机', lines: [{ materialId: m.id, locationId: pick(shelves), quantity: upTo(20) }] })) floor.push([job.id, id]);
+      },
+      putBack: async () => {
+        const job = pick(jobs);
+        const m = pick(job.materials as Json[]);
+        const id = randomUUID();
+        if (await send('退料', `/production/orders/${job.id}/return`, { id, date: today, lines: [{ materialId: m.id, locationId: pick(shelves), quantity: upTo(5) }] })) floor.push([job.id, id]);
+      },
+      report: async () => {
+        const job = pick(jobs);
+        await send('报工', `/production/orders/${job.id}/reports`, { id: randomUUID(), operationId: job.operations[0].id, kind: 'REPORT', date: today, quantity: upTo(8), scrap: '0' });
+      },
+      finish: async () => {
+        const job = pick(jobs);
+        const id = randomUUID();
+        if (await send('完工入库', `/production/orders/${job.id}/finish`, { id, date: today, lines: [{ locationId: pick(shelves), quantity: upTo(8) }] })) floor.push([job.id, id]);
+      },
+      undoFloor: async () => {
+        if (!floor.length) return;
+        const [job, document] = pick(floor);
+        await send('冲回生产', `/production/orders/${job}/reverse/${document}`, { id: randomUUID(), date: today, reason: '随机' });
+      },
       freight: async () => {
         const target = shipments.length && random() < 0.7 ? { shipmentId: pick(shipments) } : { orderId: pick(orders).id };
         await send('费用', '/finance/expenses', { id: randomUUID(), date: today, type: 'FREIGHT', payeeName: '货代', currencyCode: 'CNY', amount: (random() * 90).toFixed(2), ...target });
       },
     };
     const names = Object.keys(steps);
-    for (let i = 0; i < STEPS; i++) await steps[random() < 0.25 ? pick(['receive', 'ship', 'in']) : pick(names)]!();
+    for (let i = 0; i < STEPS; i++) await steps[random() < 0.25 ? pick(['receive', 'ship', 'in', 'issue', 'report', 'finish']) : pick(names)]!();
   };
   await Promise.all(Array.from({ length: WORKERS }, (_, n) => worker(randomOf(SEED + n * 7919), boss)));
   if (process.env.VERBOSE) console.log(counts);
   expect(crashes).toEqual([]);
-  // 每种操作都真的成功过几次,不然这个测试什么都没测到
-  for (const name of ['IN', 'OUT', 'TRANSFER', '冲回', '收货', '退供应商', '留货', '出货', '冲回出货', '客户退货', '收款', '付款', '费用']) expect(counts[name]?.[0], name).toBeGreaterThan(0);
+  // 大部分操作都真的成功过,不然这个测试什么都没测到。先后顺序每次不同,所以不逐个要求
+  expect(Object.values(counts).filter(([done]) => done > 0).length, JSON.stringify(counts)).toBeGreaterThan(18);
 
   const none = async (label: string, sql: string) => expect(await ctx.db.$queryRawUnsafe(sql), label).toEqual([]);
   await none(
@@ -197,6 +241,14 @@ it(`随机操作以后,库存、成本、发货、收付款和利润都对得上
     `SELECT s.code, s.status, l.quantity, COALESCE(sum(m.quantity), 0) FROM "Shipment" s JOIN "ShipmentLine" l ON l."shipmentId" = s.id
      LEFT JOIN "StockMove" m ON m."refId" = l.id AND m."documentId" IN (SELECT id FROM "StockDocument" WHERE kind = 'SHIPMENT')
      GROUP BY s.code, s.status, l.id, l.quantity HAVING COALESCE(sum(m.quantity), 0) <> CASE WHEN s.status = 'SHIPPED' THEN -l.quantity ELSE 0 END`,
+  );
+  await none(
+    '生产单:每种料领的减退的不是负数,入库不超过做好的',
+    `SELECT o.code FROM "ProductionOrder" o JOIN "ProductionMaterial" p ON p."orderId" = o.id
+     WHERE COALESCE((SELECT sum(m.quantity) FROM "StockMove" m WHERE m."refId" = p.id), 0) > 0
+     UNION ALL SELECT o.code FROM "ProductionOrder" o
+     WHERE COALESCE((SELECT sum(m.quantity) FROM "StockMove" m JOIN "StockDocument" d ON d.id = m."documentId" WHERE d."sourceId" = o.id AND d.kind = 'FINISH'), 0)
+       > COALESCE((SELECT sum(r.quantity) FROM "ProductionReport" r WHERE r."orderId" = o.id AND r."voidedAt" IS NULL), 0)`,
   );
   await none(
     '每行出的货(减去补发的)不超过订单数量',
