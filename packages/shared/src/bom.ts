@@ -79,6 +79,24 @@ export const bomFeesSchema = z.object({
     .max(100, 'range'),
 });
 
+/** 批量换料:从用到旧料的生效 BOM 各复制一份草稿,把旧料换成新料。draftId 由前端生成,重复提交不会多建 */
+export const bomReplaceSchema = z
+  .object({
+    fromId: ref(),
+    toId: ref(),
+    /** 新用量 = 原用量 × 倍数 */
+    ratio: positive(12, 6).default('1'),
+    boms: z.array(z.object({ id: id(), draftId: id() })).min(1, 'required').max(100, 'range'),
+  })
+  .refine((v) => v.fromId !== v.toId, { path: ['toId'], error: 'bomSameMaterial' });
+
+/** 每张 BOM 各自成功或失败,error 是错误代码 */
+export interface BomReplaceResult {
+  id: string;
+  draftId: string | null;
+  error: string | null;
+}
+
 const SCALE = 6;
 
 /** 需求量 = 要做的数量 ÷ 每批产量 × 用量 × (1 + 损耗率),按单位的小数位向上取整。全程用整数,没有误差 */

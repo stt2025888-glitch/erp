@@ -289,6 +289,51 @@ describe('权限和加工费', () => {
     expect((await finance.get('/audit?entity=bom-fees')).body.total).toBeGreaterThan(0);
   });
 
+  it('批量换料:各建一份草稿,用量乘倍数,加工费照抄;换不了的说明原因', async () => {
+    const [old, next, screw] = [await make('MATERIAL'), await make('MATERIAL'), await make('MATERIAL')];
+    const [cup, lid, box, other] = [await make('FINISHED'), await make('FINISHED'), await make('FINISHED'), await make('FINISHED')];
+    const paint = operation('喷涂');
+    const first = await active({
+      productId: cup.id,
+      operations: [paint],
+      lines: [line(old.id, '0.333333', { operationId: paint.id, scrapPercent: '3' }), line(screw.id, '2')],
+    });
+    await finance.post(`/boms/${first.id}/fees`, { version: first.version, fees: [{ id: paint.id, unitFee: '1.25', currencyCode: 'CNY' }] });
+    const second = await active({ productId: lid.id, lines: [line(old.id, '1'), line(next.id, '1')] }); // 换了就重复
+    const third = await active({ productId: box.id, lines: [line(old.id, '1')] });
+    await production.post(`/boms/${third.id}/copy`, { id: randomUUID() }); // 已经有草稿
+    const fourth = await active({ productId: other.id, lines: [line(screw.id, '1')] }); // 没用到旧料
+    const body = {
+      fromId: old.id,
+      toId: next.id,
+      ratio: '1.5',
+      boms: [first, second, third, fourth].map((b) => ({ id: b.id, draftId: randomUUID() })),
+    };
+    const res = await production.post('/boms/replace', body);
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: Json) => r.error)).toEqual([null, 'bomLineDuplicate', 'bomDraftExists', 'bomNotUsed']);
+    expect(JSON.stringify(res.body)).not.toContain('1.25');
+    // 重复提交不会多建
+    expect((await production.post('/boms/replace', body)).body[0]).toEqual(res.body[0]);
+    expect(await app.db.bom.count({ where: { productId: cup.id } })).toBe(2);
+
+    const made = (await finance.get(`/boms/${res.body[0].draftId}`)).body;
+    expect(made).toMatchObject({ status: 'DRAFT', revision: 2 });
+    expect(made.lines).toMatchObject([
+      { productId: next.id, quantity: '0.5', scrapPercent: '3', operationId: paint.id },
+      { productId: screw.id, quantity: '2' },
+    ]);
+    expect(made.operations[0].unitFee).toBe('1.25');
+    expect((await finance.get(`/boms/${first.id}`)).body).toMatchObject({ status: 'ACTIVE', lines: [{ productId: old.id }, {}] });
+
+    expect(fieldCode(await production.post('/boms/replace', { ...body, toId: old.id }), 'toId')).toBe('bomSameMaterial');
+    expect(fieldCode(await production.post('/boms/replace', { ...body, ratio: '0' }), 'ratio')).toBe('positive');
+    expect((await finance.post('/boms/replace', body)).status).toBe(403);
+    // 换成自己或者会绕圈的不行
+    const loop = await production.post('/boms/replace', { ...body, toId: cup.id, boms: [{ id: first.id, draftId: randomUUID() }] });
+    expect(loop.body[0].error).toMatch(/bomDraftExists|bomCycle/);
+  });
+
   it('加工费的校验', async () => {
     const o = operation('冲压');
     const bom = await draft({ productId: (await make('FINISHED')).id, operations: [o] });

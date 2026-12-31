@@ -310,7 +310,7 @@ function SampleView({ row, onOpen }: { row: Row; onOpen: (id: string) => void })
       {row.result && (
         <section className="form-card">
           <h2>{t('sample.feedbackTitle')}</h2>
-          <dl className="info">
+          <dl className="infos">
             <Info label={t('f.sampleResult')}>{t(`sample.result.${row.result as 'APPROVED'}`)}</Info>
             <Info label={t('f.date')}>{row.feedbackDate}</Info>
             <Info label={t('f.feedback')} wide>{row.feedback}</Info>
@@ -320,7 +320,7 @@ function SampleView({ row, onOpen }: { row: Row; onOpen: (id: string) => void })
       {row.sentDate && (
         <section className="form-card">
           <h2>{t('sample.shipping')}</h2>
-          <dl className="info">
+          <dl className="infos">
             <Info label={t('f.sentDate')}>{row.sentDate}</Info>
             <Info label={t('f.courier')}>{row.courier}</Info>
             <Info label={t('f.trackingNo')}>{row.trackingNo}</Info>
@@ -341,7 +341,7 @@ function SampleView({ row, onOpen }: { row: Row; onOpen: (id: string) => void })
       </section>
       <section className="form-card">
         <h2>{t('sec.basic')}</h2>
-        <dl className="info">
+        <dl className="infos">
           <Info label={t('f.date')}>{row.date}</Info>
           <Info label={t('f.needBy')}>{row.needBy}</Info>
           <Info label={t('f.contactName')}>{row.contactName}</Info>

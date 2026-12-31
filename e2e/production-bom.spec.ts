@@ -155,6 +155,27 @@ test('按用到的料反查', async () => {
   await expect(boss.getByRole('row', { name: /BC-500/ })).toHaveCount(0);
 });
 
+test('批量换料:给用到的产品建草稿', async () => {
+  const res = await boss.context().request.post('/api/master/products', {
+    data: { id: randomUUID(), code: 'ST-316', type: 'MATERIAL', nameZh: '316 不锈钢板', unitCode: 'KG', spec: '0.5mm' },
+  });
+  expect(res.ok()).toBeTruthy();
+  const modal = boss.locator('.ant-modal');
+  await button(boss, '批量换料').click(); // 旧料带出上一步筛选的 ST-304
+  await expect(modal.getByText('BT-500')).toBeVisible();
+  const to = modal.getByRole('combobox', { name: '换成' });
+  await to.click();
+  await to.fill('ST-316');
+  await boss.locator('.ant-select-item-option').filter({ hasText: 'ST-316' }).first().click();
+  await modal.getByLabel('用量倍数').fill('1.1');
+  if (process.env.SHOTS) await boss.screenshot({ path: `${process.env.SHOTS}/批量换料.png`, animations: 'disabled' });
+  await modal.getByRole('button', { name: '建立 1 份草稿' }).click();
+  await expect(modal.getByText('建好 1 份草稿')).toBeVisible();
+  await modal.getByRole('button', { name: '打开草稿' }).click();
+  await expect(drawer().getByText('BT-500 杯身 V2')).toBeVisible();
+  await expect(drawer().getByLabel('用量')).toHaveValue('0.385');
+});
+
 test('按 BOM 估算成本,采用后保存', async () => {
   const { request } = boss.context();
   for (const [code, cost] of [['ST-304', '18.5'], ['GX-01', '0.12']]) {
