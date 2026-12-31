@@ -179,6 +179,39 @@ describe('锁账和权限', () => {
     await ok(finance.patch('/finance/period', { version: version + 1, lockedThrough: null, reason: '补录' }));
   });
 
+  it('供应商对账单:从期初接着算到期末,期末和应付对得上;同一期冲回的不列', async () => {
+    const vendor = await ctx.boss.make('suppliers', supplier());
+    // 每次收货都有小数,加起来不能差一分
+    const po = await bought(vendor, '20', '0.333', '5', { date: ago(40) });
+    const receive = (quantity: string, date: string, id = randomUUID()) =>
+      ok(ctx.boss.post(`/purchase/receiving/${po.id}/receive`, { id, date, lines: [{ lineId: po.lines[0].id, locationId: shelf, quantity }] }));
+    await receive('5', ago(30));
+    const [wrong, undone] = [randomUUID(), randomUUID()];
+    await receive('2', ago(2), wrong);
+    await ok(ctx.boss.post(`/purchase/receiving/${po.id}/reverse/${wrong}`, { id: undone, date: ago(1), reason: '录错' }));
+    await ok(pay(vendor, [{ purchaseOrderId: po.id, amount: '0.5' }], { date: ago(20) }));
+    const cost = await ok(expense({ supplierId: vendor.id, payeeName: vendor.name, amount: '8', date: ago(3) }));
+    await ok(pay(vendor, [{ purchaseOrderId: po.id, amount: '1.5' }, { expenseId: cost.id, amount: '5' }]));
+    const read = async (who: Client, from: string, to: string) => ok(who.get(`/finance/statement/${vendor.id}?from=${from}&to=${to}`));
+
+    const whole = (await read(finance, ago(10), today)).accounts[0];
+    expect(whole).toMatchObject({ currencyCode: 'CNY', opening: '1.17', payable: '9.66', paid: '6.5', closing: '4.33' });
+    expect(whole.rows.map((r: Json) => [r.kind, r.amount, r.balance])).toEqual([
+      ['EXPENSE', '8', '9.17'],
+      ['GOODS', '1.66', '10.83'],
+      ['PAYMENT', '-6.5', '4.33'],
+    ]);
+    const open = (await ok(finance.get(`/finance/payables?status=ALL&supplierId=${vendor.id}`))).items;
+    expect(open.reduce((s: number, r: Json) => s + Math.round((Number(r.received) - Number(r.paid)) * 100), 0)).toBe(433);
+    // 隔了一期才冲回的列成更正
+    expect((await read(finance, ago(1), ago(1))).accounts[0].rows).toMatchObject([{ kind: 'CORRECTION' }]);
+
+    const buyer = await ctx.as('PURCHASE');
+    expect(await read(buyer, ago(10), today)).toMatchObject({ withExpenses: false, accounts: [{ opening: '1.17', payable: '1.66', paid: '1.5', closing: '1.33' }] });
+    expect((await (await ctx.as('SALES')).get(`/finance/statement/${vendor.id}?from=${today}&to=${today}`)).status).toBe(403);
+    expect(await failed(finance.get(`/finance/statement/${vendor.id}?from=${today}&to=${ago(1)}`))).toEqual({ path: 'to', code: 'beforeDate' });
+  });
+
   it('采购看得到应付但不能付款,也看不到费用和利润;业务员都看不到', async () => {
     const [buyer, sales] = [await ctx.as('PURCHASE'), await ctx.as('SALES')];
     const seen = (await buyer.get('/finance/payables?status=ALL&pageSize=100')).body.items;

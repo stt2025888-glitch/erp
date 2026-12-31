@@ -24,6 +24,8 @@ export const financeTexts = {
   'finance.lastMonth': ['上月', 'Last month'],
   'finance.thisYear': ['今年', 'This year'],
 
+  'statement.supplier': ['给供应商对账用：收到的货、退货、费用和付款。先看一遍再发。', 'For checking accounts with the supplier: goods, returns, charges and payments. Check it before sending.'],
+  'statement.noExpenses': ['你没有查看费用的权限，这张对账单不含费用。', 'You cannot see expenses, so charges are left out.'],
   'payables.name': ['要付的款', 'payable'],
   'payables.empty': ['采购单收货后，或登记费用后，会列在这里。', 'Received purchase orders and expenses are listed here.'],
   'payables.search': ['搜索单号、收款方', 'Search number or payee'],

@@ -60,6 +60,7 @@ import { StockPage } from './stock/StockPage';
 import { SamplePrint } from './sales/SamplePrint';
 import { CatalogPrint } from './sales/CatalogPrint';
 import { StatementPrint } from './sales/StatementPrint';
+import { SupplierStatementPrint } from './finance/SupplierStatementPrint';
 import { Monogram } from './ui';
 
 interface Page {
@@ -216,6 +217,7 @@ export function Root() {
       <Route path="/print/customer-returns/:id" element={<CreditNotePrint />} />
       <Route path="/print/catalog" element={<CatalogPrint />} />
       <Route path="/print/statement/:id" element={<StatementPrint />} />
+      <Route path="/print/supplier-statement/:id" element={<SupplierStatementPrint />} />
       <Route path="/print/sample/:id" element={<SamplePrint />} />
       <Route path="/print/:kind/:id" element={<SalesPrint />} />
       <Route path="*" element={<Shell />} />

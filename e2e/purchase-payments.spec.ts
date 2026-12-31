@@ -9,6 +9,7 @@ let boss: Session;
 let finance: Session;
 let order: { id: string; code: string };
 let shipment: { id: string; code: string };
+let makerId = '';
 /** 别的测试留下来的应付 */
 let owedBefore = 0;
 
@@ -25,6 +26,7 @@ test.beforeAll(async ({ browser }) => {
     await boss.make('suppliers', { code: 'SUP-MUG', name: '景德陶瓷厂', country: 'CN', currencyCode: 'CNY', paymentTermId: atOnce.id }),
     await boss.make('suppliers', { code: 'FWD-01', name: '海通国际货代', country: 'CN', currencyCode: 'CNY' }),
   ];
+  makerId = maker.id;
   const mug = await boss.make('products', { code: 'MUG-350', type: 'FINISHED', nameZh: '陶瓷杯 350ml', nameEn: 'Ceramic mug 350 ml', unitCode: 'PCS' });
   const customer = await makeCustomer(boss, { code: 'FIN-01', name: 'Café Lumière SARL', country: 'FR', currencyCode: 'EUR' });
 
@@ -92,6 +94,20 @@ test('应付里勾选同一家的几张单,一次付款', async () => {
   await expect(drawer(page).getByText('银行水单.pdf').first()).toBeVisible();
   await expect(drawer(page).getByText('添加文件')).toBeVisible();
   await shot(page, '付款附件');
+});
+
+test('供应商对账单:收货、付款和余额,换日期重新算', async () => {
+  const { page } = finance;
+  await page.goto(`/payables?supplierId=${makerId}`);
+  const [paper] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', { name: '对账单' }).click()]);
+  await expect(paper.getByRole('heading', { name: '对账单 STATEMENT OF ACCOUNT' })).toBeVisible();
+  await expect(paper.getByRole('row', { name: /收货 Goods received/ })).toContainText('19,200.00');
+  await expect(paper.getByRole('row', { name: /付款 Payment/ })).toContainText('B20261231-07');
+  await expect(paper.getByRole('row', { name: /我方预付 PREPAID BY US/ })).toContainText('CNY 14,400.00');
+  await shot(paper, '供应商对账单');
+  await paper.goto(`/print/supplier-statement/${makerId}?from=2020-01-01&to=2020-12-31`);
+  await expect(paper.getByText('这段时间没有收货和付款')).toBeVisible();
+  await paper.close();
 });
 
 test('订单利润:收入减成本减运费', async () => {

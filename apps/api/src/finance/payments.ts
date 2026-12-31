@@ -12,6 +12,7 @@ import { findRate } from '../rates.js';
 import { checkOpenDate } from '../stock/ledger.js';
 import { lockBaseCurrency } from '../system/company.js';
 import { payableExpenses, payableOrders } from './payables.js';
+import { supplierStatement } from './statement.js';
 
 // 应付和付款。规则见 docs/finance.md
 
@@ -107,6 +108,10 @@ export class PaymentsService {
         };
       }),
     };
+  }
+
+  statement(actor: Actor, supplierId: string, query: unknown) {
+    return supplierStatement(this.db, actor, supplierId, query);
   }
 
   /** take 给导出用:不分页,从头取这么多条 */
@@ -276,6 +281,12 @@ export class PaymentsController {
   @Get('payables')
   payables(@CurrentActor() actor: Actor, @Query() query: unknown) {
     return this.payments.payables(actor, query);
+  }
+
+  @Need('payment.view')
+  @Get('statement/:supplierId')
+  statement(@CurrentActor() actor: Actor, @Param('supplierId') supplierId: string, @Query() query: unknown) {
+    return this.payments.statement(actor, supplierId, query);
   }
 
   @Need('payment.view')

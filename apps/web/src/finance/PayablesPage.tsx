@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FileTextOutlined } from '@ant-design/icons';
 import { Button, Checkbox } from 'antd';
 import { Link } from 'react-router';
 import { PAYABLE_FILTERS } from '@erp/shared';
@@ -42,20 +43,27 @@ export function PayablesPage() {
             onChange={(supplierId) => change({ supplierId })}
           />
         )}
-        tools={() =>
-          canPay && (
-            <span className="tags">
-              {chosen.length > 0 && (
-                <Button type="link" onClick={() => setChosen([])}>
-                  {t('payables.clear')}
-                </Button>
-              )}
-              <Button type="primary" disabled={chosen.length === 0} onClick={() => setPaying(true)}>
-                {chosen.length ? t('payables.payN', { n: chosen.length }) : t('payables.pay')}
+        tools={({ params }) => (
+          <span className="tags">
+            {params.get('supplierId') && (
+              <Button icon={<FileTextOutlined />} href={`/print/supplier-statement/${params.get('supplierId')}`} target="_blank">
+                {t('statement')}
               </Button>
-            </span>
-          )
-        }
+            )}
+            {canPay && (
+              <>
+                {chosen.length > 0 && (
+                  <Button type="link" onClick={() => setChosen([])}>
+                    {t('payables.clear')}
+                  </Button>
+                )}
+                <Button type="primary" disabled={chosen.length === 0} onClick={() => setPaying(true)}>
+                  {chosen.length ? t('payables.payN', { n: chosen.length }) : t('payables.pay')}
+                </Button>
+              </>
+            )}
+          </span>
+        )}
         summary={(d) =>
           d.totals.map((x: Row) => (
             <span key={x.currencyCode}>
