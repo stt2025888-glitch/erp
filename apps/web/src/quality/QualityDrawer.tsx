@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { BulbOutlined, CopyOutlined, DownOutlined, EditOutlined, RightOutlined } from '@ant-design/icons';
-import { App, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Tabs, Timeline, type FormInstance } from 'antd';
+import { BulbOutlined, CheckOutlined, CopyOutlined, DownOutlined, EditOutlined, RightOutlined } from '@ant-design/icons';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Tabs, type FormInstance } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link } from 'react-router';
@@ -23,7 +23,7 @@ import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, isKey, localName, useI18n, type Key } from '../i18n';
 import { DateItem } from '../sales/common';
-import { grouped, Info, Person } from '../ui';
+import { grouped, Info, Monogram, Person } from '../ui';
 import {
   CasePhotos,
   CustomerSelect,
@@ -121,9 +121,12 @@ function FeedbackForm({ form, failed, onOrder, children }: { form: FormInstance;
   return (
     <>
       <section className="form-card">
-        <h2>{t('quality.where')}</h2>
+        <div className="card-head">
+          <h2>{t('quality.where')}</h2>
+          <span className="muted">{t('quality.orderHint')}</span>
+        </div>
         <div className="form-grid">
-          <Form.Item name="orderId" label={t('f.orderId')} extra={t('quality.orderHint')}>
+          <Form.Item name="orderId" label={t('f.orderId')}>
             <OrderSelect allowClear customerId={customerId} onPick={onOrder} />
           </Form.Item>
           <Form.Item name="customerId" label={t('f.customerId')} required>
@@ -163,10 +166,12 @@ function FeedbackForm({ form, failed, onOrder, children }: { form: FormInstance;
             options={SEVERITIES.map((s) => ({ value: s, label: t(`quality.severity.${s}`), className: `pick-${s}` }))}
           />
         </Form.Item>
-        <Form.Item name="description" label={t('f.caseDescription')} required>
-          <Input.TextArea autoSize={{ minRows: 3, maxRows: 12 }} placeholder={t('quality.descriptionHint')} />
-        </Form.Item>
-        {children}
+        <div className={children ? 'describe' : undefined}>
+          <Form.Item name="description" label={t('f.caseDescription')} required>
+            <Input.TextArea autoSize={{ minRows: children ? 5 : 3, maxRows: 12 }} placeholder={t('quality.descriptionHint')} />
+          </Form.Item>
+          {children && <div>{children}</div>}
+        </div>
       </section>
       <section className="form-card">
         <button type="button" className="more-toggle" aria-expanded={showMore} onClick={() => setMore(!showMore)}>
@@ -491,8 +496,10 @@ export function QualityDrawer({ id, onClose }: { id: string; onClose: () => void
               label: t('sales.content'),
               children: (
                 <>
-                  {status !== 'VOID' && <Progress row={row} />}
-                  <NextStep row={row} mine={row.assigneeId === me.id} canEdit={canEdit} canSolve={canSolve} />
+                  <section className="flow-card">
+                    {status !== 'VOID' && <Progress row={row} />}
+                    <NextStep row={row} mine={row.assigneeId === me.id} canEdit={canEdit} canSolve={canSolve} />
+                  </section>
                   <div className="case-layout">
                     <div>
                       <FeedbackCard row={row} onEdit={canEdit && live && !dirty ? () => setEditing(true) : undefined}>
@@ -544,8 +551,11 @@ function Progress({ row }: { row: Row }) {
         const finished = i <= current;
         return (
           <li key={name} className={finished ? 'done' : i === current + 1 ? 'next' : ''} aria-current={i === current ? 'step' : undefined}>
-            <b>{t(name)}</b>
-            <small>{finished && done[i]!.at ? `${done[i]!.by ?? ''} ${dayjs(done[i]!.at).format('MM-DD')}` : i === current + 1 ? t('quality.step.next') : ''}</small>
+            <i aria-hidden>{finished ? <CheckOutlined /> : i + 1}</i>
+            <span>
+              <b>{t(name)}</b>
+              <small>{finished && done[i]!.at ? `${done[i]!.by ?? ''} ${dayjs(done[i]!.at).format('MM-DD')}` : i === current + 1 ? t('quality.step.next') : ''}</small>
+            </span>
           </li>
         );
       })}
@@ -576,7 +586,7 @@ function NextStep({ row, mine, canEdit, canSolve }: { row: Row; mine: boolean; c
         {t(key, { name: row.assigneeName ?? '' })}
         {status === 'PROCESSING' && row.statusNote && <p>{t('quality.returned', { note: row.statusNote })}</p>}
       </div>
-      {status !== 'REVIEW' && <DueDate row={row} />}
+      <DueDate row={row} />
     </div>
   );
 }
@@ -627,6 +637,8 @@ function Facts({ row }: { row: Row }) {
           <SeverityTag severity={row.severity} />
         </Info>
         <Info label={t('f.defectTypeId')}>{localName(locale, { nameZh: row.defectTypeZh, nameEn: row.defectTypeEn })}</Info>
+      </dl>
+      <dl>
         <Info label={t('f.product')}>
           {row.productCode && (
             <>
@@ -846,24 +858,26 @@ function Notes({ row, canWrite }: { row: Row; canWrite: boolean }) {
           </Button>
         </div>
       )}
-      <Timeline
-        items={entries.map((n) => {
+      <ol className="log">
+        {entries.map((n) => {
           const action = ['NOTE', 'ASSIGN', 'CREATE'].includes(n.action) ? `action.${n.action}` : `action.QUALITY_${n.action}`;
-          return {
-            key: n.id,
-            content: (
-              <>
-                <span className="tags">
-                  <Person name={n.createdByName} />
-                  <span className={`act act-${action.slice(7)}`}>{isKey(action) ? t(action) : n.action}</span>
-                  <span className="muted num">{dayjs(n.createdAt).format('MM-DD HH:mm')}</span>
-                </span>
+          return (
+            <li key={n.id}>
+              <Monogram text={n.createdByName} round />
+              <div>
+                <div className="log-head">
+                  <b>{n.createdByName}</b>
+                  {n.action !== 'NOTE' && <span className={`act act-${action.slice(7)}`}>{isKey(action) ? t(action) : n.action}</span>}
+                  <time className="muted num" title={dayjs(n.createdAt).format('YYYY-MM-DD HH:mm')}>
+                    {dayjs(n.createdAt).format('MM-DD HH:mm')}
+                  </time>
+                </div>
                 {n.text && <div className="follow-text">{n.text}</div>}
-              </>
-            ),
-          };
+              </div>
+            </li>
+          );
         })}
-      />
+      </ol>
     </section>
   );
 }

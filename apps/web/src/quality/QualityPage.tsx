@@ -54,7 +54,10 @@ export function QualityPage() {
       };
     }),
   });
-  const wide = Grid.useBreakpoint().md !== false;
+  const screen = Grid.useBreakpoint();
+  const wide = screen.lg !== false;
+  // 窗口不够宽时把产品、问题类型并到前两格,不用左右滚动
+  const roomy = screen.xl !== false;
   const change = (values: Record<string, string | null>, resetPage = true) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -78,6 +81,8 @@ export function QualityPage() {
     setSearch('');
     setParams({});
   };
+  const typeName = (r: Row) => localName(locale, { nameZh: r.defectTypeZh, nameEn: r.defectTypeEn });
+  const productName = (r: Row) => localName(locale, { nameZh: r.productNameZh, nameEn: r.productNameEn });
   const filtered = FILTERS.some((name) => params.get(name));
   const create = canEdit ? () => change({ open: 'new' }, false) : undefined;
   const range = [params.get('from'), params.get('to')].map((d) => d ?? '…').join(' ~ ');
@@ -101,7 +106,7 @@ export function QualityPage() {
               <button
                 type="button"
                 key={tab}
-                className={`${tab === 'OVERDUE' && n ? 'late' : ''}${tab === 'TODO' && n ? 'todo' : ''}`}
+                className={!n ? 'zero' : tab === 'OVERDUE' ? 'late' : tab === 'TODO' ? 'todo' : undefined}
                 aria-current={status === tab ? 'true' : undefined}
                 onClick={() => change({ status: tab })}
               >
@@ -111,13 +116,12 @@ export function QualityPage() {
             );
           })}
         </nav>
-        <div className="panel-tools">
+        <div className="panel-tools case-filters">
           <Input
             allowClear
             prefix={<SearchOutlined style={{ color: '#a3b0be' }} />}
             placeholder={t('quality.search')}
             aria-label={t('ui.search')}
-            style={{ width: 300 }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -125,7 +129,6 @@ export function QualityPage() {
             allowClear
             aria-label={t('f.customer')}
             placeholder={t('f.customer')}
-            style={{ width: 180 }}
             value={params.get('customerId')}
             onChange={(customerId) => change({ customerId })}
           />
@@ -133,7 +136,6 @@ export function QualityPage() {
             allowClear
             aria-label={t('f.product')}
             placeholder={t('f.product')}
-            style={{ width: 180 }}
             value={params.get('productId')}
             onChange={(productId) => change({ productId })}
           />
@@ -141,7 +143,6 @@ export function QualityPage() {
             allowClear
             aria-label={t('f.defectTypeId')}
             placeholder={t('f.defectTypeId')}
-            style={{ width: 150 }}
             value={params.get('defectTypeId')}
             onChange={(v?: string) => change({ defectTypeId: v ?? null })}
             options={defectTypes.map((d) => ({ value: d.id, label: localName(locale, d) }))}
@@ -150,7 +151,6 @@ export function QualityPage() {
             allowClear
             aria-label={t('f.assigneeId')}
             placeholder={t('f.assigneeId')}
-            style={{ width: 140 }}
             value={params.get('assigneeId')}
             onChange={(assigneeId) => change({ assigneeId })}
           />
@@ -205,7 +205,7 @@ export function QualityPage() {
                     <b>{r.title}</b>
                     <QualityStatusTag status={r.status} />
                   </span>
-                  <small>{[r.customerName, localName(locale, { nameZh: r.productNameZh, nameEn: r.productNameEn })].filter(Boolean).join(' · ')}</small>
+                  <small>{[r.customerName, productName(r)].filter(Boolean).join(' · ')}</small>
                   <span className="case-card-top">
                     <small className="num">{[r.code, r.assigneeName].filter(Boolean).join(' · ')}</small>
                     <DueDate row={r} />
@@ -232,7 +232,6 @@ export function QualityPage() {
             loading={list.isPending || list.isPlaceholderData}
             sticky={{ offsetHeader: 60 }}
             dataSource={list.data?.items}
-            scroll={{ x: 'max-content' }}
             onRow={(row) => ({ onClick: () => change({ open: row.id }, false) })}
             locale={{ emptyText: list.data && <EmptyList name={t('quality.kind')} filtered={filtered} onNew={create} onClear={clear} /> }}
             pagination={{
@@ -246,32 +245,48 @@ export function QualityPage() {
             columns={[
               {
                 title: t('f.caseTitle'),
+                width: roomy ? '22%' : '38%',
                 render: (_, r) => (
                   <a
+                    className="case-link"
                     href={`?open=${r.id}`}
                     onClick={(e) => {
                       if (e.metaKey || e.ctrlKey) return e.stopPropagation();
                       e.preventDefault();
                     }}
                   >
-                    <TitleCell title={r.title} sub={`${r.code} · ${r.date}`} />
+                    <TitleCell title={r.title} sub={`${r.code} · ${roomy ? r.date : typeName(r)}`} />
+                    {!roomy && <SeverityTag severity={r.severity} />}
                   </a>
                 ),
               },
-              { title: t('f.customer'), render: (_, r) => <TitleCell title={r.customerName} sub={r.orderCode} /> },
-              { title: t('f.product'), render: (_, r) => r.productCode && <TitleCell title={localName(locale, { nameZh: r.productNameZh, nameEn: r.productNameEn })} sub={r.productCode} /> },
+              { title: t('f.customer'), render: (_, r) => <TitleCell title={r.customerName} sub={roomy ? r.orderCode : productName(r)} /> },
+              ...(roomy
+                ? [
+                    { title: t('f.product'), width: '15%', render: (_: unknown, r: Row) => r.productCode && <TitleCell title={productName(r)} sub={r.productCode} /> },
+                    {
+                      title: t('f.defectTypeId'),
+                      width: '17%',
+                      render: (_: unknown, r: Row) => (
+                        <span className="tags">
+                          {typeName(r)}
+                          <SeverityTag severity={r.severity} />
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
+              { title: t('f.assigneeId'), width: 126, render: (_, r) => (r.assigneeName ? <Person name={r.assigneeName} /> : <span className="muted">{t('quality.nobody')}</span>) },
               {
-                title: t('f.defectTypeId'),
+                title: t('quality.progress'),
+                width: 152,
                 render: (_, r) => (
-                  <span className="tags">
-                    {localName(locale, { nameZh: r.defectTypeZh, nameEn: r.defectTypeEn })}
-                    <SeverityTag severity={r.severity} />
+                  <span className="case-state">
+                    <QualityStatusTag status={r.status} />
+                    <DueDate row={r} />
                   </span>
                 ),
               },
-              { title: t('f.assigneeId'), width: 130, render: (_, r) => (r.assigneeName ? <Person name={r.assigneeName} /> : <span className="muted">{t('quality.nobody')}</span>) },
-              { title: t('f.dueDate'), width: 110, render: (_, r) => <DueDate row={r} /> },
-              { title: t('ui.status'), width: 120, render: (_, r) => <QualityStatusTag status={r.status} /> },
             ]}
           />
         )}
