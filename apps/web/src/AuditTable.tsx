@@ -21,7 +21,7 @@ function show(t: T, value: unknown, field = ''): string {
   }
   const text = String(value);
   if (field in CODES) return translated(t, `${CODES[field]}.${text}`, text);
-  for (const prefix of ['type', 'trigger', 'operation']) if (isKey(`${prefix}.${text}`)) return t(`${prefix}.${text}` as Key);
+  for (const prefix of ['type', 'trigger', 'operation', 'expense.type']) if (isKey(`${prefix}.${text}`)) return t(`${prefix}.${text}` as Key);
   return text;
 }
 

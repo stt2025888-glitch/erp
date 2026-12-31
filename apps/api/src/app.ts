@@ -12,6 +12,9 @@ import { BomController, BomService } from './bom/bom.js';
 import { config } from './config.js';
 import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
+import { ExpensesController, ExpensesService } from './finance/expenses.js';
+import { PaymentsController, PaymentsService } from './finance/payments.js';
+import { ProfitController, ProfitService } from './finance/profit.js';
 import { MasterController } from './master/master.controller.js';
 import { MasterService } from './master/master.service.js';
 import { NeedsService } from './purchase/needs.js';
@@ -44,6 +47,9 @@ import { QueriesController } from './system/queries.js';
     PurchaseController,
     ShippingController,
     DeliveryController,
+    ExpensesController,
+    PaymentsController,
+    ProfitController,
   ],
   providers: [
     Db,
@@ -61,6 +67,9 @@ import { QueriesController } from './system/queries.js';
     NeedsService,
     ShippingService,
     DeliveryService,
+    ExpensesService,
+    PaymentsService,
+    ProfitService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
   ],

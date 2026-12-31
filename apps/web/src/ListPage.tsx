@@ -30,6 +30,7 @@ export function ListPage({
   newLabel,
   onNew,
   rowId = (r) => r.id,
+  summary,
   children,
 }: {
   title: string;
@@ -48,6 +49,8 @@ export function ListPage({
   /** 没有新建权限时不传 newLabel */
   onNew?: (tools: ListTools) => void;
   rowId?: (row: Row) => string;
+  /** 表格上面的合计。整个筛选结果的,不只是这一页 */
+  summary?: (data: Row) => React.ReactNode;
   /** 打开的单据。id 是网址里的 open,新建时是 new */
   children?: (id: string, tools: ListTools & { open: (id: string) => void; close: () => void }) => React.ReactNode;
 }) {
@@ -121,6 +124,7 @@ export function ListPage({
             />
           )}
         </div>
+        {summary && list.data && list.data.total > 0 && <div className="list-summary">{summary(list.data)}</div>}
         {list.error ? (
           <Result
             status="warning"

@@ -46,6 +46,7 @@ export function HomePage() {
           <Approvals />
           <PurchaseTodo />
           <WarehouseTodo />
+          <OverduePayables />
           <QualityTodo />
           <Drafts />
           <Rates />
@@ -291,6 +292,28 @@ function PurchaseTodo() {
       </section>
     );
   });
+}
+
+/** 过了到期日还没付的应付 */
+function OverduePayables() {
+  const { t } = useI18n();
+  const allowed = useCan()('payment.view');
+  const list = useQuery({
+    queryKey: ['list', '/finance/payables', 'home'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/finance/payables?status=OVERDUE&pageSize=3'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('payables.OVERDUE')} (${list.data.total})`} to="/payables?status=OVERDUE" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/payables?status=OVERDUE&q=${r.code}`}>
+          <TitleCell mark title={r.payeeName} sub={`${r.dueDate} · ${grouped(r.owed)} ${r.currencyCode}`} />
+        </Link>
+      ))}
+    </section>
+  );
 }
 
 /** 仓库等着收的货和等着出的货,最急的在前 */

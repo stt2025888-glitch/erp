@@ -12,6 +12,7 @@ import { errorText, useI18n, type Key } from '../i18n';
 import { localToday, SalesStatusTag } from '../sales/common';
 import { ReasonModal } from '../stock/common';
 import { SourceDocuments } from '../stock/SourceDocuments';
+import { PaymentRecords } from '../finance/common';
 import { PurchaseReasons, type PurchaseProduct } from './common';
 import { PurchaseForm } from './PurchaseForm';
 import { PurchaseView } from './PurchaseView';
@@ -274,6 +275,9 @@ export function PurchaseDrawer({ id, onOpen, onClose }: { id: string | null; onO
             { key: 'details', label: t('sales.content'), children: content, forceRender: true },
             ...(live && can('stock.view')
               ? [{ key: 'receipts', label: t('purchase.receipts'), children: <SourceDocuments sourceId={id} empty={t('purchase.noReceipts')} /> }]
+              : []),
+            ...(live && can('payment.view')
+              ? [{ key: 'payments', label: t('payments'), children: <PaymentRecords query={`purchaseOrderId=${id}`} target={id} /> }]
               : []),
             ...(row!.changes.length ? [{ key: 'versions', label: t('sales.versions'), children: <Versions row={row!} /> }] : []),
             { key: 'history', label: t('ui.history'), children: <History id={id} /> },

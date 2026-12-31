@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AccountBookOutlined,
   ApartmentOutlined,
   AppstoreOutlined,
   FileTextOutlined,
@@ -17,6 +18,10 @@ import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { can, RESOURCE_KEYS, RESOURCES, type Permission } from '@erp/shared';
 import { api, ApiFailure, useMe, type Row } from './api';
 import { errorText, localName, useI18n, type Key } from './i18n';
+import { ExpensesPage } from './finance/ExpensesPage';
+import { PayablesPage } from './finance/PayablesPage';
+import { PaymentsPage } from './finance/PaymentsPage';
+import { ProfitPage } from './finance/ProfitPage';
 import { BomPage } from './bom/BomPage';
 import { MasterPage } from './master/MasterPage';
 import { ChangePassword, Login, Setup } from './pages/gate';
@@ -99,6 +104,16 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     group: 'nav.production',
     icon: <ApartmentOutlined />,
     pages: [{ key: 'boms', permission: 'bom.view', element: <BomPage /> }],
+  },
+  {
+    group: 'nav.finance',
+    icon: <AccountBookOutlined />,
+    pages: [
+      { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
+      { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
+      { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
+      { key: 'order-profit', permission: 'sales.margin', element: <ProfitPage /> },
+    ],
   },
   {
     group: 'nav.settings',

@@ -313,6 +313,8 @@ model Supplier {
   location       Location?
   bomOperations  BomOperation[]
   purchaseOrders PurchaseOrder[]
+  payments       Payment[]
+  expenses       Expense[]
 }
 
 model Product {
@@ -526,6 +528,7 @@ model SalesDocument {
   lines             SalesLine[]
   changes           SalesChange[]
   qualityCases      QualityCase[]
+  expenses          Expense[]
 
   @@index([kind, date])
   @@index([customerId])
@@ -893,6 +896,7 @@ model PurchaseOrder {
   currency         Currency         @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
   lines            PurchaseLine[]
   changes          PurchaseChange[]
+  payments         PaymentLine[]
 
   @@index([date])
   @@index([supplierId])
@@ -1016,6 +1020,7 @@ model Shipment {
   customer          Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
   currency          Currency       @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
   lines             ShipmentLine[]
+  expenses          Expense[]
 
   @@index([date])
   @@index([customerId])
@@ -1055,4 +1060,98 @@ model ShipmentLine {
   @@unique([shipmentId, salesLineId])
   @@index([salesLineId])
   @@index([productId])
+}
+
+// ───────────── 付款和费用(规则见 docs/finance.md) ─────────────
+
+// 付给供应商或其他收款方的一笔钱,可以同时付几张采购单和费用。生效后不能改,录错了作废重录
+model Payment {
+  id               String        @id @db.Uuid
+  code             String        @unique
+  // VALID 有效;VOID 已作废
+  status           String        @default("VALID")
+  date             DateTime      @db.Date
+  supplierId       String?       @db.Uuid
+  payeeName        String
+  currencyCode     String
+  // 收款方收到的钱。实际付出 = amount + bankFee
+  amount           Decimal       @db.Decimal(18, 4)
+  bankFee          Decimal       @default(0) @db.Decimal(18, 4)
+  baseCurrencyCode String
+  rate             Decimal       @db.Decimal(18, 8)
+  baseAmount       Decimal       @db.Decimal(18, 4)
+  bankAccountId    String?       @db.Uuid
+  // 当时抄下来的账户编号和银行名称
+  bank             String        @default("")
+  reference        String        @default("")
+  remark           String        @default("")
+  version          Int           @default(1)
+  createdById      String?       @db.Uuid
+  createdByName    String
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  voidReason       String        @default("")
+  voidedByName     String        @default("")
+  voidedAt         DateTime?     @db.Timestamptz(3)
+  supplier         Supplier?     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines            PaymentLine[]
+
+  @@index([date])
+  @@index([supplierId])
+}
+
+model PaymentLine {
+  id              BigInt         @id @default(autoincrement())
+  paymentId       String         @db.Uuid
+  purchaseOrderId String?        @db.Uuid
+  expenseId       String?        @db.Uuid
+  // 采购单号或费用单号
+  code            String
+  amount          Decimal        @db.Decimal(18, 4)
+  payment         Payment        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  expense         Expense?       @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId])
+  @@index([purchaseOrderId])
+  @@index([expenseId])
+}
+
+model Expense {
+  id               String         @id @db.Uuid
+  code             String         @unique
+  // VALID 有效;VOID 已作废
+  status           String         @default("VALID")
+  date             DateTime       @db.Date
+  type             String
+  supplierId       String?        @db.Uuid
+  payeeName        String
+  currencyCode     String
+  amount           Decimal        @db.Decimal(18, 4)
+  baseCurrencyCode String
+  rate             Decimal        @db.Decimal(18, 8)
+  baseAmount       Decimal        @db.Decimal(18, 4)
+  dueDate          DateTime?      @db.Date
+  reference        String         @default("")
+  // 算到哪张发货单或订单里。都空着就是公司日常费用
+  shipmentId       String?        @db.Uuid
+  orderId          String?        @db.Uuid
+  // 当时抄下来的发货单号或订单号
+  targetCode       String         @default("")
+  remark           String         @default("")
+  version          Int            @default(1)
+  createdById      String?        @db.Uuid
+  createdByName    String
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  voidReason       String         @default("")
+  voidedByName     String         @default("")
+  voidedAt         DateTime?      @db.Timestamptz(3)
+  supplier         Supplier?      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  shipment         Shipment?      @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  order            SalesDocument? @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  payments         PaymentLine[]
+
+  @@index([date])
+  @@index([supplierId])
+  @@index([shipmentId])
+  @@index([orderId])
 }

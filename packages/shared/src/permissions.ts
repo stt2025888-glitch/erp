@@ -56,6 +56,13 @@ export const PERMISSION_MODULES = {
     'shipment.edit': { needs: ['shipment.view', 'order.view'] },
     'shipment.ship': { needs: ['stock.view'] }, // 仓库按发货单配货出库,看不到售价
   },
+  finance: {
+    'payment.view': { needs: ['purchase.view'] }, // 应付和付款记录
+    'payment.edit': { needs: ['payment.view'], sensitive: true }, // 登记和作废付款
+    'expense.view': {}, // 运费、报关费等
+    'expense.edit': { needs: ['expense.view'] },
+    'period.lock': { sensitive: true }, // 锁账和解锁
+  },
   production: {
     'bom.view': {},
     'bom.edit': { needs: ['bom.view'] },

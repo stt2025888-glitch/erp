@@ -12,6 +12,7 @@ import { localToday } from '../sales/common';
 import { ReasonModal } from '../stock/common';
 import { SourceDocuments } from '../stock/SourceDocuments';
 import { ShipmentStatusTag } from './common';
+import { ShipmentExpenses } from '../finance/ShipmentExpenses';
 import { ShipmentForm } from './ShipmentForm';
 import { LogisticsCard, ShipmentView } from './ShipmentView';
 
@@ -174,6 +175,7 @@ export function ShipmentDrawer({ id, onOpen, onClose }: { id: string | null; onO
             ...(can('stock.view') && row!.status !== 'DRAFT'
               ? [{ key: 'stock', label: t('shipping.moves'), children: <SourceDocuments sourceId={id} empty={t('shipping.noMoves')} /> }]
               : []),
+            ...(can('expense.view') && ['READY', 'SHIPPED'].includes(row!.status) ? [{ key: 'expenses', label: t('expenses'), children: <ShipmentExpenses id={id} /> }] : []),
             { key: 'history', label: t('ui.history'), children: <History id={id} /> },
           ]}
         />

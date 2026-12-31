@@ -30,6 +30,7 @@ import { nextCode } from '../numbering.js';
 import { findRate } from '../rates.js';
 import { orderDemand } from '../sales/follow.js';
 import { lockBaseCurrency } from '../system/company.js';
+import { hasPayments } from '../finance/payables.js';
 import { NeedsService } from './needs.js';
 import { lastPrices, receivedByLine } from './progress.js';
 
@@ -415,6 +416,7 @@ export class PurchaseService {
       if (action === 'VOID') {
         const received = await receivedByLine(tx, doc.lines.map((l) => l.id));
         if ([...received.values()].some((q) => !q.isZero())) throw new AppError(422, 'purchaseReceived');
+        if (await hasPayments(tx, id)) throw new AppError(422, 'purchasePaid');
       }
       await this.bump(tx, doc, { status, statusNote: note });
       const row = await this.find(tx, id);
