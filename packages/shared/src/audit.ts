@@ -31,6 +31,7 @@ export const AUDIT_ACCESS = {
   'stock-reservations': ['stock.view'],
   'stock-values': ['stock.cost'],
   'purchase-orders': ['purchase.view'],
+  'price-requests': ['purchase.view'],
   'purchase-settings': ['purchase.view'],
   shipments: ['shipment.view', 'customer.viewAll'],
   'customer-returns': ['shipment.view', 'customer.viewAll'],

@@ -120,3 +120,45 @@ test('退货后采购单继续等补货;采购看到收货记录并打印', asyn
   await expect(page.locator('.sheet')).toContainText('16,525.00');
   await shot(page, '采购合同');
 });
+
+test('询价比价:从缺料去询价,录两家报价,选便宜的生成采购单', async () => {
+  const { paymentTerms } = await boss.get('/lookups');
+  await boss.make('suppliers', { code: 'SUP-BOX', name: '永盛纸品厂', country: 'CN', currencyCode: 'CNY', paymentTermId: paymentTerms[0].id, leadTimeDays: 7, contacts: [] });
+  await boss.make('products', { code: 'TAPE-01', type: 'PACKAGING', nameZh: '封箱胶带', nameEn: 'Packing tape', unitCode: 'PCS', minStock: '300' });
+  const { page } = buyer;
+  await page.goto('/purchase-needs');
+  await page.getByRole('row', { name: /封箱胶带/ }).getByRole('checkbox').check();
+  await button(page, '去询价').click();
+  await expect(drawer(page).getByLabel('数量')).toHaveValue('300');
+  await drawer(page).getByLabel('给供应商的要求').fill('宽 48 mm，透明');
+  await button(page, '保存').click();
+  await expect(drawer(page).getByText('还没有报价')).toBeVisible();
+
+  const quote = async (supplier: string, price: string, moq: string) => {
+    await button(page, '录报价').click();
+    const modal = page.getByRole('dialog', { name: '录报价' });
+    await pick(page, '供应商', supplier, 0, modal);
+    await modal.getByLabel('单价 TAPE-01').fill(price);
+    if (moq) await modal.getByLabel('起订量 TAPE-01').fill(moq);
+    await modal.getByRole('button', { name: /保\s*存/ }).click();
+    await expect(modal).toBeHidden();
+  };
+  await quote('宏达', '2.1', '');
+  await quote('永盛', '1.8', '200');
+  const row = drawer(page).getByRole('row', { name: /封箱胶带/ });
+  await expect(row.getByRole('radio').nth(1)).toBeChecked();
+  await expect(row).toContainText('最低');
+  await expect(drawer(page).locator('.totals .grand')).toContainText('540 CNY');
+  await shot(page, '询价比价');
+  const href = (await drawer(page).getByRole('link', { name: /打印空白询价单/ }).getAttribute('href'))!;
+
+  await button(page, '按选中的生成 1 张采购单').click();
+  await confirm(page, '生成采购单');
+  await expect(page).toHaveURL(/purchase-orders\?open=/);
+  await expect(drawer(page).getByText('永盛纸品厂').first()).toBeVisible();
+  await expect(drawer(page).getByLabel('单价')).toHaveValue('1.8');
+
+  await page.goto(href);
+  await expect(page.locator('.sheet')).toContainText('封箱胶带');
+  await expect(page.locator('.sheet')).not.toContainText('1.8');
+});

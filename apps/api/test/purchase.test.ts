@@ -229,3 +229,87 @@ describe('缺料', () => {
     expect((await ctx.boss.post('/master/products', { id: randomUUID(), ...product({ code: 'NEED-BAD', minStock: '-1' }) })).status).toBe(422);
   });
 });
+
+describe('询价比价', () => {
+  const request = (lines: Json[], extra: Json = {}): Json => ({ id: randomUUID(), date: today, lines: lines.map((l) => ({ id: randomUUID(), ...l })), ...extra });
+  const quote = (supplierId: string, lines: Json[], extra: Json = {}): Json => ({ id: randomUUID(), supplierId, date: today, currencyCode: 'CNY', lines, ...extra });
+  const setup = async (quantities: string[]) => {
+    const goods = await Promise.all(quantities.map(() => ctx.boss.make('products', product())));
+    const input = request(goods.map((p, i) => ({ productId: p.id, quantity: quantities[i] })), { remark: '含税含运' });
+    return { goods, input, doc: await ok(buyer.post('/purchase/requests', input)) };
+  };
+
+  it('问几家、按本位币比价,定了以后一家一张采购单草稿,重复提交不多建', async () => {
+    const other = await ctx.boss.make('suppliers', supplier({ currencyCode: 'USD' }));
+    await ctx.boss.make('exchange-rates', { date: '2026-01-01', currencyCode: 'USD', rate: '7.1' });
+    const { goods, input, doc } = await setup(['100', '40']);
+    const [a, b] = input.lines;
+    expect(doc).toMatchObject({ status: 'OPEN', remark: '含税含运', lines: [{ productCode: goods[0]!.code, quantity: '100' }, {}], quotes: [] });
+    expect((await ok(buyer.post('/purchase/requests', input))).code).toBe(doc.code);
+
+    const path = `/purchase/requests/${input.id}`;
+    const first = quote(vendor.id, [{ lineId: a.id, unitPrice: '8' }, { lineId: b.id, unitPrice: '5', moq: '50' }], { leadDays: 10, charges: '200' });
+    await ok(buyer.post(`${path}/quotes`, first));
+    await ok(buyer.post(`${path}/quotes`, first));
+    const second = quote(other.id, [{ lineId: a.id, unitPrice: '1' }], { currencyCode: 'USD' });
+    let now = await ok(buyer.post(`${path}/quotes`, second));
+    expect(now.quotes).toHaveLength(2);
+    expect(now.quotes[0]).toMatchObject({ baseTotal: '1200', prices: expect.arrayContaining([expect.objectContaining({ lineId: b.id, baseAmount: '200', belowMoq: true })]) });
+    expect(now.quotes[1]).toMatchObject({ rate: '7.1', baseTotal: '710', prices: [{ basePrice: '7.1', baseAmount: '710', belowMoq: false }] });
+
+    // 有人报过价,数量就不能改了;备注可以
+    expect(await failed(buyer.patch(path, { ...input, version: now.version, lines: [a] }))).toBe('requestQuoted');
+    now = await ok(buyer.patch(path, { ...input, version: now.version, remark: '要防水' }));
+    expect(await failed(buyer.patch(path, { ...input, version: now.version - 1 }))).toBe('conflict');
+
+    const award = { version: now.version, date: today, orders: [{ id: randomUUID(), quoteId: second.id, lineIds: [a.id] }, { id: randomUUID(), quoteId: first.id, lineIds: [b.id] }] };
+    const done = await ok(buyer.post(`${path}/award`, award));
+    expect(done).toMatchObject({ status: 'DONE', lines: [{ quoteId: second.id, orderId: award.orders[0]!.id }, { quoteId: first.id }] });
+    await ok(buyer.post(`${path}/award`, award));
+    const po = await ok(buyer.get(`/purchase/orders/${award.orders[1]!.id}`));
+    expect(po).toMatchObject({ status: 'DRAFT', supplierId: vendor.id, currencyCode: 'CNY', lines: [{ quantity: '40', unitPrice: '5' }] });
+    expect(po.internalNote).toContain(doc.code);
+    expect(po.internalNote).toContain('200 CNY');
+    expect(new Date(po.deliveryDate).getTime() - new Date(today).getTime()).toBe(10 * 86_400_000);
+    expect(await failed(buyer.post(`${path}/quotes`, quote(vendor.id, [{ lineId: a.id, unitPrice: '1' }])))).toBe('requestClosed');
+    expect((await ok(buyer.get(`${path}/history`))).map((h: Json) => h.action)).toEqual(['CONVERT', 'UPDATE', 'QUOTE', 'QUOTE', 'CREATE']);
+  });
+
+  it('同一家重新报价,旧的作废;没报的货不能定给这一家', async () => {
+    const { input } = await setup(['10', '20']);
+    const [a, b] = input.lines;
+    const path = `/purchase/requests/${input.id}`;
+    const old = quote(vendor.id, [{ lineId: a.id, unitPrice: '9' }]);
+    await ok(buyer.post(`${path}/quotes`, old));
+    const fresh = quote(vendor.id, [{ lineId: a.id, unitPrice: '8.5' }]);
+    const now = await ok(buyer.post(`${path}/quotes`, fresh));
+    expect([now.quotes.map((q: Json) => q.id), now.old.map((q: Json) => q.id)]).toEqual([[fresh.id], [old.id]]);
+    const award = (quoteId: string, lineIds: string[]) => buyer.post(`${path}/award`, { version: now.version, date: today, orders: [{ id: randomUUID(), quoteId, lineIds }] });
+    expect(await failed(award(old.id, [a.id]))).toMatchObject({ code: 'reference' });
+    expect(await failed(award(fresh.id, [a.id, b.id]))).toMatchObject({ code: 'reference' });
+    expect((await ok(buyer.get(`/purchase/orders?q=${now.lines[0].productCode}`))).total).toBe(0);
+    // 数据库也拦着改报价
+    await expect(ctx.db.supplierQuote.update({ where: { id: fresh.id }, data: { remark: 'x' } })).rejects.toThrow('locked');
+    await expect(ctx.db.supplierQuoteLine.updateMany({ where: { quoteId: fresh.id }, data: { unitPrice: '1' } })).rejects.toThrow('locked');
+    const voided = await ok(buyer.post(`${path}/quotes/${fresh.id}/void`, { version: now.version }));
+    expect(voided.quotes).toEqual([]);
+  });
+
+  it('两个人同时定,只成功一次;不买了要写原因;没权限的看不到', async () => {
+    const { input } = await setup(['10']);
+    const path = `/purchase/requests/${input.id}`;
+    const q = quote(vendor.id, [{ lineId: input.lines[0].id, unitPrice: '3' }]);
+    const now = await ok(buyer.post(`${path}/quotes`, q));
+    const results = await Promise.all([1, 2].map(() => buyer.post(`${path}/award`, { version: now.version, date: today, orders: [{ id: randomUUID(), quoteId: q.id, lineIds: [input.lines[0].id] }] })));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+
+    const { input: next, doc } = await setup(['10']);
+    const at = `/purchase/requests/${next.id}/status`;
+    expect(await failed(buyer.post(at, { version: doc.version, action: 'CLOSE' }))).toMatchObject({ path: 'reason' });
+    const closed = await ok(buyer.post(at, { version: doc.version, action: 'CLOSE', reason: '客户取消了' }));
+    expect(closed).toMatchObject({ status: 'CLOSED', reason: '客户取消了' });
+    await ok(buyer.post(at, { version: closed.version, action: 'REOPEN' }));
+    expect((await keeper.get('/purchase/requests')).status).toBe(403);
+    expect((await ok(buyer.get(`/purchase/requests?q=${doc.code}`))).items).toMatchObject([{ code: doc.code, lineCount: 1, suppliers: [] }]);
+  });
+});

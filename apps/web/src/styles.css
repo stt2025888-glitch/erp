@@ -810,3 +810,15 @@ small.late { color: #b0452f; }
 @media (max-width: 900px) { .label-page { grid-template-columns: 1fr; } }
 .label-serials { flex: 1 1 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .label-name { flex: 1; min-width: 0; }
+
+/* 询价比价 */
+.quote-compare .ant-table-thead > tr > th, .quote-compare .ant-table-tbody > tr > td { vertical-align: top; }
+.quote-compare td.picked { background: #eef5fd !important; }
+.quote-head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 150px; }
+.quote-head small { color: var(--soft); font-weight: 400; }
+.quote-tools { display: flex; gap: 10px; }
+.quote-tools .ant-btn { padding: 0; }
+.quote-prices .ant-table-tbody > tr > td { vertical-align: middle; }
+.plain-list { margin: 4px 0 10px; padding-left: 18px; }
+.blank-line { height: 20px; border-bottom: 1px solid #8494a4; }
+.sheet table.boxed th, .sheet table.boxed td { border: 1px solid #b9c5d2; }

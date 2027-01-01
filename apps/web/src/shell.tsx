@@ -45,8 +45,10 @@ import { UsersPage } from './pages/UsersPage';
 import { QualityPage } from './quality/QualityPage';
 import { StatsPage } from './quality/StatsPage';
 import { NeedsPage } from './purchase/NeedsPage';
+import { PriceRequestsPage } from './purchase/PriceRequestsPage';
 import { PurchasePage } from './purchase/PurchasePage';
 import { PurchasePrint } from './purchase/PurchasePrint';
+import { RequestPrint } from './purchase/RequestPrint';
 import { ReceivingPage } from './purchase/ReceivingPage';
 import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
@@ -128,6 +130,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     pages: [
       { key: 'purchase-orders', permission: 'purchase.view', element: <PurchasePage /> },
       { key: 'purchase-needs', permission: 'purchase.view', element: <NeedsPage /> },
+      { key: 'price-requests', permission: 'purchase.view', element: <PriceRequestsPage /> },
     ],
   },
   { group: 'nav.partners', icon: <TeamOutlined />, pages: [master('customers'), { key: 'follow-ups', permission: 'customer.view', element: <FollowUpsPage /> }, master('suppliers')] },
@@ -245,6 +248,7 @@ export function Root() {
   return (
     <Routes>
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
+      <Route path="/print/price-requests/:id" element={<RequestPrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
       <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />

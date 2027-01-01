@@ -39,6 +39,7 @@ import { ProductionController, ProductionNeedsController, ProductionService } fr
 import { ScheduleController, ScheduleService } from './production/schedule.js';
 import { TraceController, TraceService } from './production/trace.js';
 import { NeedsService } from './purchase/needs.js';
+import { PriceRequestsController, PriceRequestsService } from './purchase/requests.js';
 import { PurchasePricesController, PurchasePricesService } from './purchase/prices.js';
 import { PurchaseController, PurchaseService } from './purchase/purchase.js';
 import { ReceivingController, ReceivingService } from './purchase/receiving.js';
@@ -96,6 +97,7 @@ import { QueriesController } from './system/queries.js';
     StockController,
     ReceivingController,
     PurchaseController,
+    PriceRequestsController,
     PurchasePricesController,
     ShippingController,
     TraceController,
@@ -145,6 +147,7 @@ import { QueriesController } from './system/queries.js';
     StockAgingService,
     StockService,
     PurchaseService,
+    PriceRequestsService,
     PurchasePricesService,
     ReceivingService,
     NeedsService,
