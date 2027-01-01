@@ -24,7 +24,8 @@ const listQuery = z.object({
 
 const WHERE: Record<(typeof TRACKING_FILTERS)[number], Prisma.Sql> = {
   OPEN: Prisma.sql`true`,
-  RISK: Prisma.sql`x.risk IS NOT NULL`,
+  LATE: Prisma.sql`x.risk = 'LATE'`,
+  RISK: Prisma.sql`x.risk <> 'LATE'`,
   NONE: Prisma.sql`x.none > 0`,
   READY: Prisma.sql`x.none + x.arranged = 0`,
   DEPOSIT: Prisma.sql`x."depositDue"`,

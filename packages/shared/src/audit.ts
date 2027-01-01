@@ -14,6 +14,7 @@ export const AUDIT_ACCESS = {
   orders: ['order.view', 'customer.viewAll'],
   samples: ['sample.view', 'customer.viewAll'],
   receivables: ['order.view', 'customer.viewAll'],
+  'commission-rates': ['sales.commission'],
   'sales-targets': ['order.view', 'customer.viewAll'],
   'product-costs': ['sales.margin'],
   'product-prices': ['product.view', 'quotation.view'],

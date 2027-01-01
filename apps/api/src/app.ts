@@ -22,6 +22,7 @@ import { PricesController, PricesService } from './sales/prices.js';
 import { InquiriesController, InquiriesService } from './sales/inquiries.js';
 import { SalesFilesController, SalesFilesService } from './sales/files.js';
 import { TrackingController, TrackingService } from './sales/tracking.js';
+import { CommissionController, CommissionService } from './sales/commission.js';
 import { SampleStockController, SampleStockService } from './sales/sample-stock.js';
 import { SamplesController, SamplesService } from './sales/samples.js';
 import { SimilarCustomersController, SimilarCustomersService } from './master/similar.js';
@@ -64,6 +65,7 @@ import { QueriesController } from './system/queries.js';
     SalesFilesController,
     SamplesController,
     SampleStockController,
+    CommissionController,
     TrackingController,
     UsersController,
     RolesController,
@@ -110,6 +112,7 @@ import { QueriesController } from './system/queries.js';
     SalesFilesService,
     SamplesService,
     SampleStockService,
+    CommissionService,
     TrackingService,
     AccessService,
     MasterService,

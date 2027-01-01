@@ -36,6 +36,7 @@ model User {
   logins             LoginLog[]
   qualityCases       QualityCase[]
   salesTargets       SalesTarget[]
+  commissionRates    CommissionRate[]
 
   inquiries Inquiry[]
 
@@ -748,6 +749,18 @@ model SalesTarget {
 
   @@id([userId, month])
   @@index([month])
+}
+
+// 业务员的提成比例,从 month(YYYY-MM)起用,直到下一次改
+model CommissionRate {
+  userId    String   @db.Uuid
+  month     String
+  percent   Decimal  @db.Decimal(5, 2)
+  version   Int      @default(1)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([userId, month])
 }
 
 // 订单的收款。登记后不能改内容,录错了就作废重录(触发器保护)

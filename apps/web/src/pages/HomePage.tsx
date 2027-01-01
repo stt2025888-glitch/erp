@@ -51,6 +51,7 @@ export function HomePage() {
         <div className="home-side">
           <Approvals />
           <ReturnApprovals />
+          <AtRisk />
           <SalesDue />
           <Inquiries />
           <ToContact />
@@ -188,6 +189,7 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'stock-batches') return `/stock?open=${e.entityId.split('|')[0]}`;
   if (e.entity === 'quotations' || e.entity === 'samples' || e.entity === 'inquiries' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
+  if (e.entity === 'commission-rates') return '/sales-commission';
   if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
   return `/${e.entity}`;
@@ -439,6 +441,32 @@ function Deposits() {
       {list.data.items.map((r) => (
         <Link className="news" key={r.id} to={`/orders?open=${r.id}&tab=receipts`}>
           <TitleCell mark title={r.customerName} sub={`${r.code} · ${t('receipt.fillDeposit')} ${grouped(r.deposit)} ${r.currencyCode}`} />
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 货可能赶不上交期的订单:到货比交期晚、采购过期了、快到交期还没安排。已经过了交期的在下面一块 */
+function AtRisk() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['list', '/sales-tracking', 'home', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales-tracking?status=RISK&pageSize=4&today=${today}`),
+    enabled: can('order.view') && can('stock.view'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('tracking.status.RISK')} (${list.data.total})`} to="/order-tracking?status=RISK" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/order-tracking?open=${r.id}`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${t(`tracking.risk.${r.risk as 'COMING_LATE'}`)}`} />
+          <span className="push">
+            <DaysLeft date={r.deliveryDate} />
+          </span>
         </Link>
       ))}
     </section>

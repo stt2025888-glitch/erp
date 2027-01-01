@@ -161,8 +161,8 @@ export const RECEIVABLE_FILTERS = ['OPEN', 'OVERDUE', 'DEPOSIT', 'PAID', 'ALL'] 
 export const COMPARE_BY = ['customer', 'product', 'owner'] as const;
 export const COMPARE_FILTERS = ['ALL', 'DOWN', 'UP', 'LOST', 'NEW'] as const;
 
-/** 跟单的筛选:还没出够的、有风险的、有货没安排的、随时能出的、定金没收的 */
-export const TRACKING_FILTERS = ['OPEN', 'RISK', 'NONE', 'READY', 'DEPOSIT'] as const;
+/** 跟单的筛选:还没出够的、过了交期的、可能赶不上的、有货没安排的、随时能出的、定金没收的 */
+export const TRACKING_FILTERS = ['OPEN', 'LATE', 'RISK', 'NONE', 'READY', 'DEPOSIT'] as const;
 
 /** 标准售价的一档:数量达到 minQuantity 时的单价 */
 export interface PriceTier {
@@ -221,6 +221,8 @@ export const standardPrice = (tiers: PriceTier[], quantity: string) =>
 
 export const productCostSchema = z.object({ cost: optionalDecimal(18, 6) });
 export const salesTargetSchema = z.object({ amount: optionalDecimal(18, 2).refine((v) => v === null || !isZero(v), 'positive') });
+/** 提成比例,0 到 100 */
+export const commissionRateSchema = z.object({ percent: decimal(5, 2).refine((v) => compareDecimal(v, '100') <= 0, 'range') });
 export const salesSettingSchema = z.object({
   minMarginPercent: z.preprocess(
     (v) => (v === '' || v === undefined ? null : v),
