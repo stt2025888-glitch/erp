@@ -68,6 +68,7 @@ import { ShipmentPage } from './shipping/ShipmentPage';
 import { ShipmentPrint } from './shipping/ShipmentPrint';
 import { DocumentsPage } from './stock/DocumentsPage';
 import { LabelsPage } from './stock/LabelsPage';
+import { StockAgingPage } from './stock/StockAgingPage';
 import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
 import { SamplePrint } from './sales/SamplePrint';
@@ -136,6 +137,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     pages: [
       { key: 'stock', permission: 'stock.view', element: <StockPage /> },
       { key: 'stock-documents', permission: 'stock.view', element: <DocumentsPage /> },
+      { key: 'stock-aging', permission: 'stock.view', element: <StockAgingPage />, inside: 'stock' },
       { key: 'labels', permission: 'stock.view', element: <LabelsPage />, inside: 'stock' },
       { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
       { key: 'deliveries', permission: 'shipment.ship', element: <DeliveryPage /> },

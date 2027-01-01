@@ -64,6 +64,12 @@ const COLUMNS = {
     text('f.code', 'code'), text('f.date', 'date'), status('sales.status'), text('f.customer', 'customerName'), text('f.owner', 'ownerName'),
     amount('profit.revenue', 'revenue'), amount('profit.cost', 'cost'), amount('profit.expense', 'expense'), amount('profit.exchange', 'exchange'), amount('profit.profit', 'profit'), amount('profit.percent', 'percent'),
   ],
+  'stock-aging': [
+    text('f.code', 'code'), ['f.product', (r, _, locale) => localName(locale, r)], text('f.spec', 'spec'), ['f.type', (r, t) => t(`type.${r.type}` as Key)], text('f.unitCode', 'unitCode'),
+    amount('age.quantity', 'quantity'),
+    ...([0, 1, 2, 3, 4] as const).map((i): Column => [`age.part.${i}`, (r) => number(r.parts[i])]),
+    text('age.oldest', 'oldest'), text('age.lastOut', 'lastOut'), amount('age.used', 'used'), ['age.enough', (r) => number(r.enough === null ? null : String(r.enough))], amount('stock.value', 'value'),
+  ],
   'cash-flow': [
     text('f.date', 'date'), ['f.type', (r, t) => moveName(t, r)], text('f.documentCode', 'code'), text('f.partner', 'party'), text('f.bankAccount', 'bank'), text('f.reference', 'reference'),
     text('f.currencyCode', 'currencyCode'), amount('cash.amount', 'amount'), amount('cash.fee', 'bankFee'),
