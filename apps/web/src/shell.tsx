@@ -21,6 +21,8 @@ import { errorText, localName, useI18n, type Key } from './i18n';
 import { ExpensesPage } from './finance/ExpensesPage';
 import { CashPage } from './finance/CashPage';
 import { OVERVIEW_PERMISSIONS, OverviewPage } from './finance/OverviewPage';
+import { AgingPage } from './finance/AgingPage';
+import { PlanPage } from './finance/PlanPage';
 import { PayablesPage } from './finance/PayablesPage';
 import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
@@ -71,6 +73,8 @@ interface Page {
   /** 几个权限都要有才看得到 */
   permission: Permission | readonly Permission[];
   element: React.ReactNode;
+  /** 从哪一页点进来的。这样的页面顶部不单独列,免得太多 */
+  inside?: Key;
 }
 
 const master = (key: (typeof RESOURCE_KEYS)[number]): Page => ({
@@ -92,6 +96,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'shipments', permission: 'shipment.view', element: <ShipmentPage /> },
       { key: 'customer-returns', permission: 'shipment.view', element: <ReturnPage /> },
       { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
+      { key: 'receivable-aging', permission: 'order.view', element: <AgingPage key="in" side="IN" />, inside: 'receivables' },
       { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
       { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },
       { key: 'sales-costs', permission: 'sales.margin', element: <CostsPage /> },
@@ -144,7 +149,9 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <AccountBookOutlined />,
     pages: [
       { key: 'overview', permission: OVERVIEW_PERMISSIONS, element: <OverviewPage /> },
+      { key: 'money-plan', permission: CASH_PERMISSIONS, element: <PlanPage /> },
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
+      { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
       { key: 'cash-flow', permission: CASH_PERMISSIONS, element: <CashPage /> },
@@ -286,8 +293,8 @@ function Shell() {
         <header className="topbar">
           <nav className="topbar-pages" aria-label={t(group?.group ?? 'nav.home')}>
             {group ? (
-              group.pages.map((p) => (
-                <Link key={p.key} to={`/${p.key}`} aria-current={p === current ? 'page' : undefined}>
+              group.pages.filter((p) => !p.inside).map((p) => (
+                <Link key={p.key} to={`/${p.key}`} aria-current={p === current || p.key === current?.inside ? 'page' : undefined}>
                   {t(p.key)}
                 </Link>
               ))

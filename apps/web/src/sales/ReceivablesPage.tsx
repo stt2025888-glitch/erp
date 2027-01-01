@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { FileTextOutlined, SearchOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, FileTextOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Input, Result, Segmented, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { compareDecimal, RECEIVABLE_FILTERS } from '@erp/shared';
 import { api, type Row } from '../api';
 import { ExportButton } from '../ExportButton';
@@ -65,6 +65,9 @@ export function ReceivablesPage() {
             {t('statement')}
           </Button>
         )}
+        <Link to="/receivable-aging">
+          <Button icon={<ClockCircleOutlined />}>{t('aging.button')}</Button>
+        </Link>
         <ExportButton name="receivables" query={query} />
       </PageHead>
       <div className="panel">

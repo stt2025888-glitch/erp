@@ -7,12 +7,17 @@ import { useCopy } from '../forms';
 import { useI18n } from '../i18n';
 import { emailFor } from './email';
 
-/** 写好的英文邮件,可以先改再复制,或者用电脑上的邮件软件打开。系统自己不发邮件 */
 export function EmailModal({ kind, doc, onClose }: { kind: SalesKind; doc: Row; onClose: () => void }) {
   const { t } = useI18n();
-  const copy = useCopy();
   const me = useMe().data;
-  const [mail, setMail] = useState(() => emailFor(kind, doc, me?.name ?? ''));
+  return <MailModal start={emailFor(kind, doc, me?.name ?? '')} hint={t('email.hint')} onClose={onClose} />;
+}
+
+/** 写好的英文邮件,可以先改再复制,或者用电脑上的邮件软件打开。系统自己不发邮件 */
+export function MailModal({ start, hint, onClose }: { start: { subject: string; body: string }; hint: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const copy = useCopy();
+  const [mail, setMail] = useState(start);
   return (
     <Modal
       open
@@ -30,7 +35,7 @@ export function EmailModal({ kind, doc, onClose }: { kind: SalesKind; doc: Row; 
         </>
       }
     >
-      <p className="muted">{t('email.hint')}</p>
+      <p className="muted">{hint}</p>
       <Input aria-label={t('email.subject')} value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} style={{ marginBottom: 12 }} />
       <Input.TextArea aria-label={t('email.body')} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} autoSize={{ minRows: 12, maxRows: 22 }} />
     </Modal>

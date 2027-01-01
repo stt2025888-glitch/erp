@@ -37,7 +37,7 @@ export const RECEIVABLE_COLUMNS = Prisma.sql`
   trim_scale(outstanding)::text AS outstanding, trim_scale(overdue)::text AS overdue`;
 
 /** 一张订单每次出货的发票金额和到期日。费用和折扣按货款分摊到每一行;整张都是 0 元时按行数平分 */
-const shippedOf = (o: Prisma.Sql) => Prisma.sql`
+export const shippedOf = (o: Prisma.Sql) => Prisma.sql`
   SELECT s.id, s."shippedOn",
     CASE ${o}.trigger WHEN 'BL_DATE' THEN coalesce(s.etd, s."shippedOn") WHEN 'DELIVERY' THEN coalesce(s.eta, s."shippedOn") ELSE s."shippedOn" END + ${o}.days AS due,
     round(sum(l.amount + (s.total - s."goodsAmount") * CASE WHEN s."goodsAmount" = 0
@@ -60,7 +60,7 @@ export async function receivableRows(client: Db | Tx, scope: Prisma.Sql, filter:
           WHEN o.status = 'DONE' OR o.id = ANY(${full}::uuid[]) THEN b.billed - o.replaced
           ELSE greatest(o.total, b.billed - o.replaced) END AS payable, b."shippedOn"
       FROM (
-        SELECT d.id, d.code, d.status, d.date, d."deliveryDate", d."customerName", u.name AS "ownerName", d."currencyCode", d."currencyDecimals" AS decimals,
+        SELECT d.id, d.code, d.status, d.date, d."deliveryDate", d."customerId", d."customerRef", d."customerName", u.name AS "ownerName", d."currencyCode", d."currencyDecimals" AS decimals,
                d.total, d.rate, coalesce(r.received, 0) AS received, coalesce(r.refunded, 0) AS refunded, r."lastDate",
                coalesce(k.credited, 0) AS credited, coalesce(k.replaced, 0) AS replaced,
                coalesce((d."paymentTerm"->>'depositPercent')::numeric, 0) / 100 AS share,
