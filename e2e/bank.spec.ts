@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { bossSession, button, drawer, makeCustomer, modal, roleSession, shot, today, type Session } from './helpers';
+import { bossSession, button, drawer, makeCustomer, modal, pick, roleSession, shot, today, type Session } from './helpers';
 
 // 录期初余额 → 结汇 → 导入银行流水 → 自动对上、补登记、差额记手续费 → 收付款计划。单独跑也可以
 test.describe.configure({ mode: 'serial' });
@@ -46,10 +46,8 @@ test('录期初余额,结汇以后两个账户的余额都变', async () => {
   await expect(card('对账测试行').locator('.bank-balance')).toContainText('5,000');
 
   await page.getByRole('button', { name: '转账或结汇' }).click();
-  await modal(page).getByLabel('转出账户').click();
-  await page.locator('.ant-select-dropdown:visible').getByTitle(/RUSD/).click();
-  await modal(page).getByLabel('转入账户').click();
-  await page.locator('.ant-select-dropdown:visible').getByTitle(/RCNY/).last().click();
+  await pick(page, '转出账户', 'RUSD', 0, modal(page));
+  await pick(page, '转入账户', 'RCNY', 0, modal(page));
   await modal(page).getByLabel('金额').fill('1000');
   await button(page, '保存').click();
   await expect(modal(page).getByText('必填')).toBeVisible();
