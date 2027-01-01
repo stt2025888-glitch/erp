@@ -131,3 +131,29 @@ test('订单生效后预留库存', async () => {
   await shot(page, '现存量明细');
 });
 
+
+test('仓库按样品单领样品,看不到收件人', async () => {
+  const { page } = keeper;
+  const carton = (await boss.get('/stock/options/products?q=CTN-40'))[0];
+  const customer = (await boss.get('/master/customers?q=STK-01')).items[0];
+  const id = randomUUID();
+  await boss.send('post', '/samples', {
+    id, date: today(), customerId: customer.id, contactName: 'Ingrid Solberg', address: 'Kaigata 5, Bergen', samplePayer: 'SELLER', freightPayer: 'BUYER',
+    items: [{ id: randomUUID(), productId: carton.id, name: '', quantity: '5', unitCode: 'PCS' }],
+  });
+  await page.goto('/');
+  await page.locator('.panel', { hasText: '等着领的样品' }).getByText('Fjord Lighting AS').click();
+  await expect(drawer(page).getByText('五层纸箱')).toBeVisible();
+  await expect(drawer(page).getByText(/Ingrid|Kaigata/)).toHaveCount(0);
+  await button(page, '领出').click();
+  await pick(page, '仓位', 'A-02');
+  await drawer(page).getByLabel('数量').fill('6');
+  await button(page, '出库').last().click();
+  await expect(drawer(page).getByText('比样品单上的数量多')).toBeVisible();
+  await drawer(page).getByLabel('数量').fill('5');
+  await shot(page, '样品领出');
+  await button(page, '出库').last().click();
+  await expect(button(page, '领出')).toHaveCount(0);
+  await boss.page.goto(`/samples?open=${id}`);
+  await expect(drawer(boss.page).getByText('已从仓库领 5')).toBeVisible();
+});

@@ -33,6 +33,7 @@ scripts           升级演练、压力测试,demo-operations.mjs 往演示系�
 - 物料清单的规则在 `docs/bom.md`。加工费只有 `bom.cost` 权限能看,新接口和操作记录都不能漏出去。生产单要抄下当时的用料、工序和加工费,不能只引用 BOM。
 - 报价和订单的规则在 `docs/sales.md`。成本、利润和“低于最低利润率”只有 `sales.margin` 权限能看,新接口和操作记录都不能漏出去。已生效的单据由数据库触发器保护,只能走变更。做采购、生产、出货时引用订单明细的 id,并抄下当时的内容。
 - 收款(`SalesReceipt`)登记后不能改,只能作废重录,由触发器保护。已收的钱不占信用额度。汇总页共用的图在 `web/src/stats.tsx`。
+- 应收只有一份算法:`sales/receivable.ts`。跟单(`tracking.ts`)、样品领出(`sample-stock.ts`)、业务提成(`commission.ts`)、同期对比(`stats.ts` 的 `compare`)的规则在 `docs/sales.md`。
 - 询盘(`sales/inquiries.ts`)、样品单(`samples.ts`)、附件(`files.ts`)、标准售价(`prices.ts`)、没成交原因(`loss.ts`)、销售目标(`targets.ts`)、销售汇总(`stats.ts`)的规则都在 `docs/sales.md`。询盘和样品跟客户的数据范围走;还没有客户的询盘看它自己的负责人,移交客户时要一起移交。
 - 客户跟进、产品图片、Excel 导入和撞单提醒的规则在 `docs/phase-1.md`,导出在 `docs/access.md`(可导出的列表在 `shared/exports.ts`)。跟进、图片、附件都只增加,由触发器保护。
 - 打印单据的抬头、标志和印章用单据上抄下的,产品目录和对账单用公司现在的。
