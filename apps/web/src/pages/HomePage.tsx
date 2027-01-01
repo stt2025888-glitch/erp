@@ -1,4 +1,4 @@
-import { ApartmentOutlined, BuildOutlined, DatabaseOutlined, ExportOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, ShopOutlined, ShoppingCartOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, BuildOutlined, DatabaseOutlined, ExportOutlined, FileDoneOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, RightOutlined, SafetyCertificateOutlined, SendOutlined, ShopOutlined, ShoppingCartOutlined, TeamOutlined } from '@ant-design/icons';
 import { Progress, Skeleton } from 'antd';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -18,6 +18,7 @@ const ENTRIES = [
   { key: 'quotations', permission: 'quotation', path: '/sales/quotations', icon: <FileTextOutlined />, tone: 3 },
   { key: 'orders', permission: 'order', path: '/sales/orders', icon: <FileDoneOutlined />, tone: 5 },
   { key: 'shipments', permission: 'shipment', path: '/shipments', icon: <ExportOutlined />, tone: 0 },
+  { key: 'declarations', permission: 'customs', path: '/declarations', icon: <SendOutlined />, tone: 3 },
   { key: 'quality-cases', permission: 'quality', path: '/quality/cases', icon: <SafetyCertificateOutlined />, tone: 4 },
   { key: 'production-orders', permission: 'production', path: '/production/orders', icon: <BuildOutlined />, tone: 1 },
   { key: 'purchase-orders', permission: 'purchase', path: '/purchase/orders', icon: <ShoppingCartOutlined />, tone: 2 },
@@ -68,6 +69,7 @@ export function HomePage() {
         </div>
         <div className="home-side">
           <Target />
+          <CustomsTodo />
           <WarehouseTodo />
           <LateProduction />
           <Recent />
@@ -187,6 +189,9 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'stock-documents' || e.entity === 'stock-values') return `/stock-documents?open=${e.entityId}`;
   if (e.entity === 'production-orders') return `/production-orders?open=${e.entityId}`;
   if (e.entity === 'purchase-orders') return `/purchase-orders?open=${e.entityId}`;
+  if (['bookings', 'declarations', 'tax-invoices', 'refund-claims'].includes(e.entity) && e.action !== 'EXPORT') return `/${e.entity}?status=all&open=${e.entityId}`;
+  if (e.entity === 'trade-documents') return `/trade-documents?status=all&open=${e.entityId}`;
+  if (e.entity === 'refund-settings') return '/refund-tracking';
   if (e.entity === 'purchase-settings') return '/purchase-orders';
   if (e.entity === 'stock-reservations') return `/orders?open=${e.entityId}`;
   if (e.entity === 'stock-batches') return `/stock?open=${e.entityId.split('|')[0]}`;
@@ -700,6 +705,42 @@ function ReturnApprovals() {
       {list.data.items.map((r) => (
         <Link className="news" key={r.id} to={`/customer-returns?open=${r.id}`}>
           <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 订舱、报关、单证和退税里快到期的、卡住的。每行点过去就是筛好的列表 */
+function CustomsTodo() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const work = useQuery({ queryKey: ['trade-documents', 'home', today], queryFn: () => api<Row>('GET', `/trade-documents/summary?today=${today}`), enabled: can('customs.view') }).data;
+  const refunds = useQuery({ queryKey: ['refund-claims', 'home', today], queryFn: () => api<Row>('GET', `/refund-claims/tracking?pageSize=1&today=${today}`), enabled: can('refund.view') }).data?.summary;
+  const ready = refunds && refunds.todo - refunds.noInvoice - refunds.noRate;
+  const rows = (
+    [
+      ['cutoff', work?.cutoff, '/bookings?status=SOON'],
+      ['declare', work?.declare, '/shipments?status=SHIPPED'],
+      ['late', work?.late, '/trade-documents?status=LATE'],
+      ['send', work?.send, '/trade-documents?status=SEND'],
+      ['urgent', refunds?.urgent, '/refund-tracking'],
+      ['ready', ready, '/refund-tracking?status=READY'],
+      ['noInvoice', refunds?.noInvoice, '/refund-tracking?status=NO_INVOICE'],
+      ['noRate', refunds?.noRate, '/refund-tracking?status=NO_RATE'],
+    ] as const
+  ).filter(([, n]) => n > 0);
+  if (rows.length === 0) return null;
+  return (
+    <section className="panel panel-pad">
+      <div className="home-head">
+        <h2>{t('home.customs')}</h2>
+      </div>
+      {rows.map(([key, n, to]) => (
+        <Link className="news count" key={key} to={to}>
+          <span>{t(`home.customs.${key}`)}</span>
+          <b className={`num push${key === 'late' || key === 'urgent' || key === 'declare' ? ' negative' : ''}`}>{n}</b>
         </Link>
       ))}
     </section>

@@ -4,6 +4,7 @@ import { Alert, App, Button, Drawer, Form, Result, Skeleton, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { shipmentSchema, type AuditEntry, type ShipmentAction } from '@erp/shared';
+import { ShipmentCustoms } from '../customs/Documents';
 import { api, newId, useCan, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
@@ -177,6 +178,7 @@ export function ShipmentDrawer({ id, onOpen, onClose }: { id: string | null; onO
             ...(can('stock.view') && row!.status !== 'DRAFT'
               ? [{ key: 'stock', label: t('shipping.moves'), children: <SourceDocuments sourceId={id} empty={t('shipping.noMoves')} /> }]
               : []),
+            ...(can('customs.view') ? [{ key: 'customs', label: t('customs.tab'), children: <ShipmentCustoms id={id} status={row!.status} /> }] : []),
             ...(can('expense.view') && ['READY', 'SHIPPED'].includes(row!.status) ? [{ key: 'expenses', label: t('expenses'), children: <ShipmentExpenses id={id} /> }] : []),
             ...(row!.status === 'SHIPPED' ? [{ key: 'returns', label: t('return.ofShipment'), children: <ShipmentReturns id={id} /> }] : []),
             { key: 'files', label: t('sales.files'), children: <SalesFiles kind="shipments" row={row!} canEdit={canEdit} /> },

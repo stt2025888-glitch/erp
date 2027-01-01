@@ -1,8 +1,9 @@
 import { bankEntrySchema, fitsAmount, hasScale } from '@erp/shared';
 import { writeAudit, type Actor } from '../audit.js';
 import type { Tx } from '../db.js';
-import { D, toDate } from '../decimal.js';
-import { AppError, fieldError, parse } from '../errors.js';
+import { D, dayOf, toDate } from '../decimal.js';
+import { AppError, conflict, fieldError, parse } from '../errors.js';
+import type { BankEntry } from '../generated/prisma/client.js';
 import { nextCode } from '../numbering.js';
 import { findRate } from '../rates.js';
 import { checkOpenDate } from '../stock/ledger.js';
@@ -65,4 +66,16 @@ export async function addEntry(tx: Tx, actor: Actor, id: string, body: unknown) 
     },
   });
   return row;
+}
+
+/** 作废一笔银行进出,必须在事务里调用 */
+export async function voidEntry(tx: Tx, actor: Actor, before: BankEntry, version: number, reason: string, field = 'reason') {
+  if (before.status === 'VOID') throw new AppError(422, 'salesStatus');
+  if (before.kind !== 'OPENING') await checkOpenDate(tx, dayOf(before.date)!, field);
+  const { count } = await tx.bankEntry.updateMany({
+    where: { id: before.id, version, status: 'VALID' },
+    data: { status: 'VOID', version: { increment: 1 }, voidReason: reason, voidedByName: actor.name, voidedAt: new Date() },
+  });
+  if (count === 0) throw conflict();
+  await writeAudit(tx, actor, { entity: 'bank-entries', entityId: before.id, label: `${before.code} ${before.bank}`, action: 'VOID', changes: { reason: [null, reason] } });
 }

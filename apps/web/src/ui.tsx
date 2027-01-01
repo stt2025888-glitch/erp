@@ -38,10 +38,10 @@ export function Monogram({ text, round }: { text: string; round?: boolean }) {
 }
 
 /** 列表第一栏:名称在上,编号在下 */
-export function TitleCell({ title, sub, mark }: { title: string; sub?: string; mark?: React.ReactNode }) {
+export function TitleCell({ title, sub, mark }: { title: React.ReactNode; sub?: React.ReactNode; mark?: React.ReactNode }) {
   return (
     <span className="title-cell">
-      {mark === true ? <Monogram text={title} /> : mark}
+      {mark === true ? <Monogram text={String(title)} /> : mark}
       <span>
         <b>{title}</b>
         {sub && <small className="num">{sub}</small>}
@@ -71,12 +71,15 @@ export function ProductMark({ type, imageId }: { type: string; imageId?: string 
 /** 列表没有内容时:说明原因,并给出下一步 */
 export function EmptyList({
   name,
+  title,
   text,
   filtered,
   onNew,
   onClear,
 }: {
   name: string;
+  /** “还没有……”说不通时,例如“都办完了” */
+  title?: string;
   text?: string;
   filtered: boolean;
   /** 没有新建权限时不传 */
@@ -95,7 +98,7 @@ export function EmptyList({
         <rect x="76" y="30" width="16" height="14" rx="2" fill="#b9cfe8" />
         <rect x="57" y="13" width="16" height="14" rx="2" fill="#b9cfe8" />
       </svg>
-      <b>{filtered ? t('ui.noMatch') : t('ui.emptyTitle', { name })}</b>
+      <b>{filtered ? t('ui.noMatch') : (title ?? t('ui.emptyTitle', { name }))}</b>
       <span className="muted">{filtered ? t('ui.noMatchText') : (text ?? t(onNew ? 'ui.emptyText' : 'ui.emptyReadOnly'))}</span>
       {filtered ? (
         <Button onClick={onClear}>{t('ui.clearFilters')}</Button>

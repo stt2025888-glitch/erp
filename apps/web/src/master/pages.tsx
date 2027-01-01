@@ -58,6 +58,9 @@ export interface PageConfig {
   searchHint?: Key;
   /** 新建时的初始值 */
   defaults?: Row;
+  /** 标题下面的说明,和官方查询的链接 */
+  hint?: Key;
+  link?: { label: Key; url: string };
   /** 作废/恢复,而不是停用/启用 */
   voidable?: boolean;
   /** 系统维护、不能手工改的行 */
@@ -391,6 +394,41 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'currencyCode', kind: 'select', source: byCode('currencies'), required: true },
           { name: 'date', kind: 'date', required: true },
           { name: 'rate', kind: 'decimal', required: true, span: 24, hint: 'hint.rate' },
+          remark,
+        ],
+      },
+    ],
+  },
+
+  'refund-rates': {
+    title: (r) => `${r.hsCode} ${r.nameZh}`,
+    voidable: true,
+    searchHint: 'rates.search',
+    hint: 'rates.hint',
+    link: { label: 'rates.lookup', url: 'https://hd.chinatax.gov.cn/nszx2023/cktslcx2023.html' },
+    columns: [
+      { name: 'hsCode', width: 150, render: (r) => <span className="num">{r.hsCode}</span> },
+      { name: 'nameZh' },
+      { name: 'effectiveFrom', width: 120, render: (r) => <span className="num nowrap">{r.effectiveFrom}</span> },
+      { name: 'vatRate', width: 110, align: 'right', render: (r) => <span className="num">{`${r.vatRate}%`}</span> },
+      { name: 'refundRate', width: 110, align: 'right', render: (r) => <b className="num">{`${r.refundRate}%`}</b> },
+      { name: 'basis' },
+      { name: 'unit1', width: 90 },
+    ],
+    defaults: { vatRate: '13' },
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          { name: 'hsCode', required: true, hint: 'rates.codeHint' },
+          { name: 'nameZh', required: true },
+          { name: 'vatRate', kind: 'decimal', required: true },
+          { name: 'refundRate', kind: 'decimal', required: true },
+          { name: 'effectiveFrom', kind: 'date', required: true, hint: 'rates.fromHint' },
+          { name: 'basis', hint: 'rates.basisHint' },
+          { name: 'unit1', hint: 'rates.unitHint' },
+          { name: 'unit2' },
+          { name: 'elements', kind: 'area', span: 24, hint: 'rates.elementsHint' },
           remark,
         ],
       },

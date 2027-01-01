@@ -103,7 +103,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 
 /* ── 表单 ── */
 .record-drawer .ant-drawer-body { background: var(--canvas); padding: 20px 24px; }
-.record-drawer .ant-drawer-title { font-size: 18px; }
+.record-drawer .ant-drawer-title { font-size: 18px; overflow-wrap: anywhere; }
 .record-drawer .ant-drawer-footer { padding: 12px 24px; }
 /* 标签页紧接在标题下面,往下滚时留在原处 */
 .record-drawer .ant-drawer-header:has(+ .ant-drawer-body > .ant-tabs) { border-bottom: 0; }
@@ -165,6 +165,35 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .margin-line, .related { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 12px 16px; margin-bottom: 16px; border-radius: 10px; background: #fcf5e8; }
 .related { background: #eaf2fb; }
 .version-content { padding: 12px; background: var(--canvas); border-radius: 10px; }
+
+/* 订舱、报关和退税 */
+.page-hint { margin: -6px 0 14px; color: var(--soft); font-size: 13px; }
+.quote-card { padding: 12px 16px 4px; margin-bottom: 12px; background: #f7f9fc; border: 1px solid transparent; border-radius: 10px; }
+.quote-card.chosen { background: #eaf2fb; border-color: #b9d3ee; }
+.quote-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.quote-head .push { margin-left: auto; }
+.fee-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 150px 140px 36px; gap: 8px; }
+.fee-row.rated { grid-template-columns: 130px minmax(0, 1fr) 140px 120px 110px 36px; }
+.fee-row .ant-form-item { margin-bottom: 10px; }
+.inline-list { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.inline-list > span { display: inline-flex; align-items: center; gap: 4px; }
+.line-title { margin: 0 0 12px; }
+.line-title .code-chip { margin-left: 8px; }
+.customs-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.customs-cards p { margin: 0 0 10px; }
+.customs-cards .ant-btn { margin-bottom: 14px; }
+.claim-pick { padding: 10px 14px; margin-bottom: 10px; background: #f7f9fc; border: 1px solid transparent; border-radius: 10px; }
+.claim-pick.on { background: #fff; border-color: #b9d3ee; }
+.claim-head, .claim-invoice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.claim-head .push, .claim-invoice .push { margin-left: auto; }
+.claim-invoice { padding: 8px 0 0 30px; }
+.claim-invoice .ant-form-item { margin: 0; }
+.claim-invoice .ant-select { width: 380px; max-width: 100%; }
+.claim-invoice .ant-input-number { width: 130px; }
+.claim-note { margin: 8px 0 0 30px; }
+.method-list { display: grid; gap: 12px; }
+.method-list small { display: block; }
+.news.count { padding: 7px 10px; }
 
 /* 库存、采购、出货和生产 */
 .qty-in { color: #1c7a51; }
@@ -523,6 +552,8 @@ small.rate-stale { color: #96660f; }
 }
 /* 手机:模块栏移到底部 */
 @media (max-width: 720px) {
+  .customs-cards { grid-template-columns: minmax(0, 1fr); }
+  .fee-row, .fee-row.rated { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
   .money { grid-template-columns: 1fr; }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .rail { position: fixed; inset: auto 0 0 0; z-index: 20; height: auto; flex-direction: row; justify-content: space-around; padding: 6px 8px; }

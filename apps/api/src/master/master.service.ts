@@ -19,18 +19,21 @@ const activeInput = versionInput.extend({ active: z.boolean() });
 
 type Action = 'view' | 'edit';
 
+/** 只有日期、没有时间的字段 */
+const DAYS = new Set(['date', 'effectiveFrom']);
+
 /** 数据库类型转成接口格式:Decimal → 字符串,日期 → YYYY-MM-DD */
 const serialize = (row: Row): Row =>
   Object.fromEntries(
     Object.entries(row).map(([key, value]) => {
       if (value instanceof Prisma.Decimal) return [key, value.toFixed()];
-      if (value instanceof Date) return [key, key === 'date' ? value.toISOString().slice(0, 10) : value.toISOString()];
+      if (value instanceof Date) return [key, DAYS.has(key) ? value.toISOString().slice(0, 10) : value.toISOString()];
       return [key, value];
     }),
   );
 
 const toDatabase = (input: Row): Row =>
-  'date' in input ? { ...input, date: new Date(`${input.date}T00:00:00Z`) } : input;
+  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, DAYS.has(key) ? new Date(`${value}T00:00:00Z`) : value]));
 
 /** 所有基础资料共用的读写流程。各资料的特殊规则写在 registry.ts */
 @Injectable()

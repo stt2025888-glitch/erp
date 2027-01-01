@@ -3,6 +3,7 @@ import { id as idField, reverseSchema, shipSchema } from '@erp/shared';
 import { z } from 'zod';
 import { writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { rejectDeclared } from '../customs/links.js';
 import { Db, type Tx } from '../db.js';
 import { D, dayOf, sum, toDate } from '../decimal.js';
 import { AppError, fieldError, notFound, parse } from '../errors.js';
@@ -153,6 +154,7 @@ export class DeliveryService {
       const orders = await tx.salesDocument.findMany({ where: { id: { in: shipment.lines.map((l) => l.orderId) } }, select: { status: true } });
       if (orders.some((o) => o.status !== 'EFFECTIVE')) throw new AppError(422, 'orderClosed');
       if (await tx.customerReturn.findFirst({ where: { shipmentId: id, status: { not: 'VOID' } } })) throw new AppError(422, 'shipmentHasReturns');
+      await rejectDeclared(tx, id, true);
       const doc = await tx.stockDocument.findFirstOrThrow({ where: { sourceId: id, kind: 'SHIPMENT', reversalOfId: null, reversedBy: null } });
       const { code } = await reverseStock(tx, actor, doc.id, input);
       await auditStock(tx, actor, doc.id, doc.code, 'REVERSE', input.reason);

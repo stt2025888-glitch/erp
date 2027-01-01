@@ -127,7 +127,7 @@ describe('权限', () => {
     PURCHASE: ['suppliers', 'products', 'product-categories', 'exchange-rates', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'work-centers', 'calendar-days'],
     PRODUCTION: ['products', 'product-categories', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'work-centers', 'calendar-days'],
     WAREHOUSE: ['products', 'product-categories', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'work-centers', 'calendar-days'],
-    SHIPPING: ['customers', 'products', 'product-categories', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'bank-accounts'],
+    SHIPPING: ['customers', 'products', 'product-categories', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'bank-accounts', 'refund-rates'],
     FINANCE: RESOURCE_KEYS.filter((k) => k !== 'departments'),
     ADMIN: ['departments', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'bank-accounts'],
   };

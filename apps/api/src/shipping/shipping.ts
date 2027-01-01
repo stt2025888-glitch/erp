@@ -24,6 +24,7 @@ import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } fr
 import { Prisma } from '../generated/prisma/client.js';
 import { nextCode } from '../numbering.js';
 import { orderDemand } from '../sales/follow.js';
+import { rejectDeclared, startDocList } from '../customs/links.js';
 
 // 发货单和船务资料。规则见 docs/shipping.md,仓库出库在 delivery.ts
 
@@ -470,6 +471,10 @@ export class ShippingService {
         changes = diff(describe(before), describe(content));
         await this.rewrite(tx, doc, content);
         await tx.shipment.update({ where: { id }, data: { status: to, statusNote: '' } });
+        await startDocList(tx, actor, await tx.shipment.findUniqueOrThrow({ where: { id } }));
+      } else if (action === 'WITHDRAW') {
+        await rejectDeclared(tx, id);
+        await this.bump(tx, doc, { status: to, statusNote: note });
       } else await this.bump(tx, doc, { status: to, statusNote: note });
       const row = await this.find(tx, actor, id);
       await this.audit(tx, actor, row, action === 'READY' ? 'NOTIFY' : action, { ...changes, ...(note && { note: [null, note] }) });

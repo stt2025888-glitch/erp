@@ -7,12 +7,17 @@ import { isKey, permissionText, useI18n, type Key, type T } from './i18n';
 const translated = (t: T, key: string, fallback: string) => (isKey(key) ? t(key) : fallback);
 
 /** 这些字段存的是代码,各有自己的文字 */
-const CODES: Record<string, string> = { severity: 'quality.severity', causeType: 'quality.cause', lossReason: 'loss', source: 'source', closeReason: 'inquiry.reason', rest: 'rest', priority: 'schedule.priority', bankKind: 'bank.kind', bankType: 'bank.type' };
+const CODES: Record<string, string> = {
+  severity: 'quality.severity', causeType: 'quality.cause', lossReason: 'loss', source: 'source', closeReason: 'inquiry.reason',
+  mode: 'booking.mode', freightTerm: 'booking.freight', blType: 'booking.bl', docType: 'doc.type', docTypes: 'doc.type', docStatus: 'doc.status',
+  invoiceKind: 'taxInvoice.kind', invoiceUsage: 'taxInvoice.usage', refundMethod: 'refund.method',
+  rest: 'rest', priority: 'schedule.priority', bankKind: 'bank.kind', bankType: 'bank.type',
+};
 
 function show(t: T, value: unknown, field = ''): string {
   if (value === null || value === undefined || value === '') return t('ui.none');
   if (typeof value === 'boolean') return t(value ? 'ui.yes' : 'ui.no');
-  if (Array.isArray(value)) return value.length === 0 ? t('ui.none') : value.map((v) => show(t, v)).join('\n');
+  if (Array.isArray(value)) return value.length === 0 ? t('ui.none') : value.map((v) => show(t, v, field)).join('\n');
   if (typeof value === 'object') {
     return Object.entries(value)
       .filter(([k, v]) => k !== 'id' && v !== '' && v !== null)

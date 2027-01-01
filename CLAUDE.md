@@ -16,10 +16,10 @@
 
 ```
 packages/shared   字段校验、权限清单、接口类型,前后端共用。先改这里
-apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/bom 物料清单,src/sales 询盘、报价、订单、样品、收款和汇总,src/stock 库存,src/purchase 采购和收货,src/shipping 发货和退货,src/production 生产,src/finance 应付、付款、费用、利润和经营概况,src/quality 质量反馈,src/auth 登录
-apps/web          前端。src/master 基础资料通用页面,src/bom 物料清单,src/sales 询盘、报价、订单、样品、收款、汇总和打印,src/stock、src/purchase、src/shipping、src/production、src/finance 对应的模块,src/quality 质量反馈和汇总,src/pages 其他页面,src/i18n.ts 界面文字(后来的模块放在 src/texts,一个模块一个文件)
+apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/bom 物料清单,src/sales 询盘、报价、订单、样品、收款和汇总,src/stock 库存,src/purchase 采购和收货,src/shipping 发货和退货,src/production 生产,src/finance 应付、付款、费用、利润和经营概况,src/customs 订舱、报关、单证、进项发票和退税,src/quality 质量反馈,src/auth 登录
+apps/web          前端。src/master 基础资料通用页面,src/bom 物料清单,src/sales 询盘、报价、订单、样品、收款、汇总和打印,src/stock、src/purchase、src/shipping、src/production、src/finance、src/customs 对应的模块,src/quality 质量反馈和汇总,src/pages 其他页面,src/i18n.ts 界面文字(后来的模块放在 src/texts,一个模块一个文件)
 e2e               在真实浏览器里走完整流程
-scripts           升级演练、压力测试,demo-operations.mjs 往演示系统放一年的虚构业务
+scripts           升级演练、压力测试,demo-operations.mjs 往演示系统放一年的虚构业务,demo-customs.mjs 接着放订舱、报关和退税的例子
 ```
 
 - 所有基础资料共用一套流程(`master.service.ts`、`MasterPage.tsx`)。加一种资料:
@@ -41,6 +41,7 @@ scripts           升级演练、压力测试,demo-operations.mjs 往演示系�
 - 从别的页面带内容去新建,用 `navigate(…?open=new, { state })`,例子见 `MasterPage.tsx` 和 `BomDrawer.tsx`;带客户和产品去做报价单或订单用 `SalesStart`(`SalesDrawer.tsx`)。
 - 库存的规则在 `docs/stock.md`。库存只由流水决定:所有模块都用 `stock/ledger.ts` 的 `postStock` 过账、`reverseStock` 冲回、`postOnce` 防重复,不要自己改 `StockBalance` 或 `StockValue`。产品有流水后,单位、批次和序列号设置不能再改。成本只有 `stock.cost` 权限能看。
 - 采购、收货和缺料在 `docs/purchase.md`,发货在 `docs/shipping.md`,客户退货在 `docs/returns.md`,生产在 `docs/production.md`,应付、付款、费用、订单利润、经营概况、供应商对账单和资金流水在 `docs/finance.md`,账户余额、转账、其他收支和银行对账在 `docs/bank.md`。银行账户里的钱只认 `finance/cash.ts` 的 `MOVES`,新的收付款单据要加进去。仓库的页面(收货、配货出库、领料入库)不带价格。
+- 订舱、货代账单、报关单、单证跟踪、进项发票、退税率和出口退税在 `docs/customs.md`。船名、提单号、报关单号只存在发货单上。退税率由使用者录,不要写进代码;政策有变化先查官方文件再改。报价只有能订舱或看费用的人看得到。
 - 会影响同一个客户欠款或订单数量的操作(订单、发货、退货、收款、退款)先 `lockCustomer`,一个一个来。锁账日期以前的单据不能再增加或作废(`checkOpenDate`)。
 - 单据列表用 `web/src/ListPage.tsx`,打印页用 `PrintFrame`,提交表单用 `useSubmit`。
 - 汇总类的查询要按几万行数据考虑:用一条 SQL 算完,不要逐张单据查。数据库连接关掉了 JIT(`api/src/db.ts`),不然小查询会慢几百毫秒。

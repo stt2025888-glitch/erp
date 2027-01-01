@@ -116,6 +116,16 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
           </Button>
         )}
       </PageHead>
+      {page.hint && (
+        <p className="page-hint">
+          {t(page.hint)}{' '}
+          {page.link && (
+            <a href={page.link.url} target="_blank" rel="noreferrer">
+              {t(page.link.label)}
+            </a>
+          )}
+        </p>
+      )}
       <div className="panel">
         <div className="panel-tools">
           <Input

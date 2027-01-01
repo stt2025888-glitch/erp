@@ -66,6 +66,16 @@ export const PERMISSION_MODULES = {
     'shipment.ship': { needs: ['stock.view'] }, // 仓库按发货单配货出库,看不到售价
     'return.approve': { needs: ['shipment.view'], sensitive: true }, // 同意客户退货和扣款
   },
+  customs: {
+    'customs.view': { needs: ['shipment.view'] }, // 订舱、报关单和单证,范围跟客户一样。货代的报价要能改的人才看得到
+    'customs.edit': { needs: ['customs.view'] },
+    'taxInvoice.view': { needs: ['purchase.view'] }, // 供应商开来的进项发票
+    'taxInvoice.edit': { needs: ['taxInvoice.view'] },
+    'refund.view': { needs: ['customs.view', 'taxInvoice.view', 'customer.view', 'customer.viewAll'], sensitive: true }, // 退税跟踪和申报,看得到采购成本和全部客户的出货
+    'refund.edit': { needs: ['refund.view'], sensitive: true },
+    'refundRate.view': {}, // 退税率
+    'refundRate.edit': { needs: ['refundRate.view'] },
+  },
   finance: {
     'payment.view': { needs: ['purchase.view'] }, // 应付和付款记录
     'payment.edit': { needs: ['payment.view'], sensitive: true }, // 登记和作废付款

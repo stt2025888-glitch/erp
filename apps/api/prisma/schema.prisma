@@ -379,6 +379,9 @@ model Supplier {
   payments             Payment[]
   expenses             Expense[]
   productionOperations ProductionOperation[]
+  bookings             Booking[]
+  declarations         CustomsDeclaration[]
+  taxInvoices          TaxInvoice[]
   quotes               SupplierQuote[]
   certificates         Certificate[]
 }
@@ -447,6 +450,8 @@ model Product {
   image             ProductImage?        @relation("current", fields: [imageId], references: [id], onDelete: Restrict)
   images            ProductImage[]
   returnLines       CustomerReturnLine[]
+  declarationLines  DeclarationLine[]
+  taxInvoiceLines   TaxInvoiceLine[]
   requestLines      PriceRequestLine[]
   categoryId        String?              @db.Uuid
   category          ProductCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -1224,64 +1229,67 @@ model PurchaseSetting {
 // 一张发货单可以合并同一客户、同一币种的几张订单,一张订单也可以分几张发货单出。
 // 通知仓库以后内容由触发器锁住,船务资料一直能补
 model Shipment {
-  id                String           @id @db.Uuid
-  code              String           @unique
+  id                String               @id @db.Uuid
+  code              String               @unique
   // DRAFT 草稿;READY 已通知仓库;SHIPPED 已出货;VOID 已作废
-  status            String           @default("DRAFT")
+  status            String               @default("DRAFT")
   // 计划出货日期
-  date              DateTime         @db.Date
+  date              DateTime             @db.Date
   // 实际出货日期
-  shippedOn         DateTime?        @db.Date
-  customerId        String           @db.Uuid
+  shippedOn         DateTime?            @db.Date
+  customerId        String               @db.Uuid
   customerCode      String
   customerName      String
   customerCountry   String
   currencyCode      String
   currencyDecimals  Int
   baseCurrencyCode  String
-  shipTo            String           @default("")
-  notifyParty       String           @default("")
+  shipTo            String               @default("")
+  notifyParty       String               @default("")
   tradeTerm         String
-  loadingPortId     String?          @db.Uuid
-  loadingPort       String           @default("")
-  destinationPortId String?          @db.Uuid
-  destinationPort   String           @default("")
+  loadingPortId     String?              @db.Uuid
+  loadingPort       String               @default("")
+  destinationPortId String?              @db.Uuid
+  destinationPort   String               @default("")
   // 付款条件,抄自第一张订单
   paymentTerm       Json?
-  bankAccountId     String?          @db.Uuid
+  bankAccountId     String?              @db.Uuid
   bank              Json?
   seller            Json
-  marks             String           @default("")
-  charges           Json             @default("[]")
-  goodsAmount       Decimal          @db.Decimal(18, 4)
-  discount          Decimal          @default(0) @db.Decimal(18, 4)
-  total             Decimal          @db.Decimal(18, 4)
+  marks             String               @default("")
+  charges           Json                 @default("[]")
+  goodsAmount       Decimal              @db.Decimal(18, 4)
+  discount          Decimal              @default(0) @db.Decimal(18, 4)
+  total             Decimal              @db.Decimal(18, 4)
   // 各行按自己订单的汇率折算
-  baseTotal         Decimal          @db.Decimal(18, 4)
-  remark            String           @default("")
-  internalNote      String           @default("")
-  forwarder         String           @default("")
-  bookingNo         String           @default("")
-  vessel            String           @default("")
-  containerNo       String           @default("")
-  sealNo            String           @default("")
-  blNo              String           @default("")
-  customsNo         String           @default("")
-  etd               DateTime?        @db.Date
-  eta               DateTime?        @db.Date
-  docsReleasedOn    DateTime?        @db.Date
-  statusNote        String           @default("")
-  version           Int              @default(1)
-  createdById       String?          @db.Uuid
+  baseTotal         Decimal              @db.Decimal(18, 4)
+  remark            String               @default("")
+  internalNote      String               @default("")
+  forwarder         String               @default("")
+  bookingNo         String               @default("")
+  vessel            String               @default("")
+  containerNo       String               @default("")
+  sealNo            String               @default("")
+  blNo              String               @default("")
+  customsNo         String               @default("")
+  etd               DateTime?            @db.Date
+  eta               DateTime?            @db.Date
+  docsReleasedOn    DateTime?            @db.Date
+  statusNote        String               @default("")
+  version           Int                  @default(1)
+  createdById       String?              @db.Uuid
   createdByName     String
-  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime         @updatedAt @db.Timestamptz(3)
-  customer          Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  currency          Currency         @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  customer          Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  currency          Currency             @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
   lines             ShipmentLine[]
   expenses          Expense[]
   returns           CustomerReturn[]
   files             OperationFile[]
+  bookings          Booking[]
+  declarations      CustomsDeclaration[]
+  tradeDocuments    TradeDocument[]
 
   @@index([date])
   @@index([customerId])
@@ -1889,6 +1897,345 @@ model OperationFile {
   @@index([expenseId, createdAt])
 }
 
+// ───────────── 订舱、报关和出口退税 ─────────────
+// 规则见 docs/customs.md
+
+// 退税率表,按海关编码和生效日期
+model RefundRate {
+  id            String   @id @db.Uuid
+  // 可以只写前几位,按写得最长、日期最近的那一条算
+  hsCode        String
+  nameZh        String
+  // 征税率和退税率(%)
+  vatRate       Decimal  @db.Decimal(5, 2)
+  refundRate    Decimal  @db.Decimal(5, 2)
+  effectiveFrom DateTime @db.Date
+  // 法定单位
+  unit1         String   @default("")
+  unit2         String   @default("")
+  // 申报要素要写哪些
+  elements      String   @default("")
+  // 依据,例如公告号
+  basis         String   @default("")
+  remark        String   @default("")
+  active        Boolean  @default(true)
+  version       Int      @default(1)
+  createdById   String?  @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([hsCode, effectiveFrom])
+}
+
+// 只有一行
+model RefundSetting {
+  id            Int      @id @default(1)
+  // TRADER 外贸企业免退税;MANUFACTURER 生产企业免抵退税
+  method        String   @default("TRADER")
+  version       Int      @default(1)
+  updatedByName String   @default("")
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// 订舱单。订舱号、船名、柜号、提单号、船期存在发货单上
+model Booking {
+  id            String    @id @db.Uuid
+  code          String    @unique
+  // DRAFT 询价中;BOOKED 已订舱;VOID 已取消
+  status        String    @default("DRAFT")
+  shipmentId    String    @db.Uuid
+  mode          String
+  containers    Json      @default("[]")
+  supplierId    String?   @db.Uuid
+  // 取消时抄下当时的船务资料,免得重新订舱后看不到原来的
+  logistics     Json?
+  carrier       String    @default("")
+  freightTerm   String
+  blType        String
+  // 当地的钟点,例:2027-03-01 12:00
+  docCutoff     String    @default("")
+  cyCutoff      String    @default("")
+  customsCutoff String    @default("")
+  loadingAt     String    @default("")
+  loadingPlace  String    @default("")
+  remark        String    @default("")
+  internalNote  String    @default("")
+  // 各家货代的报价
+  quotes        Json      @default("[]")
+  bookedOn      DateTime? @db.Date
+  statusNote    String    @default("")
+  version       Int       @default(1)
+  createdById   String?   @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+  shipment      Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  supplier      Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@index([shipmentId])
+  @@index([supplierId])
+  @@index([status])
+}
+
+// 报关单。一张发货单可以拆成几张,例如不同退税率的货分开报关
+model CustomsDeclaration {
+  id                 String            @id @db.Uuid
+  code               String            @unique
+  // DRAFT 准备资料;DECLARED 已申报;RELEASED 已放行;VOID 已作废
+  status             String            @default("DRAFT")
+  shipmentId         String            @db.Uuid
+  shipmentCode       String
+  customerName       String
+  destinationCountry String
+  destinationPort    String            @default("")
+  loadingPort        String            @default("")
+  // 公司抬头
+  seller             Json
+  // 18 位报关单号
+  declarationNo      String            @default("")
+  supplierId         String?           @db.Uuid
+  broker             String            @default("")
+  tradeMode          String
+  refundable         Boolean           @default(true)
+  refundNote         String            @default("")
+  tradeTerm          String
+  exitPort           String            @default("")
+  packageKind        String            @default("")
+  currencyCode       String
+  currencyDecimals   Int
+  baseCurrencyCode   String
+  // 成交总价
+  total              Decimal           @db.Decimal(18, 4)
+  freight            Decimal           @default(0) @db.Decimal(18, 4)
+  insurance          Decimal           @default(0) @db.Decimal(18, 4)
+  // 离岸价和折算的汇率,放行时定下来
+  fob                Decimal           @db.Decimal(18, 4)
+  rate               Decimal?          @db.Decimal(18, 8)
+  fobBase            Decimal?          @db.Decimal(18, 4)
+  declaredOn         DateTime?         @db.Date
+  // 报关单上的出口日期,退税率和期限都按它算
+  exportedOn         DateTime?         @db.Date
+  remark             String            @default("")
+  statusNote         String            @default("")
+  version            Int               @default(1)
+  createdById        String?           @db.Uuid
+  createdByName      String
+  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @db.Timestamptz(3)
+  shipment           Shipment          @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  supplier           Supplier?         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines              DeclarationLine[]
+
+  @@index([shipmentId])
+  @@index([supplierId])
+  @@index([status, exportedOn])
+}
+
+model DeclarationLine {
+  id             String             @id @db.Uuid
+  declarationId  String             @db.Uuid
+  position       Int
+  // 发货单明细。不设外键:报关单作废以后,发货单可以撤回重写
+  shipmentLineId String             @db.Uuid
+  // 哪张销售订单的哪一行,用来找对应的进项发票
+  salesLineId    String             @db.Uuid
+  orderCode      String
+  productId      String             @db.Uuid
+  productCode    String
+  hsCode         String
+  nameZh         String
+  nameEn         String             @default("")
+  spec           String             @default("")
+  elements       String             @default("")
+  quantity       Decimal            @db.Decimal(18, 4)
+  unitCode       String
+  unitPrice      Decimal            @db.Decimal(18, 6)
+  amount         Decimal            @db.Decimal(18, 4)
+  quantity1      Decimal?           @db.Decimal(18, 4)
+  unit1          String             @default("")
+  quantity2      Decimal?           @db.Decimal(18, 4)
+  unit2          String             @default("")
+  cartons        Int?
+  netWeight      Decimal?           @db.Decimal(18, 4)
+  grossWeight    Decimal?           @db.Decimal(18, 4)
+  sourcePlace    String             @default("")
+  // 减掉运费和保费后的离岸价
+  fob            Decimal            @db.Decimal(18, 4)
+  fobBase        Decimal?           @db.Decimal(18, 4)
+  declaration    CustomsDeclaration @relation(fields: [declarationId], references: [id], onDelete: Restrict)
+  product        Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([declarationId])
+  @@index([shipmentLineId])
+  @@index([productId])
+}
+
+// 一票货要办的单证
+model TradeDocument {
+  id            String    @id @db.Uuid
+  shipmentId    String    @db.Uuid
+  type          String
+  // 类型是其他时写名称
+  name          String    @default("")
+  // TODO 没开始;DOING 办理中;GOT 已拿到;SENT 已交客户;SKIP 不需要
+  status        String    @default("TODO")
+  docNo         String    @default("")
+  // 空着就按开船日期算
+  dueOn         DateTime? @db.Date
+  gotOn         DateTime? @db.Date
+  sentOn        DateTime? @db.Date
+  courier       String    @default("")
+  trackingNo    String    @default("")
+  remark        String    @default("")
+  version       Int       @default(1)
+  updatedByName String    @default("")
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+  shipment      Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+
+  @@index([shipmentId])
+  @@index([status])
+}
+
+// 供应商开来的发票
+model TaxInvoice {
+  id               String           @id @db.Uuid
+  invoiceNo        String
+  // SPECIAL 增值税专用发票;IMPORT 海关进口增值税专用缴款书;NORMAL 普通发票
+  kind             String
+  // VALID 有效;VOID 已作废
+  status           String           @default("VALID")
+  date             DateTime         @db.Date
+  supplierId       String           @db.Uuid
+  supplierCode     String
+  supplierName     String
+  baseCurrencyCode String
+  // 不含税金额、税额、价税合计
+  amount           Decimal          @db.Decimal(18, 2)
+  tax              Decimal          @db.Decimal(18, 2)
+  total            Decimal          @db.Decimal(18, 2)
+  // 在税务平台勾选的用途:NONE 还没勾选;REFUND 出口退税;DEDUCT 抵扣
+  usage            String           @default("NONE")
+  usageOn          DateTime?        @db.Date
+  remark           String           @default("")
+  version          Int              @default(1)
+  createdById      String?          @db.Uuid
+  createdByName    String
+  createdAt        DateTime         @default(now()) @db.Timestamptz(3)
+  voidReason       String           @default("")
+  voidedByName     String           @default("")
+  voidedAt         DateTime?        @db.Timestamptz(3)
+  supplier         Supplier         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines            TaxInvoiceLine[]
+
+  @@index([date])
+  @@index([supplierId])
+  @@index([invoiceNo])
+}
+
+model TaxInvoiceLine {
+  id                String     @id @db.Uuid
+  invoiceId         String     @db.Uuid
+  position          Int
+  // 采购单明细。不设外键:采购单变更时可能去掉那一行
+  purchaseLineId    String?    @db.Uuid
+  purchaseOrderCode String     @default("")
+  // 为哪张销售订单买的
+  salesLineId       String?    @db.Uuid
+  productId         String     @db.Uuid
+  productCode       String
+  nameZh            String
+  unitCode          String
+  quantity          Decimal    @db.Decimal(18, 4)
+  amount            Decimal    @db.Decimal(18, 2)
+  taxRate           Decimal    @db.Decimal(5, 2)
+  tax               Decimal    @db.Decimal(18, 2)
+  invoice           TaxInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  product           Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@index([purchaseLineId])
+  @@index([productId])
+}
+
+// 退税申报,一个月可以分几批
+model RefundClaim {
+  id               String            @id @db.Uuid
+  code             String            @unique
+  // DRAFT 草稿;SUBMITTED 已申报;APPROVED 审核通过;REFUNDED 已到账;VOID 已作废
+  status           String            @default("DRAFT")
+  // 当时的退税办法
+  method           String
+  // 所属期,例:2027-01
+  period           String
+  batchNo          String
+  baseCurrencyCode String
+  // 计税依据合计:外贸企业是进项发票的不含税金额,生产企业是离岸价
+  base             Decimal           @db.Decimal(18, 2)
+  // 外贸企业的应退税额;生产企业的免抵退税额
+  amount           Decimal           @db.Decimal(18, 2)
+  // 征退税率不一样、退不回来的部分,要进成本
+  lost             Decimal           @db.Decimal(18, 2)
+  // 生产企业:当期期末留抵税额
+  creditBalance    Decimal           @default(0) @db.Decimal(18, 2)
+  // 应退税额
+  refund           Decimal           @db.Decimal(18, 2)
+  submittedOn      DateTime?         @db.Date
+  approvedOn       DateTime?         @db.Date
+  refundedOn       DateTime?         @db.Date
+  refundedAmount   Decimal?          @db.Decimal(18, 2)
+  // 到账时记进银行账户的那一笔。没有选账户就是空的
+  bankEntryId      String?           @db.Uuid
+  // 备案单证收齐的日期和存放的地方
+  filedOn          DateTime?         @db.Date
+  filedPlace       String            @default("")
+  remark           String            @default("")
+  statusNote       String            @default("")
+  version          Int               @default(1)
+  createdById      String?           @db.Uuid
+  createdByName    String
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+  bankEntry        BankEntry?        @relation(fields: [bankEntryId], references: [id], onDelete: Restrict)
+  lines            RefundClaimLine[]
+
+  @@index([status])
+  @@index([period])
+  @@index([bankEntryId])
+}
+
+model RefundClaimLine {
+  id                BigInt      @id @default(autoincrement())
+  claimId           String      @db.Uuid
+  position          Int
+  // 报关单明细和进项发票明细。不设外键:申报作废以后,报关单可以退回修改
+  declarationId     String      @db.Uuid
+  declarationLineId String      @db.Uuid
+  declarationCode   String
+  declarationNo     String
+  exportedOn        DateTime    @db.Date
+  shipmentCode      String
+  hsCode            String
+  nameZh            String
+  unitCode          String
+  quantity          Decimal     @db.Decimal(18, 4)
+  invoiceLineId     String?     @db.Uuid
+  invoiceNo         String      @default("")
+  invoiceDate       DateTime?   @db.Date
+  supplierName      String      @default("")
+  // 征税率:外贸企业是发票上的税率
+  vatRate           Decimal     @db.Decimal(5, 2)
+  refundRate        Decimal     @db.Decimal(5, 2)
+  base              Decimal     @db.Decimal(18, 2)
+  amount            Decimal     @db.Decimal(18, 2)
+  lost              Decimal     @db.Decimal(18, 2)
+  claim             RefundClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+
+  @@index([claimId])
+  @@index([declarationLineId])
+  @@index([invoiceLineId])
+}
+
 // ───────────── 银行 ─────────────
 
 // 收款、付款以外的银行进出:期初余额、账户之间转账、其他收支。录好只能作废,由触发器保护
@@ -1929,6 +2276,7 @@ model BankEntry {
   voidedAt         DateTime?           @db.Timestamptz(3)
   account          CompanyBankAccount  @relation("from", fields: [accountId], references: [id], onDelete: Restrict)
   toAccount        CompanyBankAccount? @relation("to", fields: [toAccountId], references: [id], onDelete: Restrict)
+  refundClaims     RefundClaim[]
 
   @@index([accountId, date])
   @@index([toAccountId, date])

@@ -1,15 +1,14 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Post, Query } from '@nestjs/common';
 import { BANK_ENTRY_KINDS, CASH_PERMISSIONS, day, id as idField, optionalRef, voidSchema } from '@erp/shared';
 import { z } from 'zod';
-import { toAuditEntry, writeAudit, type Actor } from '../audit.js';
+import { toAuditEntry, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { Db, type Tx } from '../db.js';
 import { D, dayOf, toDate } from '../decimal.js';
 import { AppError, conflict, isUniqueViolation, notFound, parse } from '../errors.js';
 import type { BankEntry, Prisma } from '../generated/prisma/client.js';
-import { checkOpenDate } from '../stock/ledger.js';
 import { ratesToday } from './aging.js';
-import { addEntry } from './bank-entry.js';
+import { addEntry, voidEntry } from './bank-entry.js';
 import { MOVES } from './cash.js';
 import { ReconcileService } from './reconcile.js';
 
@@ -145,15 +144,7 @@ export class BankService {
   async void(actor: Actor, id: string, body: unknown) {
     const { version, reason } = parse(voidSchema, body);
     return this.db.$transaction(async (tx) => {
-      const before = await this.find(tx, id);
-      if (before.status === 'VOID') throw new AppError(422, 'salesStatus');
-      if (before.kind !== 'OPENING') await checkOpenDate(tx, dayOf(before.date)!, 'reason');
-      const { count } = await tx.bankEntry.updateMany({
-        where: { id, version, status: 'VALID' },
-        data: { status: 'VOID', version: { increment: 1 }, voidReason: reason, voidedByName: actor.name, voidedAt: new Date() },
-      });
-      if (count === 0) throw conflict();
-      await writeAudit(tx, actor, { entity: 'bank-entries', entityId: id, label: `${before.code} ${before.bank}`, action: 'VOID', changes: { reason: [null, reason] } });
+      await voidEntry(tx, actor, await this.find(tx, id), version, reason);
       return serialize(await this.find(tx, id));
     });
   }

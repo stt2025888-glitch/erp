@@ -7,6 +7,7 @@ import {
   GlobalOutlined,
   HomeOutlined,
   SafetyCertificateOutlined,
+  SendOutlined,
   SettingOutlined,
   ShoppingCartOutlined,
   TeamOutlined,
@@ -32,6 +33,13 @@ import { ProductionPage } from './production/ProductionPage';
 import { ProductionPrint } from './production/ProductionPrint';
 import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
+import { BookingsPage } from './customs/BookingsPage';
+import { BookingPrint, DeclarationPrint, FilingPrint } from './customs/CustomsPrint';
+import { DeclarationsPage } from './customs/DeclarationsPage';
+import { DocumentsPage as TradeDocumentsPage } from './customs/Documents';
+import { RefundClaimsPage } from './customs/RefundClaimsPage';
+import { RefundTrackingPage } from './customs/RefundTrackingPage';
+import { MissingInvoicesPage, TaxInvoicesPage } from './customs/TaxInvoicesPage';
 import { WorkPage } from './production/WorkPage';
 import { BomPage } from './bom/BomPage';
 import { FollowUpsPage } from './master/FollowUpsPage';
@@ -166,6 +174,20 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     ],
   },
   {
+    group: 'nav.customs',
+    icon: <SendOutlined />,
+    pages: [
+      { key: 'bookings', permission: 'customs.view', element: <BookingsPage /> },
+      { key: 'declarations', permission: 'customs.view', element: <DeclarationsPage /> },
+      { key: 'trade-documents', permission: 'customs.view', element: <TradeDocumentsPage /> },
+      { key: 'tax-invoices', permission: 'taxInvoice.view', element: <TaxInvoicesPage /> },
+      { key: 'missing-invoices', permission: 'taxInvoice.view', element: <MissingInvoicesPage />, inside: 'tax-invoices' },
+      { key: 'refund-tracking', permission: 'refund.view', element: <RefundTrackingPage /> },
+      { key: 'refund-claims', permission: 'refund.view', element: <RefundClaimsPage /> },
+      master('refund-rates'),
+    ],
+  },
+  {
     group: 'nav.finance',
     icon: <AccountBookOutlined />,
     pages: [
@@ -254,6 +276,9 @@ export function Root() {
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
       <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />
       <Route path="/print/customer-returns/:id" element={<CreditNotePrint />} />
+      <Route path="/print/bookings/:id" element={<BookingPrint />} />
+      <Route path="/print/declarations/:id" element={<DeclarationPrint />} />
+      <Route path="/print/refund-claims/:id" element={<FilingPrint />} />
       <Route path="/print/catalog" element={<CatalogPrint />} />
       <Route path="/print/statement/:id" element={<StatementPrint />} />
       <Route path="/print/supplier-statement/:id" element={<SupplierStatementPrint />} />
@@ -284,6 +309,8 @@ function Shell() {
   const current = group?.pages.find(isCurrent);
   useEffect(() => {
     document.title = `${t(current?.key ?? 'nav.home')} · ${t('app.name')}`;
+    // 手机上页面多、放不下时,把当前这一页移到看得见的地方
+    document.querySelector('.topbar-pages [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [current, t]);
 
   const changeLocale = async () => {
