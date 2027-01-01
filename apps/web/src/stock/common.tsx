@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Input, Modal, Select, Form, DatePicker } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -113,6 +113,14 @@ export function SerialInput({
   const { t } = useI18n();
   const [text, setText] = useState(() => shortSerials(value ?? []).join('\n'));
   const [error, setError] = useState('');
+  // 扫码从外面加进来的序列号,也要显示在框里
+  useEffect(() => {
+    const parsed = parseSerials(text);
+    if (value?.length && !('serials' in parsed && parsed.serials.join() === value.join())) {
+      setText(shortSerials(value).join('\n'));
+      setError('');
+    }
+  }, [value]);
   return (
     <>
       <Input.TextArea

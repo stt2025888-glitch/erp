@@ -233,3 +233,36 @@ describe('保护', () => {
     expect((await sales.post('/stock/documents', doc('IN', [{ productId: randomUUID(), locationId: locationA, quantity: '1' }]))).status).toBe(403);
   });
 });
+
+describe('扫码', () => {
+  const scan = async (code: string, client = warehouse) => {
+    const res = await client.get(`/stock/scan?${new URLSearchParams({ code })}`);
+    return res.status === 200 ? [res.body.product?.code ?? `${res.body.location.warehouse.code}/${res.body.location.code}`, res.body.batchNo, res.body.serialNo] : [res.status, res.body.code];
+  };
+  it('认得自己的标签、产品条码、批次、序列号和仓位', async () => {
+    const batched = await ctx.boss.make('products', product({ trackBatch: true, barcode: '6900000000017' }));
+    const numbered = await ctx.boss.make('products', product({ trackSerial: true }));
+    await post(warehouse, 'IN', [
+      { productId: batched.id, locationId: locationA, quantity: '5', batchNo: 'SCAN-LOT' },
+      { productId: numbered.id, locationId: locationA, serials: ['SCAN-SN-1'] },
+    ]);
+    expect(await scan(`${batched.code.toLowerCase()}|SCAN-LOT`)).toEqual([batched.code, 'SCAN-LOT', '']);
+    expect(await scan(batched.code)).toEqual([batched.code, '', '']);
+    expect(await scan('6900000000017')).toEqual([batched.code, '', '']);
+    expect(await scan('scan-lot')).toEqual([batched.code, 'SCAN-LOT', '']);
+    expect((await warehouse.get(`/stock/products?${new URLSearchParams({ q: `${batched.code}|SCAN-LOT` })}`)).body.items.map((i: Json) => i.code)).toEqual([batched.code]);
+    expect(await scan('SCAN-SN-1')).toEqual([numbered.code, '', 'SCAN-SN-1']);
+    expect(await scan('@WH1/A-01')).toEqual(['WH1/A-01', undefined, undefined]);
+    expect(await scan('nothing')).toEqual([404, 'scanUnknown']);
+  });
+
+  it('分不出是哪一个就说清楚,不乱猜;看不到库存的不能扫', async () => {
+    const w = await ctx.boss.make('warehouses', { code: 'WH9', nameZh: '分仓' });
+    await ctx.boss.make('locations', { warehouseId: w.id, code: 'A-01' });
+    expect(await scan('a-01')).toEqual([422, 'scanMany']);
+    expect(await scan('@WH9/A-01')).toEqual(['WH9/A-01', undefined, undefined]);
+    for (const _ of [1, 2]) await ctx.boss.make('products', product({ barcode: '6900000000024' }));
+    expect(await scan('6900000000024')).toEqual([422, 'scanMany']);
+    expect((await (await ctx.as('ENGINEER')).get('/stock/scan?code=x')).status).toBe(403);
+  });
+});

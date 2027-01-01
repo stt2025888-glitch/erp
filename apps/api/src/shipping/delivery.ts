@@ -73,7 +73,7 @@ export class DeliveryService {
     if (!idField().safeParse(id).success) throw notFound();
     const s = await this.db.shipment.findUnique({
       where: { id },
-      include: { lines: { orderBy: { position: 'asc' }, include: { product: { select: productOption } } } },
+      include: { lines: { orderBy: { position: 'asc' }, include: { product: { select: { ...productOption, qtyPerCarton: true } } } } },
     });
     if (!s || !['READY', 'SHIPPED'].includes(s.status)) throw notFound();
     return {
@@ -96,10 +96,13 @@ export class DeliveryService {
         nameEn: l.nameEn,
         spec: l.spec,
         unitCode: l.unitCode,
-        product: l.product,
+        product: { ...l.product, qtyPerCarton: l.product.qtyPerCarton?.toFixed() ?? null },
         quantity: l.quantity.toFixed(),
         cartons: l.cartons,
+        grossWeight: l.grossWeight?.toFixed() ?? null,
+        netWeight: l.netWeight?.toFixed() ?? null,
         orderCode: l.orderCode,
+        customerRef: l.customerRef,
         remark: l.remark,
       })),
     };

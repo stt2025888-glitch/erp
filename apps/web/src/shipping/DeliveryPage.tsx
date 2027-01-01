@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { DeleteOutlined } from '@ant-design/icons';
+import { useRef, useState } from 'react';
+import { DeleteOutlined, QrcodeOutlined } from '@ant-design/icons';
 import { Button, Col, Drawer, Form, Input, Result, Row as GridRow, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { shipSchema } from '@erp/shared';
 import { api, newId, type Row } from '../api';
 import { FailureAlert, useSubmit } from '../forms';
@@ -10,6 +11,7 @@ import { ListPage, OpenLink } from '../ListPage';
 import { DateItem, localToday } from '../sales/common';
 import { Quantity, ReasonModal } from '../stock/common';
 import { PickFields } from '../stock/Pick';
+import { moveTo, pickInto, ScanBar, ScannedIndex, useStockOf, type Hit } from '../stock/Scan';
 import { SourceDocuments } from '../stock/SourceDocuments';
 import { grouped, Info, TitleCell } from '../ui';
 import { ShipmentStatusTag } from './common';
@@ -83,6 +85,11 @@ function DeliveryDrawer({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="drawer-foot">
           <div className="first" />
           <Button onClick={onClose}>{t('act.close')}</Button>
+          {row && (
+            <Link to={`/labels?kind=CARTON&shipment=${id}`}>
+              <Button icon={<QrcodeOutlined />}>{t('label.kind.CARTON')}</Button>
+            </Link>
+          )}
           {row?.status === 'READY' && (
             <Button type="primary" onClick={() => setPosting(true)}>
               {t('delivery.ship')}
@@ -161,6 +168,26 @@ export function ShipForm({ shipment, url, title, optional, onClose }: { shipment
   const { submit, busy, failure, clearErrors } = useSubmit(form);
   const lines: Row[] = Form.useWatch('lines', { form, preserve: true }) ?? [];
   const lineOf = (lineId?: string): Row | undefined => shipment.lines.find((l: Row) => l.id === lineId);
+  const stockOf = useStockOf();
+  const last = useRef<number | null>(null);
+  const scan = async (hit: Hit) => {
+    const rows: Row[] = form.getFieldValue('lines') ?? [];
+    if (hit.kind === 'LOCATION') {
+      const row = last.current === null ? undefined : rows[last.current];
+      if (!row) return 'scanProductFirst';
+      const moved = moveTo(row, await stockOf(lineOf(row.lineId)!.productId, true), hit.location.id);
+      if (!moved) return 'scanNoStock';
+      form.setFieldValue(['lines', last.current!], moved);
+      return null;
+    }
+    const mine = (r: Row) => lineOf(r?.lineId)?.productId === hit.product.id;
+    const result = pickInto(rows, mine, hit, await stockOf(hit.product.id, true), { lineId: rows.find(mine)?.lineId, serials: [] });
+    if ('error' in result) return result.error;
+    form.setFieldValue('lines', result.rows);
+    last.current = result.at;
+    return null;
+  };
+  const checked = lines.filter((l) => l?.scanned).length;
   const save = async () => {
     const input = { ...form.getFieldsValue(true), id };
     if (await submit(shipSchema, input, () => api('POST', url, input))) onClose();
@@ -214,7 +241,11 @@ export function ShipForm({ shipment, url, title, optional, onClose }: { shipment
           </GridRow>
         </section>
         <section className="form-card">
-          <h2>{t('stock.lines')}</h2>
+          <h2>
+            {t('stock.lines')}
+            {checked > 0 && <small className="muted"> {t('scan.checked', { n: checked, all: lines.length })}</small>}
+          </h2>
+          <ScanBar onScan={scan} hint={t('scan.checkHint')} />
           <Form.List name="lines">
             {(rows, { add, remove }, { errors }) => (
               <>
@@ -224,7 +255,7 @@ export function ShipForm({ shipment, url, title, optional, onClose }: { shipment
                   const several = lines.filter((l) => l?.lineId === line?.id).length > 1;
                   return (
                     <div className="stock-line" key={r.key}>
-                      <span className="muted num index">{i + 1}</span>
+                      <ScannedIndex n={i + 1} scanned={lines[r.name]?.scanned} />
                       <div className="cells">
                         {line && (
                           <div className="cell fixed" style={{ flex: '2 1 240px' }}>
@@ -244,7 +275,10 @@ export function ShipForm({ shipment, url, title, optional, onClose }: { shipment
                           )}
                         </PickFields>
                         <div className="cell" style={{ flex: '0 0 auto', paddingTop: 24 }}>
-                          <Button type="link" title={t('delivery.splitHint')} onClick={() => add({ lineId: line?.id, serials: [] }, r.name + 1)}>
+                          <Button type="link" title={t('delivery.splitHint')} onClick={() => {
+                              add({ lineId: line?.id, serials: [] }, r.name + 1);
+                              last.current = null;
+                            }}>
                             {t('delivery.split')}
                           </Button>
                         </div>

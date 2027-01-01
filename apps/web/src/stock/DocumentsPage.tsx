@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DownOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
+import { DownOutlined, PlusOutlined, PrinterOutlined, QrcodeOutlined } from '@ant-design/icons';
 import { Alert, Button, Drawer, Dropdown, Result, Select, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -124,6 +124,11 @@ export function DocumentDrawer({ id, onOpen, onClose }: { id: string; onOpen: (i
             )}
           </div>
           <Button onClick={onClose}>{t('act.close')}</Button>
+          {row && row.kind !== 'REVALUE' && (
+            <Link to={`/labels?document=${id}`}>
+              <Button icon={<QrcodeOutlined />}>{t('label.make')}</Button>
+            </Link>
+          )}
           {row && canPrintStock(row.kind) && (
             <Button icon={<PrinterOutlined />} href={`/print/stock-documents/${id}`} target="_blank">
               {t('sales.print')}
