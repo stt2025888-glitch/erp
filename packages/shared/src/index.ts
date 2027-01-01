@@ -10,6 +10,7 @@ export * from './samples.js';
 export * from './inquiries.js';
 export * from './quality.js';
 export * from './stock.js';
+export * from './scan.js';
 export * from './purchase.js';
 export * from './shipping.js';
 export * from './returns.js';

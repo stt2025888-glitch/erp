@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { App, Button, Col, Drawer, Form, Input, InputNumber, Row as GridRow, Table } from 'antd';
 import { stockDocumentSchema, type ManualStockKind } from '@erp/shared';
@@ -9,6 +9,7 @@ import { DateItem, localToday } from '../sales/common';
 import { TitleCell } from '../ui';
 import { BatchStatusTag, groupBalances, LocationSelect, Quantity, SerialInput, StockProductSelect, useBalances, type StockProduct } from './common';
 import { PickFields } from './Pick';
+import { addInto, moveTo, plusOne, ScanBar, useStockOf, type Hit } from './Scan';
 
 export type FormKind = Exclude<ManualStockKind, 'REVALUE'>;
 
@@ -106,6 +107,27 @@ function Lines({ kind, known, onKnown }: { kind: 'IN' | 'OUT' | 'TRANSFER'; know
   const showCost = useCan()('stock.cost') && kind === 'IN';
   const lines: Row[] = Form.useWatch('lines') ?? [];
   const productOf = (index: number) => known[lines[index]?.productId];
+  const stockOf = useStockOf();
+  const last = useRef<number | null>(null);
+  const scan = async (hit: Hit) => {
+    const rows: Row[] = form.getFieldValue('lines') ?? [];
+    if (hit.kind === 'LOCATION') {
+      // 仓位算给刚扫的那一行
+      const at = last.current ?? rows.length - 1;
+      if (!rows[at]?.productId) return 'scanProductFirst';
+      const key = kind === 'TRANSFER' ? 'toLocationId' : 'locationId';
+      const moved = kind === 'OUT' ? moveTo(rows[at], await stockOf(rows[at].productId), hit.location.id) : { ...rows[at], [key]: hit.location.id };
+      if (!moved) return 'scanNoStock';
+      form.setFieldValue(['lines', at], moved);
+      return null;
+    }
+    const result = addInto(rows, hit, kind === 'IN' ? null : await stockOf(hit.product.id));
+    if ('error' in result) return result.error;
+    onKnown(hit.product);
+    form.setFieldValue('lines', result.rows);
+    last.current = result.at;
+    return null;
+  };
   /** 换产品时清掉旧的仓位、批次和数量 */
   const pick = (index: number, p: StockProduct) => {
     onKnown(p);
@@ -128,6 +150,7 @@ function Lines({ kind, known, onKnown }: { kind: 'IN' | 'OUT' | 'TRANSFER'; know
     <Form.List name="lines">
       {(rows, { add, remove }, { errors }) => (
         <>
+          <ScanBar onScan={scan} hint={t('scan.addHint')} />
           <div className="stock-lines">
             {rows.map((r, i) => {
               const p = productOf(r.name);
@@ -188,7 +211,10 @@ function Lines({ kind, known, onKnown }: { kind: 'IN' | 'OUT' | 'TRANSFER'; know
                     )}
                     {cell('f.remark', <Form.Item name={[r.name, 'remark']}><Input aria-label={t('f.remark')} /></Form.Item>)}
                   </div>
-                  <Button type="text" icon={<DeleteOutlined />} aria-label={t('act.remove')} title={t('act.remove')} onClick={() => remove(r.name)} />
+                  <Button type="text" icon={<DeleteOutlined />} aria-label={t('act.remove')} title={t('act.remove')} onClick={() => {
+                    remove(r.name);
+                    last.current = null;
+                  }} />
                 </div>
               );
             })}
@@ -247,9 +273,12 @@ function CountLines({ known, onKnown }: { known: Record<string, StockProduct>; o
   const lines: Row[] = Form.useWatch('lines', { form, preserve: true }) ?? [];
   const balances = useBalances(place ? { locationId: place } : null).data;
   const [loaded, setLoaded] = useState('');
+  // 这次盘点扫过的行:第一次扫从 1 开始数,后面每扫一次加 1
+  const counted = useRef(new Set<string>());
   useEffect(() => {
     if (!balances || !place || loaded === place) return;
     setLoaded(place);
+    counted.current.clear();
     form.setFieldValue(
       'lines',
       groupBalances(balances).map((b) => {
@@ -268,11 +297,33 @@ function CountLines({ known, onKnown }: { known: Record<string, StockProduct>; o
       }),
     );
   }, [balances, place, loaded]);
-  if (!place) return <p className="muted">{t('stock.countPick')}</p>;
-
   const different = (l?: Row) =>
     l && (l.trackSerial ? countLines([l]).length > 0 : l.quantity !== undefined && Number(l.quantity) !== Number(l.expected));
-  return (
+  const scan = (hit: Hit) => {
+    if (hit.kind === 'LOCATION') {
+      if (place && place !== hit.location.id && lines.some(different)) return 'scanSaveFirst';
+      form.setFieldValue('place', hit.location.id);
+      return null;
+    }
+    if (!place) return 'scanPlaceFirst';
+    const { product: p, batchNo, serialNo } = hit;
+    if (p.trackSerial && !serialNo) return 'scanNeedSerial';
+    const rows: Row[] = form.getFieldValue('lines') ?? [];
+    const mine = rows.flatMap((r, i) => (r?.productId === p.id && (serialNo ? (r.serials ?? []).concat(r.before ?? []).includes(serialNo) || !p.trackBatch || r.batchNo === batchNo : !batchNo || r.batchNo === batchNo) ? [i] : []));
+    if (mine.length > 1) return 'scanNeedBatch';
+    onKnown(p);
+    const at = mine[0] ?? rows.length;
+    const row: Row = rows[at] ?? { found: true, locationId: place, expected: '0', before: [], productId: p.id, batchNo: batchNo || undefined, trackSerial: p.trackSerial };
+    const key = `${p.id}|${row.batchNo ?? ''}`;
+    const first = !counted.current.has(key);
+    const before: string[] = first ? [] : (row.serials ?? []);
+    if (serialNo && before.includes(serialNo)) return 'scanTwice';
+    counted.current.add(key);
+    const next = serialNo ? { ...row, serials: [...before, serialNo] } : { ...row, quantity: plusOne(first ? null : row.quantity) };
+    form.setFieldValue('lines', rows.length > at ? rows.map((r, i) => (i === at ? next : r)) : [...rows, next]);
+    return null;
+  };
+  const table = (
     <Form.List name="lines">
       {(rows, { add, remove }, { errors }) => (
         <>
@@ -384,5 +435,11 @@ function CountLines({ known, onKnown }: { known: Record<string, StockProduct>; o
         </>
       )}
     </Form.List>
+  );
+  return (
+    <>
+      <ScanBar onScan={scan} hint={t('scan.countHint')} />
+      {place ? table : <p className="muted">{t('stock.countPick')}</p>}
+    </>
   );
 }
