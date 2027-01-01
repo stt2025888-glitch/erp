@@ -246,6 +246,13 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     label: (row) => `${row.currencyCode}/${row.baseCurrencyCode} ${row.date}`,
   },
 
+  'refund-rates': {
+    model: 'refundRate',
+    search: ['hsCode', 'nameZh', 'basis', 'remark'],
+    orderBy: [{ hsCode: 'asc' }, { effectiveFrom: 'desc' }],
+    label: (row) => `${row.hsCode} ${row.nameZh} ${row.effectiveFrom}`,
+  },
+
   currencies: {
     model: 'currency',
     search: ['code', 'nameZh', 'nameEn'],

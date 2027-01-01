@@ -39,6 +39,10 @@ const UNIQUE_FIELDS: [string, string][] = [
   ['ExchangeRate_active_day', 'date'],
   ['Customer_name_country', 'name'],
   ['Supplier_name_country', 'name'],
+  ['RefundRate_active_day', 'effectiveFrom'],
+  ['Booking_live_shipment', 'shipmentId'],
+  ['CustomsDeclaration_live_no', 'declarationNo'],
+  ['TaxInvoice_valid_no', 'invoiceNo'],
   ['username', 'username'],
 ];
 

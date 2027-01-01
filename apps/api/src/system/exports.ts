@@ -3,6 +3,9 @@ import { can, CASH_PERMISSIONS, EXPORT_MAX, EXPORTS, type ExportName } from '@er
 import { z } from 'zod';
 import { writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { DeclarationsService } from '../customs/declarations.js';
+import { RefundsService } from '../customs/refunds.js';
+import { TaxInvoicesService } from '../customs/tax-invoices.js';
 import { Db } from '../db.js';
 import { AppError, forbidden, notFound, parse } from '../errors.js';
 import { MasterService } from '../master/master.service.js';
@@ -38,6 +41,9 @@ export class ExportsService {
     private readonly expenses: ExpensesService,
     private readonly profit: ProfitService,
     private readonly cash: CashService,
+    private readonly declarations: DeclarationsService,
+    private readonly taxInvoices: TaxInvoicesService,
+    private readonly refunds: RefundsService,
   ) {}
 
   async run(actor: Actor, what: string, body: unknown) {
@@ -114,6 +120,18 @@ export class ExportsService {
       case 'cash-flow':
         if (!CASH_PERMISSIONS.every((p) => can(actor.permissions, p))) throw forbidden();
         return this.cash.list(filters, take);
+      case 'declarations':
+        if (!can(actor.permissions, 'customs.view')) throw forbidden();
+        return this.declarations.list(actor, filters, take);
+      case 'tax-invoices':
+        if (!can(actor.permissions, 'taxInvoice.view')) throw forbidden();
+        return this.taxInvoices.list(filters, take);
+      case 'refund-tracking':
+        if (!can(actor.permissions, 'refund.view')) throw forbidden();
+        return this.refunds.track(filters, take);
+      case 'refund-claims':
+        if (!can(actor.permissions, 'refund.view')) throw forbidden();
+        return this.refunds.list(filters, take);
       default:
         return this.master.list(name, actor, filters, take);
     }

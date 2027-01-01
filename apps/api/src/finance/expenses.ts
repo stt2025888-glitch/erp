@@ -166,7 +166,7 @@ export class ExpensesService {
 
   async create(actor: Actor, body: unknown) {
     const { id } = parse(newIdInput, body);
-    const input = parse(expenseSchema, body);
+    parse(expenseSchema, body);
     const existing = async () => {
       const row = await this.db.expense.findUnique({ where: { id }, include: full });
       if (row && row.createdById !== actor.id) throw conflict();
@@ -175,70 +175,74 @@ export class ExpensesService {
     const created = await existing();
     if (created) return created;
     try {
-      return await this.db.$transaction(async (tx) => {
-        await checkOpenDate(tx, input.date);
-        await lockBaseCurrency(tx);
-        const company = await tx.company.findUniqueOrThrow({ where: { id: 1 }, include: { baseCurrency: true } });
-        const currency = await tx.currency.findUnique({ where: { code: input.currencyCode } });
-        if (!currency) throw fieldError('currencyCode', 'reference');
-        if (!hasScale(input.amount, currency.decimals)) throw fieldError('amount', 'scale');
-        const supplier = input.supplierId ? await tx.supplier.findUnique({ where: { id: input.supplierId } }) : null;
-        if (input.supplierId && !supplier) throw fieldError('supplierId', 'reference');
-        if (supplier && !supplier.active) throw fieldError('supplierId', 'referenceInactive');
-        const shipment = input.shipmentId ? await tx.shipment.findUnique({ where: { id: input.shipmentId } }) : null;
-        if (input.shipmentId && !['READY', 'SHIPPED'].includes(shipment?.status ?? '')) throw fieldError('shipmentId', 'reference');
-        const order = input.orderId ? await tx.salesDocument.findFirst({ where: { id: input.orderId, kind: 'ORDER' } }) : null;
-        if (input.orderId && !['EFFECTIVE', 'DONE'].includes(order?.status ?? '')) throw fieldError('orderId', 'reference');
-        const operation = input.operationId ? await tx.productionOperation.findFirst({ where: { id: input.operationId, type: 'OUTSOURCED' }, include: { order: true } }) : null;
-        if (input.operationId && !['EFFECTIVE', 'DONE'].includes(operation?.order.status ?? '')) throw fieldError('operationId', 'reference');
-        if (operation?.supplierId && operation.supplierId !== input.supplierId) throw fieldError('supplierId', 'expenseSupplier');
-        const rate = input.currencyCode === company.baseCurrencyCode ? '1' : (input.rate ?? (await findRate(tx, input.currencyCode, company.baseCurrencyCode, input.date)).rate);
-        if (rate === null) throw fieldError('rate', 'rateMissing');
-        const baseAmount = new D(input.amount).times(rate).toDecimalPlaces(company.baseCurrency.decimals);
-        if (!fitsAmount(baseAmount.toFixed())) throw new AppError(422, 'salesTooLarge');
-        const code = await nextCode(tx, 'EX', input.date);
-        const payeeName = supplier?.name ?? input.payeeName;
-        const targetCode = shipment?.code ?? order?.code ?? operation?.order.code ?? '';
-        const row = await tx.expense.create({
-          data: {
-            ...input,
-            id,
-            code,
-            date: toDate(input.date),
-            dueDate: input.dueDate ? toDate(input.dueDate) : null,
-            payeeName,
-            baseCurrencyCode: company.baseCurrencyCode,
-            rate,
-            baseAmount,
-            targetCode,
-            createdById: actor.id,
-            createdByName: actor.name,
-          },
-          include: full,
-        });
-        await writeAudit(tx, actor, {
-          entity: 'expenses',
-          entityId: id,
-          label: `${code} ${payeeName}`,
-          action: 'CREATE',
-          changes: {
-            date: [null, input.date],
-            expenseType: [null, input.type],
-            amount: [null, `${input.amount} ${input.currencyCode}`],
-            rate: [null, rate],
-            ...(targetCode && { expenseTarget: [null, targetCode] }),
-            ...(input.dueDate && { dueDate: [null, input.dueDate] }),
-            ...(input.reference && { reference: [null, input.reference] }),
-            ...(input.remark && { remark: [null, input.remark] }),
-          },
-        });
-        return serialize(row);
-      });
+      return await this.db.$transaction((tx) => this.insert(tx, actor, id, body));
     } catch (e) {
       const row = isUniqueViolation(e) ? await existing() : null;
       if (row) return row;
       throw e;
     }
+  }
+
+  /** 在已有的事务里登记一笔费用。货代账单一次录几笔也用它 */
+  async insert(tx: Tx, actor: Actor, id: string, body: unknown) {
+    const input = parse(expenseSchema, body);
+    await checkOpenDate(tx, input.date);
+    await lockBaseCurrency(tx);
+    const company = await tx.company.findUniqueOrThrow({ where: { id: 1 }, include: { baseCurrency: true } });
+    const currency = await tx.currency.findUnique({ where: { code: input.currencyCode } });
+    if (!currency) throw fieldError('currencyCode', 'reference');
+    if (!hasScale(input.amount, currency.decimals)) throw fieldError('amount', 'scale');
+    const supplier = input.supplierId ? await tx.supplier.findUnique({ where: { id: input.supplierId } }) : null;
+    if (input.supplierId && !supplier) throw fieldError('supplierId', 'reference');
+    if (supplier && !supplier.active) throw fieldError('supplierId', 'referenceInactive');
+    const shipment = input.shipmentId ? await tx.shipment.findUnique({ where: { id: input.shipmentId } }) : null;
+    if (input.shipmentId && !['READY', 'SHIPPED'].includes(shipment?.status ?? '')) throw fieldError('shipmentId', 'reference');
+    const order = input.orderId ? await tx.salesDocument.findFirst({ where: { id: input.orderId, kind: 'ORDER' } }) : null;
+    if (input.orderId && !['EFFECTIVE', 'DONE'].includes(order?.status ?? '')) throw fieldError('orderId', 'reference');
+    const operation = input.operationId ? await tx.productionOperation.findFirst({ where: { id: input.operationId, type: 'OUTSOURCED' }, include: { order: true } }) : null;
+    if (input.operationId && !['EFFECTIVE', 'DONE'].includes(operation?.order.status ?? '')) throw fieldError('operationId', 'reference');
+    if (operation?.supplierId && operation.supplierId !== input.supplierId) throw fieldError('supplierId', 'expenseSupplier');
+    const rate = input.currencyCode === company.baseCurrencyCode ? '1' : (input.rate ?? (await findRate(tx, input.currencyCode, company.baseCurrencyCode, input.date)).rate);
+    if (rate === null) throw fieldError('rate', 'rateMissing');
+    const baseAmount = new D(input.amount).times(rate).toDecimalPlaces(company.baseCurrency.decimals);
+    if (!fitsAmount(baseAmount.toFixed())) throw new AppError(422, 'salesTooLarge');
+    const code = await nextCode(tx, 'EX', input.date);
+    const payeeName = supplier?.name ?? input.payeeName;
+    const targetCode = shipment?.code ?? order?.code ?? operation?.order.code ?? '';
+    const row = await tx.expense.create({
+      data: {
+        ...input,
+        id,
+        code,
+        date: toDate(input.date),
+        dueDate: input.dueDate ? toDate(input.dueDate) : null,
+        payeeName,
+        baseCurrencyCode: company.baseCurrencyCode,
+        rate,
+        baseAmount,
+        targetCode,
+        createdById: actor.id,
+        createdByName: actor.name,
+      },
+      include: full,
+    });
+    await writeAudit(tx, actor, {
+      entity: 'expenses',
+      entityId: id,
+      label: `${code} ${payeeName}`,
+      action: 'CREATE',
+      changes: {
+        date: [null, input.date],
+        expenseType: [null, input.type],
+        amount: [null, `${input.amount} ${input.currencyCode}`],
+        rate: [null, rate],
+        ...(targetCode && { expenseTarget: [null, targetCode] }),
+        ...(input.dueDate && { dueDate: [null, input.dueDate] }),
+        ...(input.reference && { reference: [null, input.reference] }),
+        ...(input.remark && { remark: [null, input.remark] }),
+      },
+    });
+    return serialize(row);
   }
 
   async void(actor: Actor, id: string, body: unknown) {

@@ -10,6 +10,12 @@ import { AuthGuard } from './auth/auth.guard.js';
 import { AuthService } from './auth/auth.service.js';
 import { BomController, BomService } from './bom/bom.js';
 import { config } from './config.js';
+import { BookingsController, BookingsService } from './customs/bookings.js';
+import { CustomsController, CustomsService } from './customs/common.js';
+import { DeclarationsController, DeclarationsService } from './customs/declarations.js';
+import { DocumentsController, DocumentsService } from './customs/documents.js';
+import { RefundsController, RefundsService } from './customs/refunds.js';
+import { TaxInvoicesController, TaxInvoicesService } from './customs/tax-invoices.js';
 import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
 import { ExpensesController, ExpensesService } from './finance/expenses.js';
@@ -51,6 +57,12 @@ import { QueriesController } from './system/queries.js';
 
 @Module({
   controllers: [
+    BookingsController,
+    CustomsController,
+    DeclarationsController,
+    DocumentsController,
+    RefundsController,
+    TaxInvoicesController,
     AuthController,
     CompanyController,
     CompanyImagesController,
@@ -92,6 +104,12 @@ import { QueriesController } from './system/queries.js';
     CashController,
   ],
   providers: [
+    BookingsService,
+    CustomsService,
+    DeclarationsService,
+    DocumentsService,
+    RefundsService,
+    TaxInvoicesService,
     Db,
     AuthService,
     CompanyService,

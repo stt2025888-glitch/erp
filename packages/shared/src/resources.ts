@@ -243,6 +243,26 @@ export const RESOURCES = {
     codePrefix: null,
     schema: z.object({ code: code(), nameZh: text(50), nameEn: text(50), remark: optionalText(200) }),
   },
+  'refund-rates': {
+    permission: 'refundRate',
+    codePrefix: null,
+    schema: z
+      .object({
+        /** 可以只写前几位:税率按写得最长、日期最近的那一条 */
+        hsCode: z.string({ error: 'required' }).trim().min(1, 'required').regex(/^\d{4,13}$/, 'hsCodePrefix'),
+        nameZh: text(200),
+        vatRate: decimal(5, 2).refine((v) => compareDecimal(v, '100') <= 0, 'range'),
+        refundRate: decimal(5, 2),
+        /** 以报关单上的出口日期为准 */
+        effectiveFrom: day(),
+        unit1: optionalText(20),
+        unit2: optionalText(20),
+        elements: optionalText(1000),
+        basis: optionalText(200),
+        remark: optionalText(1000),
+      })
+      .refine((v) => compareDecimal(v.refundRate, v.vatRate) <= 0, { path: ['refundRate'], error: 'refundAboveVat' }),
+  },
   departments: {
     permission: 'user',
     codePrefix: null,
