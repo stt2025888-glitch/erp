@@ -5,7 +5,7 @@ import { Db } from '../db.js';
 import { D, dayOf, sum, toDate } from '../decimal.js';
 import { ReceiptsService } from '../sales/receipts.js';
 import { payableExpenses, payableOrders } from './payables.js';
-import { MONEY } from './profit.js';
+import { MONEY, PAID_EXCHANGE } from './profit.js';
 
 // 经营概况:最近 12 个月出货赚了多少,钱在哪里。规则见 docs/finance.md
 
@@ -14,7 +14,8 @@ const SLOW_DAYS = 90;
 type Part = 'revenue' | 'cost' | 'direct' | 'exchange';
 interface PartRow {
   month: string;
-  customerId: string;
+  /** 没有算到哪张订单上的汇兑,没有客户 */
+  customerId: string | null;
   part: Part;
   amount: D;
 }
@@ -73,7 +74,7 @@ export class OverviewService {
       return { revenue: money(revenue), cost: money(cost), direct: money(direct), general: money(other), exchange: money(exchange), profit: money(profit), percent: percent(profit, revenue) };
     };
     const at = (rows: { month: string; amount: D }[], month: string) => new D(rows.find((r) => r.month === month)?.amount ?? 0);
-    const ids = [...new Set(parts.map((p) => p.customerId))];
+    const ids = [...new Set(parts.flatMap((p) => p.customerId ?? []))];
     const names = new Map((await this.db.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]));
     const owed = new Map<string, { amount: D; overdue: D }>();
     for (const p of [...orders, ...expenses]) {
@@ -130,6 +131,8 @@ export class OverviewService {
         SELECT date, "customerId", 'direct', fee FROM (${MONEY}) m
         UNION ALL
         SELECT date, "customerId", 'exchange', exchange FROM (${MONEY}) m
+        UNION ALL
+        SELECT p.date, o."customerId", 'exchange', p.exchange FROM (${PAID_EXCHANGE}) p LEFT JOIN "SalesDocument" o ON o.id = p."orderId"
       ) x WHERE day >= ${from} GROUP BY 1, 2, 3`;
   }
 

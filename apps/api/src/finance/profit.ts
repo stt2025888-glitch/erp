@@ -37,6 +37,26 @@ export const MONEY = Prisma.sql`
   SELECT r."documentId", d."customerId", r.date, r."bankFee" * r.rate, r.amount * d.rate - r."baseAmount"
     FROM "SalesRefund" r JOIN "SalesDocument" d ON d.id = r."documentId" WHERE r.status = 'VALID'`;
 
+/**
+ * 付外币时,付款的汇率和货物、费用入账时的汇率不一样,差的那部分,本位币。付少了是赚。
+ * 采购单专门为某张销售订单买的那几行,按金额比例算给那张订单;费用跟着它挂的订单或发货单;其余的 orderId 是空的,只进经营概况。
+ */
+export const PAID_EXCHANGE = Prisma.sql`
+  SELECT p.date, COALESCE(bought."documentId", e."orderId", sent."orderId") AS "orderId",
+    l.amount * (COALESCE(o.rate, e.rate) - p.rate) * COALESCE(bought.share, sent.share, 1) AS exchange
+  FROM "Payment" p JOIN "PaymentLine" l ON l."paymentId" = p.id
+  LEFT JOIN "PurchaseOrder" o ON o.id = l."purchaseOrderId"
+  LEFT JOIN "Expense" e ON e.id = l."expenseId"
+  LEFT JOIN LATERAL (
+    SELECT s."documentId", COALESCE(x.amount / NULLIF(sum(x.amount) OVER (), 0), 1.0 / count(*) OVER ()) AS share
+    FROM "PurchaseLine" x LEFT JOIN "SalesLine" s ON s.id = x."salesLineId" WHERE x."orderId" = o.id
+  ) bought ON true
+  LEFT JOIN LATERAL (
+    SELECT x."orderId", COALESCE(x.amount * x.rate / NULLIF(sum(x.amount * x.rate) OVER (), 0), 1.0 / count(*) OVER ()) AS share
+    FROM "ShipmentLine" x WHERE x."shipmentId" = e."shipmentId"
+  ) sent ON true
+  WHERE p.status = 'VALID' AND COALESCE(o.rate, e.rate) <> p.rate`;
+
 @Injectable()
 export class ProfitService {
   constructor(private readonly db: Db) {}
@@ -44,7 +64,8 @@ export class ProfitService {
   /**
    * 按订单算利润,只算已经出货的部分,全部是本位币:
    * 收入是发货单金额减去退货和扣款,成本是出库时的库存成本减去退回来的,费用是直接挂在订单上的,加上发货单费用按货款分摊的,
-   * 再加收款和退款的银行手续费。汇兑是收到的钱按收款当天的汇率和按订单汇率折算的差额,可以是负数。
+   * 再加收款和退款的银行手续费。汇兑是收到的钱按收款当天的汇率和按订单汇率折算的差额,可以是负数;
+   * 专门为这张订单付给供应商的外币,付款汇率和入账汇率的差额也算在汇兑里。
    * take 给导出用:不分页,从头取这么多条。
    */
   async orders(actor: Actor, query: unknown, take?: number) {
@@ -141,11 +162,14 @@ export class ProfitService {
         SELECT "orderId", sum("baseAmount") AS expense FROM "Expense" WHERE "orderId" = ANY(${ids}::uuid[]) AND status = 'VALID' GROUP BY 1
       ), money AS (
         SELECT m."documentId", sum(m.fee) AS fee, sum(m.exchange) AS exchange FROM (${MONEY}) m WHERE m."documentId" = ANY(${ids}::uuid[]) GROUP BY 1
+      ), paid AS (
+        SELECT p."orderId", sum(p.exchange) AS exchange FROM (${PAID_EXCHANGE}) p WHERE p."orderId" = ANY(${ids}::uuid[]) GROUP BY 1
       )
       SELECT o.id AS "orderId", COALESCE(s.revenue, 0) AS revenue, COALESCE(s.cost, 0) AS cost,
-        COALESCE(s.expense, 0) + COALESCE(d.expense, 0) + COALESCE(m.fee, 0) AS expense, COALESCE(m.exchange, 0) AS exchange
+        COALESCE(s.expense, 0) + COALESCE(d.expense, 0) + COALESCE(m.fee, 0) AS expense, COALESCE(m.exchange, 0) + COALESCE(p.exchange, 0) AS exchange
       FROM unnest(${ids}::uuid[]) o(id)
-      LEFT JOIN shipped s ON s."orderId" = o.id LEFT JOIN direct d ON d."orderId" = o.id LEFT JOIN money m ON m."documentId" = o.id`;
+      LEFT JOIN shipped s ON s."orderId" = o.id LEFT JOIN direct d ON d."orderId" = o.id LEFT JOIN money m ON m."documentId" = o.id
+      LEFT JOIN paid p ON p."orderId" = o.id`;
   }
 
   // ───────────── 锁账 ─────────────
