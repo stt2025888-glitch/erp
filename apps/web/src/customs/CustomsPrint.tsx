@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { DOC_TYPE_KEYS, DOC_TYPES, TRADE_MODES } from '@erp/shared';
 import { api, type Row } from '../api';
+import { countryName } from '../countries';
 import { useI18n, type Key } from '../i18n';
 import { fixed, PrintFrame } from '../print';
 import { SheetHead } from '../sales/common';
@@ -102,8 +103,8 @@ export function BookingPrint() {
                   ))}
                 </td>
                 <td className="r">{s.cartons !== null && grouped(String(s.cartons))}</td>
-                <td className="r">{sumOf(s.grossWeight, 'KGS')}</td>
-                <td className="r">{sumOf(s.volume, 'CBM')}</td>
+                <td className="r nowrap">{sumOf(s.grossWeight, 'KGS')}</td>
+                <td className="r nowrap">{sumOf(s.volume, 'CBM')}</td>
               </tr>
             </tbody>
           </table>
@@ -140,7 +141,7 @@ export function DeclarationPrint() {
       {(d, seal) => {
         const mode = TRADE_MODES.find((m) => m.code === d.tradeMode);
         const orders = [...new Set(d.lines.map((l: Row) => l.orderCode))].join(', ');
-        const total = (field: 'cartons' | 'netWeight' | 'grossWeight') => (d.lines.every((l: Row) => l[field] !== null) ? d.totals[field] : null);
+        const total = (field: 'cartons' | 'netWeight' | 'grossWeight') => (d.lines.every((l: Row) => l[field] !== null) ? grouped(d.totals[field]) : null);
         return (
           <article className="sheet">
             <SheetHead seller={{ ...d.seller, nameEn: d.seller.nameZh || d.seller.nameEn }} />
@@ -154,7 +155,7 @@ export function DeclarationPrint() {
                   ['监管方式', mode ? `${mode.nameZh} ${mode.code}` : d.tradeMode],
                   ['合同协议号', orders],
                   ['发票号', d.shipmentCode],
-                  ['运抵国(地区)', d.destinationCountry],
+                  ['运抵国（地区）', countryName('zh', d.destinationCountry)],
                   ['指运港', d.destinationPort],
                   ['出境关别', d.exitPort],
                 ]}
@@ -168,8 +169,8 @@ export function DeclarationPrint() {
                   ['箱号', d.containerNo],
                   ['包装种类', d.packageKind],
                   ['件数', total('cartons')],
-                  ['毛重(千克)', total('grossWeight')],
-                  ['净重(千克)', total('netWeight')],
+                  ['毛重（千克）', total('grossWeight')],
+                  ['净重（千克）', total('netWeight')],
                   ['成交方式', d.tradeTerm],
                   ['运费', d.freight !== '0' && `${grouped(d.freight)} ${d.currencyCode}`],
                   ['保费', d.insurance !== '0' && `${grouped(d.insurance)} ${d.currencyCode}`],
@@ -180,13 +181,13 @@ export function DeclarationPrint() {
             <table>
               <thead>
                 <tr>
-                  <th>项号</th>
+                  <th className="nowrap">项号</th>
                   <th>商品编号</th>
                   <th>品名、规格型号、申报要素</th>
                   <th className="r">数量及单位</th>
-                  <th className="r">单价</th>
-                  <th className="r">总价({d.currencyCode})</th>
-                  <th>境内货源地</th>
+                  <th className="r nowrap">单价</th>
+                  <th className="r">总价 {d.currencyCode}</th>
+                  <th className="nowrap">境内货源地</th>
                 </tr>
               </thead>
               <tbody>
@@ -200,7 +201,7 @@ export function DeclarationPrint() {
                     </td>
                     <td className="r">
                       {[1, 2].map((n) => l[`quantity${n}`] && <div key={n}>{`${grouped(l[`quantity${n}`])} ${l[`unit${n}`]}`}</div>)}
-                      <div>{`${grouped(l.quantity)} ${l.unitCode}`}</div>
+                      <div className="nowrap">{`${grouped(l.quantity)} ${l.unitCode}`}</div>
                     </td>
                     <td className="r">{grouped(l.unitPrice)}</td>
                     <td className="r">{fixed(l.amount, 2)}</td>
@@ -216,7 +217,7 @@ export function DeclarationPrint() {
                 </tr>
               </tbody>
             </table>
-            {d.remark && <p>{`备注:${d.remark}`}</p>}
+            {d.remark && <p>{`备注：${d.remark}`}</p>}
             <footer className="sheet-two keep">
               <div />
               <div>发货人签章{seal}</div>
@@ -247,7 +248,7 @@ export function FilingPrint() {
     >
       {(c) => (
         <article className="sheet">
-          <h2>出口退(免)税备案单证目录</h2>
+          <h2>出口退（免）税备案单证目录</h2>
           <div className="sheet-two">
             <Facts rows={[['申报单', <b key="code">{c.code}</b>], ['所属期', c.period], ['批次', c.batchNo]]} />
             <Facts rows={[['申报日期', c.submittedOn], ['留存日期', c.filedOn], ['存放地点', c.filedPlace]]} />
@@ -255,7 +256,7 @@ export function FilingPrint() {
           <table>
             <thead>
               <tr>
-                <th>序号</th>
+                <th className="nowrap">序号</th>
                 <th>报关单号 / 出口日期</th>
                 <th>购销合同</th>
                 <th>运输单据</th>
@@ -272,8 +273,16 @@ export function FilingPrint() {
                     <small>{d.exportedOn}</small>
                   </td>
                   <td>
-                    {d.orders.join(', ')}
-                    <small>{d.purchases.join(', ')}</small>
+                    {d.orders.map((code: string) => (
+                      <div className="nowrap" key={code}>
+                        {code}
+                      </div>
+                    ))}
+                    {d.purchases.map((code: string) => (
+                      <small className="nowrap" key={code}>
+                        {code}
+                      </small>
+                    ))}
                   </td>
                   <td>
                     {d.blNo}
@@ -289,7 +298,7 @@ export function FilingPrint() {
               ))}
             </tbody>
           </table>
-          <p className="keep">单证自申报退(免)税之日起 15 日内留存,保存 10 年。</p>
+          <p className="keep">单证自申报退（免）税之日起 15 日内留存，保存 10 年。</p>
         </article>
       )}
     </PrintFrame>

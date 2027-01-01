@@ -92,9 +92,9 @@ export class TaxInvoicesService {
         nameZh: l.nameZh,
         unitCode: l.unitCode,
         quantity: l.quantity.toFixed(),
-        amount: l.amount.toFixed(2),
+        amount: l.amount.toFixed(),
         taxRate: l.taxRate.toFixed(),
-        tax: l.tax.toFixed(2),
+        tax: l.tax.toFixed(),
         claimed: (used.get(l.id) ?? new D(0)).toFixed(),
         /** 开票数量比收到的货多 */
         over: l.purchaseLineId !== null && (invoiced.get(l.purchaseLineId) ?? new D(0)).gt(received.get(l.purchaseLineId) ?? 0),
@@ -138,12 +138,12 @@ export class TaxInvoicesService {
       items: rows.map(({ n: _, missing: __, ...r }) => ({
         ...r,
         date: dayOf(r.date)!,
-        received: new D(r.received).toFixed(2),
-        invoiced: new D(r.invoiced).toFixed(2),
-        missing: new D(r.received).minus(r.invoiced).toFixed(2),
+        received: new D(r.received).toFixed(),
+        invoiced: new D(r.invoiced).toFixed(),
+        missing: new D(r.received).minus(r.invoiced).toFixed(),
       })),
       total: rows[0]?.n ?? 0,
-      missing: new D(rows[0]?.missing ?? 0).toFixed(2),
+      missing: new D(rows[0]?.missing ?? 0).toFixed(),
     };
   }
 
@@ -249,8 +249,8 @@ export class TaxInvoicesService {
           changes: {
             invoiceKind: [null, input.kind],
             date: [null, input.date],
-            amount: [null, `${amount.toFixed(2)} ${baseCurrencyCode}`],
-            tax: [null, tax.toFixed(2)],
+            amount: [null, `${amount.toFixed()} ${baseCurrencyCode}`],
+            tax: [null, tax.toFixed()],
             invoiceLines: [null, lines.map((l) => `${l.productCode} ${l.nameZh} / ${l.quantity} ${l.unitCode} / ${l.amount} / ${l.taxRate}%${l.purchaseOrderCode && ` / ${l.purchaseOrderCode}`}`)],
             ...(input.remark && { remark: [null, input.remark] }),
           },
@@ -321,9 +321,9 @@ export class TaxInvoicesService {
       supplierCode: r.supplierCode,
       supplierName: r.supplierName,
       baseCurrencyCode: r.baseCurrencyCode,
-      amount: r.amount.toFixed(2),
-      tax: r.tax.toFixed(2),
-      total: r.total.toFixed(2),
+      amount: r.amount.toFixed(),
+      tax: r.tax.toFixed(),
+      total: r.total.toFixed(),
       usage: r.usage,
       usageOn: dayOf(r.usageOn),
       remark: r.remark,

@@ -387,7 +387,7 @@ function DeclarationView({ row: r }: { row: Row }) {
           pagination={false}
           dataSource={r.lines}
           scroll={{ x: 'max-content' }}
-          expandable={{ expandedRowRender: (l) => <span className="muted">{t('f.elements')}: {l.elements}</span>, rowExpandable: (l) => l.elements !== '', defaultExpandAllRows: r.lines.length <= 5 }}
+          expandable={{ expandedRowRender: (l) => <><span className="muted">{t('f.elements')}</span> {l.elements}</>, rowExpandable: (l) => l.elements !== '', defaultExpandAllRows: r.lines.length <= 5 }}
           columns={[
             { title: t('f.hsCode'), render: (_, l) => <span className="num nowrap">{l.hsCode}</span> },
             { title: t('f.declaredName'), render: (_, l) => <TitleCell title={l.nameZh} sub={[l.productCode, l.spec, l.orderCode].filter(Boolean).join(' · ')} /> },

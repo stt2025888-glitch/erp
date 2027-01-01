@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, Form, Modal, Radio, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
 import { useNavigate } from 'react-router';
 import { REFUND_METHODS, REFUND_STATES, refundSettingSchema, type RefundMethod } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
@@ -65,7 +66,8 @@ export function RefundTrackingPage() {
           {
             title: t('refund.collected'),
             align: 'right',
-            render: (_, r) => r.collected !== null && <span className={`num${r.exportedOn && r.collected !== '100' ? ' qty-out' : ''}`}>{`${r.collected}%`}</span>,
+            // 申报期限也是收汇期限,快到了还没收齐才标红
+            render: (_, r) => r.collected !== null && <span className={`num${r.claimBy && r.collected !== '100' && dayjs(r.claimBy).diff(dayjs(), 'day') < 90 ? ' qty-out' : ''}`}>{`${r.collected}%`}</span>,
           },
           { title: t('refund.claimBy'), width: 130, render: (_, r) => (['NO_RATE', 'NO_INVOICE', 'READY'].includes(r.state) ? <DaysLeft date={r.claimBy} /> : <span className="num muted nowrap">{r.claimBy}</span>) },
           { title: t('ui.status'), width: 170, render: (_, r) => <TitleCell title={<StateTag of="refund" value={r.state} />} sub={r.claims.join(', ') || r.refundNote} /> },
@@ -75,7 +77,13 @@ export function RefundTrackingPage() {
             render: (_, r) =>
               canEdit &&
               r.state === 'READY' && (
-                <Button size="small" onClick={() => void navigate(`/refund-claims?open=new&declarationId=${r.id}`)}>
+                <Button
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation(); // 不然整行的点击会接着打开报关单
+                    void navigate(`/refund-claims?open=new&declarationId=${r.id}`);
+                  }}
+                >
                   {t('refund.claimIt')}
                 </Button>
               ),

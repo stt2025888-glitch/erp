@@ -180,7 +180,12 @@ function ClaimForm({ claimId, touch }: { claimId?: string; touch: () => void }) 
   const start = (c: Row): Line[] => (trader ? c.matches.map((m: Row) => ({ declarationLineId: c.declarationLineId, invoiceLineId: m.invoiceLineId, quantity: m.quantity })) : [{ declarationLineId: c.declarationLineId, invoiceLineId: null, quantity: c.left }]);
   const claimable = (c: Row) => c.refundRate !== null && (!trader || c.matches.length > 0);
   useEffect(() => {
-    if (found && wanted) form.setFieldValue('lines', (found.lines as Row[]).filter((c) => c.declarationId === wanted && claimable(c)).flatMap(start));
+    if (!found || !wanted) return;
+    const own = (found.lines as Row[]).filter((c) => c.declarationId === wanted);
+    form.setFieldValue('lines', own.filter(claimable).flatMap(start));
+    // 所属期不会早于出口的月份
+    const month = own[0]?.exportedOn.slice(0, 7);
+    if (month > form.getFieldValue('period')) form.setFieldValue('period', month);
     // 只在候选第一次到的时候带出来
   }, [found, wanted, form]);
   if (!found) return <Skeleton active />;

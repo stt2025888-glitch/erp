@@ -258,7 +258,7 @@ describe('进项发票', () => {
     const [vendor, p] = [await ctx.boss.make('suppliers', supplier()), await goods()];
     const po = await buy(vendor, p.id, '100', '11.3');
     const pending = async () => (await ok(finance.get(`/tax-invoices/pending?q=${po.code}`))).items[0];
-    expect(await pending()).toMatchObject({ received: '1130.00', invoiced: '0.00', missing: '1130.00' });
+    expect(await pending()).toMatchObject({ received: '1130', invoiced: '0', missing: '1130' });
     const line = { purchaseLineId: po.lines[0].id, productId: p.id, quantity: '60', amount: '600' };
     expect(await failed(invoice(vendor, [{ ...line, tax: '79.01' }]))).toEqual({ path: 'lines.0.tax', code: 'taxMismatch' });
     const rival = await ctx.boss.make('suppliers', supplier());
@@ -267,8 +267,8 @@ describe('进项发票', () => {
     const sent = await Promise.all([1, 2, 3].map(() => invoice(vendor, [{ ...line, id: '22222222-2222-4222-8222-222222222222' }], body)));
     expect(sent.map((r) => r.status)).toEqual([201, 201, 201]);
     const made = sent[0]!.body;
-    expect(made).toMatchObject({ amount: '600.00', tax: '78.00', total: '678.00', usage: 'NONE' });
-    expect(await pending()).toMatchObject({ invoiced: '678.00', missing: '452.00' });
+    expect(made).toMatchObject({ amount: '600', tax: '78', total: '678', usage: 'NONE' });
+    expect(await pending()).toMatchObject({ invoiced: '678', missing: '452' });
     expect(await failed(invoice(vendor, [line], { invoiceNo: body.invoiceNo }))).toEqual({ path: 'invoiceNo', code: 'duplicate' });
     await expect(ctx.db.taxInvoice.update({ where: { id: made.id }, data: { amount: 1, total: 79 } })).rejects.toThrow(/locked/);
     const marked = await ok(mark(made));
@@ -276,7 +276,7 @@ describe('进项发票', () => {
     expect((await mark(made)).status).toBe(409);
     const voided = await ok(finance.post(`/tax-invoices/${made.id}/void`, { version: 2, reason: '录错' }));
     expect(voided.status).toBe('VOID');
-    expect(await pending()).toMatchObject({ missing: '1130.00' });
+    expect(await pending()).toMatchObject({ missing: '1130' });
     // 多开的提醒,不拦
     const again = await ok(invoice(vendor, [{ ...line, quantity: '120', amount: '1200' }], { invoiceNo: body.invoiceNo }));
     expect(again.lines[0].over).toBe(true);
@@ -309,7 +309,7 @@ describe('出口退税', () => {
     const sent = await Promise.all([1, 2].map(() => claim([use(r1, '10')], body)));
     expect(new Set(sent.map((r) => r.body.code)).size).toBe(1);
     const one = sent[0]!.body;
-    expect(one).toMatchObject({ base: '33.33', amount: '4.33', refund: '4.33', lost: '0.00', batchNo: '001' });
+    expect(one).toMatchObject({ base: '33.33', amount: '4.33', refund: '4.33', lost: '0', batchNo: '001' });
     // 同时把剩下的 20 个配两次,只有一次能成,拿到余数
     const both = await Promise.all([1, 2].map(() => claim([use(r2, '20')])));
     expect(both.map((r) => r.status).sort()).toEqual([201, 422]);
@@ -345,7 +345,7 @@ describe('出口退税', () => {
     expect(d.lines[0].refundRate).toBe('9');
     const [a, b] = [await ok(invoice(vendor, [{ productId: p.id, quantity: '10', amount: '1000' }])), await ok(invoice(vendor, [{ productId: p.id, quantity: '10', amount: '1000', taxRate: '1' }]))];
     const made = await ok(claim([a, b].map((i) => ({ declarationLineId: d.lines[0].id, invoiceLineId: i.lines[0].id, quantity: '10' }))));
-    expect(made.lines.map((l: Json) => [l.refundRate, l.amount, l.lost])).toEqual([['9', '90.00', '40.00'], ['1', '10.00', '0.00']]);
+    expect(made.lines.map((l: Json) => [l.refundRate, l.amount, l.lost])).toEqual([['9', '90', '40'], ['1', '10', '0']]);
     // 退税率改了,草稿要重新保存才能申报
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     for (const i of [a, b]) await ok(mark(i));
@@ -353,7 +353,7 @@ describe('出口退税', () => {
     const rate = await ctx.boss.make('refund-rates', { hsCode: hs, nameZh: '今天起', vatRate: '13', refundRate: '6', effectiveFrom: today });
     expect(await failed(claimAct(made, 'SUBMIT', { on: today }))).toBe('claimStale');
     const saved = await ok(finance.patch(`/refund-claims/${made.id}`, { version: made.version }));
-    expect(saved.refund).toBe('70.00');
+    expect(saved.refund).toBe('70');
     await ok(claimAct(saved, 'SUBMIT', { on: today }));
     expect(await failed(ctx.boss.post('/master/refund-rates', { id: randomUUID(), hsCode: hs, nameZh: '重复', vatRate: '13', refundRate: '6', effectiveFrom: today }))).toEqual({ path: 'effectiveFrom', code: 'duplicate' });
     expect(await failed(ctx.boss.patch(`/master/refund-rates/${rate.id}`, { version: rate.version, refundRate: '14' }))).toEqual({ path: 'refundRate', code: 'refundAboveVat' });
@@ -380,7 +380,7 @@ describe('出口退税', () => {
     const both = await Promise.all([1, 2].map(() => finance.patch('/refund-claims/setting', { version: setting.version, method: 'MANUFACTURER' })));
     expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
     const made = await ok(claim([{ declarationLineId: d.lines[0].id, quantity: '10' }], { creditBalance: '50' }));
-    expect(made).toMatchObject({ method: 'MANUFACTURER', base: '700.00', amount: '91.00', refund: '50.00' });
+    expect(made).toMatchObject({ method: 'MANUFACTURER', base: '700', amount: '91', refund: '50' });
     await ok(claimAct(made, 'SUBMIT', { on: today }));
     await ok(finance.patch('/refund-claims/setting', { version: setting.version + 1, method: 'TRADER' }));
   });

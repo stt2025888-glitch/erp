@@ -192,9 +192,9 @@ export class RefundsService {
         exportedOn,
         fob: new D(r.fob).toFixed(),
         fobBase: r.fobBase === null ? null : new D(r.fobBase).toFixed(),
-        claimed: new D(r.claimed).toFixed(2),
-        refunded: new D(r.refunded).toFixed(2),
-        expected: (e?.amount ?? new D(0)).plus(r.claimed).toFixed(2),
+        claimed: new D(r.claimed).toFixed(),
+        refunded: new D(r.refunded).toFixed(),
+        expected: (e?.amount ?? new D(0)).plus(r.claimed).toFixed(),
         claims: r.claims ?? [],
         claimBy: deadlines?.claimBy ?? null,
         limit: deadlines?.limit ?? null,
@@ -211,7 +211,7 @@ export class RefundsService {
       total: shown.length,
       summary: {
         todo: todo.length,
-        expected: sum(todo.map((i) => new D(i.expected).minus(i.claimed))).toFixed(2),
+        expected: sum(todo.map((i) => new D(i.expected).minus(i.claimed))).toFixed(),
         noInvoice: todo.filter((i) => i.state === 'NO_INVOICE').length,
         noRate: todo.filter((i) => i.state === 'NO_RATE').length,
         /** 一个月内到申报期限或者已经过了 */
@@ -301,7 +301,7 @@ export class RefundsService {
           unitCode: d.unitCode,
           quantity: l.quantity.toFixed(),
           left: l.left.toFixed(),
-          fobBase: l.fobBase.toFixed(2),
+          fobBase: l.fobBase.toFixed(),
           vatRate: rates[i]?.vatRate ?? null,
           refundRate: rates[i]?.refundRate ?? null,
           missing: method === 'TRADER' ? missing.toFixed() : '0',
@@ -320,7 +320,7 @@ export class RefundsService {
         usage: p.usage,
         quantity: p.quantity.toFixed(),
         left: p.left.toFixed(),
-        amount: p.amount.toFixed(2),
+        amount: p.amount.toFixed(),
         taxRate: p.taxRate.toFixed(),
       })),
     };
@@ -347,7 +347,7 @@ export class RefundsService {
     return {
       items: rows.map(({ lines, ...r }) => ({ ...this.head(r), declarations: new Set(lines.map((l) => l.declarationId)).size, lineCount: lines.length })),
       total,
-      summary: { waiting: new D(waiting._sum.refund ?? 0).toFixed(2), waitingCount: waiting._count, year, refunded: new D(back._sum.refundedAmount ?? 0).toFixed(2) },
+      summary: { waiting: new D(waiting._sum.refund ?? 0).toFixed(), waitingCount: waiting._count, year, refunded: new D(back._sum.refundedAmount ?? 0).toFixed() },
     };
   }
 
@@ -382,9 +382,9 @@ export class RefundsService {
           supplierName: l.supplierName,
           vatRate: l.vatRate.toFixed(),
           refundRate: l.refundRate.toFixed(),
-          base: l.base.toFixed(2),
-          amount: l.amount.toFixed(2),
-          lost: l.lost.toFixed(2),
+          base: l.base.toFixed(),
+          amount: l.amount.toFixed(),
+          lost: l.lost.toFixed(),
         };
       }),
       /** 备案单证:合同、运输单据和委托报关的单据收齐没有 */
@@ -610,11 +610,11 @@ export class RefundsService {
       period: r.period,
       claimBatch: r.batchNo,
       refundMethod: r.method,
-      base: r.base.toFixed(2),
-      refund: r.refund.toFixed(2),
-      ...(r.method === 'MANUFACTURER' && { creditBalance: r.creditBalance.toFixed(2) }),
+      base: r.base.toFixed(),
+      refund: r.refund.toFixed(),
+      ...(r.method === 'MANUFACTURER' && { creditBalance: r.creditBalance.toFixed() }),
       remark: r.remark,
-      claimLines: r.lines.map((l) => `${l.declarationNo} ${l.nameZh} ${l.quantity.toFixed()} ${l.unitCode}${l.invoiceNo && ` / ${l.invoiceNo}`} / ${l.base.toFixed(2)} × ${l.refundRate.toFixed()}% = ${l.amount.toFixed(2)}`),
+      claimLines: r.lines.map((l) => `${l.declarationNo} ${l.nameZh} ${l.quantity.toFixed()} ${l.unitCode}${l.invoiceNo && ` / ${l.invoiceNo}`} / ${l.base.toFixed()} × ${l.refundRate.toFixed()}% = ${l.amount.toFixed()}`),
     };
   }
   private head(r: Omit<Full, 'lines'>) {
@@ -626,15 +626,15 @@ export class RefundsService {
       period: r.period,
       batchNo: r.batchNo,
       baseCurrencyCode: r.baseCurrencyCode,
-      base: r.base.toFixed(2),
-      amount: r.amount.toFixed(2),
-      lost: r.lost.toFixed(2),
-      creditBalance: r.creditBalance.toFixed(2),
-      refund: r.refund.toFixed(2),
+      base: r.base.toFixed(),
+      amount: r.amount.toFixed(),
+      lost: r.lost.toFixed(),
+      creditBalance: r.creditBalance.toFixed(),
+      refund: r.refund.toFixed(),
       submittedOn: dayOf(r.submittedOn),
       approvedOn: dayOf(r.approvedOn),
       refundedOn: dayOf(r.refundedOn),
-      refundedAmount: r.refundedAmount?.toFixed(2) ?? null,
+      refundedAmount: r.refundedAmount?.toFixed() ?? null,
       filedOn: dayOf(r.filedOn),
       filedPlace: r.filedPlace,
       remark: r.remark,

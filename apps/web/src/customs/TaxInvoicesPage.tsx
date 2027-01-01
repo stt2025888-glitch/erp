@@ -287,12 +287,13 @@ function InvoiceForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
                   rowKey="key"
                   pagination={false}
                   dataSource={rows}
-                  scroll={{ x: 1000 }}
+                  tableLayout="fixed"
+                  scroll={{ x: 1040 }}
                   locale={{ emptyText: t('err.salesNoLines') }}
                   columns={[
                     {
                       title: t('f.purchaseLine'),
-                      width: 230,
+                      width: 240,
                       render: (_, r) => (
                         <Form.Item name={[r.name, 'purchaseLineId']}>
                           <PurchaseLineSelect
@@ -307,7 +308,7 @@ function InvoiceForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
                     },
                     {
                       title: t('f.product'),
-                      width: 180,
+                      width: 160,
                       render: (_, r) => (
                         <Form.Item name={[r.name, 'productId']}>
                           <ProductPick aria-label={t('f.product')} disabled={Boolean(lines[r.name]?.purchaseLineId)} onPick={(p) => patch(r.name, { productId: p.id, nameZh: p.nameZh, unitCode: p.unitCode })} />
@@ -316,7 +317,7 @@ function InvoiceForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
                     },
                     {
                       title: t('f.invoiceName'),
-                      width: 160,
+                      width: 150,
                       render: (_, r) => (
                         <Form.Item name={[r.name, 'nameZh']}>
                           <Input aria-label={t('f.invoiceName')} />
@@ -325,7 +326,7 @@ function InvoiceForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
                     },
                     {
                       title: t('f.salesQuantity'),
-                      width: 120,
+                      width: 140,
                       render: (_, r) => (
                         <Form.Item name={[r.name, 'quantity']}>
                           <InputNumber aria-label={t('f.salesQuantity')} stringMode controls={false} suffix={<span className="muted">{lines[r.name]?.unitCode}</span>} />
@@ -343,7 +344,7 @@ function InvoiceForm({ onClose, onOpen }: { onClose: () => void; onOpen: (id: st
                     },
                     {
                       title: t('f.taxRate'),
-                      width: 80,
+                      width: 76,
                       render: (_, r) => (
                         <Form.Item name={[r.name, 'taxRate']}>
                           <InputNumber aria-label={t('f.taxRate')} stringMode controls={false} onChange={() => retax(r.name)} />

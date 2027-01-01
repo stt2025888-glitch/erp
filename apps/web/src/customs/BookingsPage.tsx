@@ -3,7 +3,7 @@ import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons
 import { Button, Checkbox, Col, Form, Input, InputNumber, Modal, Row as GridRow, Select, Table } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { BL_TYPES, BOOKING_STATUSES, bookingSchema, CONTAINER_TYPES, FORWARDER_FEE_TYPES, forwarderBillSchema, FREIGHT_TERMS, fromInteger, toInteger, TRANSPORT_MODES } from '@erp/shared';
+import { BL_TYPES, BOOKING_SHIPMENT_FIELDS, BOOKING_STATUSES, bookingSchema, CONTAINER_TYPES, FORWARDER_FEE_TYPES, forwarderBillSchema, FREIGHT_TERMS, fromInteger, toInteger, TRANSPORT_MODES } from '@erp/shared';
 import { api, newId, useCan, useMe, type Row } from '../api';
 import { FailureAlert, useSubmit } from '../forms';
 import { Money } from '../finance/common';
@@ -166,7 +166,12 @@ function BookingForm({ row }: { row?: Row }) {
     enabled: Boolean(shipmentId) && !row,
   }).data;
   // 发货单上已经填过的船务资料带过来
-  const pick = (s: Row) => form.setFieldsValue(Object.fromEntries(['forwarder', 'bookingNo', 'vessel', 'containerNo', 'sealNo', 'blNo', 'etd', 'eta'].map((k) => [k, s[k]])));
+  const pick = (s: Row) =>
+    form.setFieldsValue({
+      ...Object.fromEntries(BOOKING_SHIPMENT_FIELDS.map((k) => [k, s[k]])),
+      // EXW、FCA、FAS、FOB 是客户付运费
+      freightTerm: ['E', 'F'].includes(s.tradeTerm?.[0]) ? 'COLLECT' : 'PREPAID',
+    });
   return (
     <>
       <section className="form-card">
@@ -221,12 +226,6 @@ function BookingForm({ row }: { row?: Row }) {
             </Form.Item>
           </Col>
           <Col xs={12} md={8}>
-            <DateItem name="etd" label="f.etd" />
-          </Col>
-          <Col xs={12} md={8}>
-            <DateItem name="eta" label="f.eta" />
-          </Col>
-          <Col xs={12} md={8}>
             <Form.Item name="blNo" label={t('f.blNo')}>
               <Input />
             </Form.Item>
@@ -247,8 +246,14 @@ function BookingForm({ row }: { row?: Row }) {
         <h2>{t('booking.times')}</h2>
         <p className="muted">{t('booking.timesHint')}</p>
         <GridRow gutter={16}>
+          <Col xs={12} md={8}>
+            <DateItem name="etd" label="f.etd" />
+          </Col>
+          <Col xs={12} md={8}>
+            <DateItem name="eta" label="f.eta" />
+          </Col>
           {[...CUTOFFS, 'loadingAt' as const].map((k) => (
-            <Col xs={12} md={6} key={k}>
+            <Col xs={12} md={8} key={k}>
               <ClockItem name={k} label={`f.${k}`} />
             </Col>
           ))}
@@ -337,7 +342,7 @@ function Quotes() {
     const all: Row[] = form.getFieldValue('quotes');
     form.setFieldValue('quotes', all.map((q, i) => ({ ...q, chosen: on && i === index })));
     const q = all[index]!;
-    if (on) form.setFieldsValue({ supplierId: q.supplierId ?? null, forwarder: q.name, carrier: q.carrier || form.getFieldValue('carrier') });
+    if (on && q.name) form.setFieldsValue({ supplierId: q.supplierId ?? null, forwarder: q.name, carrier: q.carrier || form.getFieldValue('carrier') });
   };
   return (
     <Form.List name="quotes">
@@ -355,7 +360,14 @@ function Quotes() {
               <GridRow gutter={12}>
                 <Col xs={12} md={6}>
                   <Form.Item name={[r.name, 'supplierId']} label={t('customs.registered', { name: t('f.forwarder') })}>
-                    <SupplierSelect allowClear onPick={(s) => form.setFieldValue(['quotes', r.name, 'name'], s.name)} />
+                    <SupplierSelect
+                      allowClear
+                      onPick={(s) => {
+                        form.setFieldValue(['quotes', r.name, 'name'], s.name);
+                        // 先勾了“选这家”再选货代的,下面也跟着换
+                        if (quotes[r.name]?.chosen) form.setFieldsValue({ supplierId: s.id, forwarder: s.name });
+                      }}
+                    />
                   </Form.Item>
                 </Col>
                 <Col xs={12} md={6}>
@@ -492,7 +504,7 @@ function BookingView({ row: r }: { row: Row }) {
               { title: t('f.forwarder'), render: (_, q) => <TitleCell title={q.name} sub={q.carrier} /> },
               { title: t('f.transitDays'), align: 'right', render: (_, q) => q.transitDays !== null && <span className="num">{q.transitDays}</span> },
               { title: t('f.validUntil'), render: (_, q) => <span className="num nowrap">{q.validUntil}</span> },
-              { title: t('booking.fees'), render: (_, q) => q.fees.map((f: Row) => <div key={f.id}>{`${f.name} `}<Money value={f.amount} currency={f.currencyCode} /></div>) },
+              { title: t('expenses'), render: (_, q) => q.fees.map((f: Row) => <div key={f.id}>{`${f.name} `}<Money value={f.amount} currency={f.currencyCode} /></div>) },
               { title: t('booking.total'), align: 'right', render: (_, q) => <b className="num">{feeTotals(q.fees)}</b> },
               { title: '', width: 90, render: (_, q) => q.chosen && <span className="status on">{t('booking.chosen')}</span> },
             ]}
