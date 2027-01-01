@@ -117,7 +117,7 @@ it(`随机操作以后,报关、发票和退税都对得上(种子 ${SEED})`, { 
       claimAct: async () => {
         const c = await any('/refund-claims');
         if (!c) return;
-        const action = pick({ DRAFT: ['SUBMIT', 'SUBMIT', 'SUBMIT', 'VOID'], SUBMITTED: ['APPROVE', 'APPROVE', 'REOPEN'], APPROVED: ['REFUND', 'REOPEN'], REFUNDED: ['FILE'] }[c.status as string] ?? ['VOID'])!;
+        const action = pick({ DRAFT: ['SUBMIT', 'SUBMIT', 'SUBMIT', 'VOID'], SUBMITTED: ['APPROVE', 'APPROVE', 'REOPEN'], APPROVED: ['REFUND', 'REOPEN'], REFUNDED: ['FILE', 'UNREFUND'] }[c.status as string] ?? ['VOID'])!;
         const done = await send(`退税 ${action}`, `/refund-claims/${c.id}/action`, { version: c.version, action, on: today, note: '随机', place: '柜子', amount: c.refund });
         if (!done && action === 'SUBMIT') await send('重新保存申报', `/refund-claims/${c.id}`, { version: c.version }, 'patch');
       },

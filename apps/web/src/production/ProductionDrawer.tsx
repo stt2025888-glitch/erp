@@ -14,6 +14,7 @@ import { SourceDocuments } from '../stock/SourceDocuments';
 import { ProductionStatusTag } from './common';
 import { FinishForm, IssueForm, ReturnForm } from './Floor';
 import { ProductionForm } from './ProductionForm';
+import { OrderSchedule } from './Times';
 import { ProductionCost, ProductionView, Reports } from './ProductionView';
 
 export function ProductionDrawer({ id, onOpen, onClose }: { id: string | null; onOpen: (id: string) => void; onClose: () => void }) {
@@ -24,6 +25,7 @@ export function ProductionDrawer({ id, onOpen, onClose }: { id: string | null; o
   const [params] = useSearchParams();
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
+  const [scheduleDirty, setScheduleDirty] = useState(false);
   const [posting, setPosting] = useState<'issue' | 'return' | 'finish' | null>(null);
   const [asking, setAsking] = useState<'WITHDRAW' | 'REOPEN' | 'VOID' | null>(null);
   const [reversing, setReversing] = useState<Row | null>(null);
@@ -57,7 +59,7 @@ export function ProductionDrawer({ id, onOpen, onClose }: { id: string | null; o
     if (id === null) onOpen(newDocId);
   };
   const discard = (then: () => void) =>
-    dirty
+    dirty || scheduleDirty
       ? void modal.confirm({
           title: t('ui.unsavedTitle'),
           content: t('ui.unsavedText'),
@@ -130,7 +132,7 @@ export function ProductionDrawer({ id, onOpen, onClose }: { id: string | null; o
       size={1200}
       className="record-drawer"
       onClose={() => discard(onClose)}
-      mask={{ closable: !dirty }}
+      mask={{ closable: !dirty && !scheduleDirty }}
       title={row ? `${row.code} ${localName(locale, row)}` : t('production.new')}
       extra={row && <ProductionStatusTag status={row.status} />}
       footer={
@@ -192,6 +194,16 @@ export function ProductionDrawer({ id, onOpen, onClose }: { id: string | null; o
           defaultActiveKey={params.get('tab') ?? undefined}
           items={[
             { key: 'details', label: t('sales.content'), children: content, forceRender: true },
+            ...(row && ['DRAFT', 'EFFECTIVE'].includes(row.status)
+              ? [
+                  {
+                    key: 'schedule',
+                    label: <span title={dirty ? t('schedule.saveFirst') : undefined}>{t('schedule.tab')}</span>,
+                    disabled: dirty,
+                    children: <OrderSchedule doc={row} onDirty={setScheduleDirty} />,
+                  },
+                ]
+              : []),
             ...(live ? [{ key: 'reports', label: t('production.reports'), children: <Reports doc={row} /> }] : []),
             ...(live && can('stock.view')
               ? [

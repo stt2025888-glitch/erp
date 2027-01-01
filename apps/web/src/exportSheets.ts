@@ -1,6 +1,6 @@
 import type { ExportName, Locale } from '@erp/shared';
 import type { Row } from './api';
-import { expenseNote } from './finance/common';
+import { expenseNote, moveName } from './finance/common';
 import { localName, translator, type Key } from './i18n';
 import type { Cell, Sheet } from './xlsx';
 
@@ -65,7 +65,7 @@ const COLUMNS = {
     amount('profit.revenue', 'revenue'), amount('profit.cost', 'cost'), amount('profit.expense', 'expense'), amount('profit.exchange', 'exchange'), amount('profit.profit', 'profit'), amount('profit.percent', 'percent'),
   ],
   'cash-flow': [
-    text('f.date', 'date'), ['f.type', (r, t) => t(`cash.kind.${r.kind}` as Key)], text('f.documentCode', 'code'), text('f.partner', 'party'), text('f.bankAccount', 'bank'), text('f.reference', 'reference'),
+    text('f.date', 'date'), ['f.type', (r, t) => moveName(t, r)], text('f.documentCode', 'code'), text('f.partner', 'party'), text('f.bankAccount', 'bank'), text('f.reference', 'reference'),
     text('f.currencyCode', 'currencyCode'), amount('cash.amount', 'amount'), amount('cash.fee', 'bankFee'),
   ],
   declarations: [

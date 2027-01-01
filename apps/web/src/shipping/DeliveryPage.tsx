@@ -70,7 +70,7 @@ function DeliveryDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const [reversing, setReversing] = useState<Row | null>(null);
   const record = useQuery({ queryKey: ['deliveries', id], queryFn: () => api('GET', `/deliveries/${id}`), refetchOnWindowFocus: false });
   const row = record.data;
-  if (row && posting) return <ShipForm shipment={row} onClose={() => setPosting(false)} />;
+  if (row && posting) return <ShipForm shipment={row} url={`/deliveries/${id}/ship`} title={t('delivery.shipTitle', { name: `${row.code} ${row.customerName}` })} onClose={() => setPosting(false)} />;
   return (
     <Drawer
       open
@@ -153,8 +153,8 @@ function DeliveryDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-/** 出库表单:每行从哪个仓位、哪个批次拿。一行可以分开拿 */
-function ShipForm({ shipment, onClose }: { shipment: Row; onClose: () => void }) {
+/** 出库表单:每行从哪个仓位、哪个批次拿。一行可以分开拿。发货单和样品单共用,optional 是可以先领一部分 */
+export function ShipForm({ shipment, url, title, optional, onClose }: { shipment: Row; url: string; title: string; optional?: boolean; onClose: () => void }) {
   const { t, locale } = useI18n();
   const [form] = Form.useForm();
   const [id] = useState(newId);
@@ -163,7 +163,7 @@ function ShipForm({ shipment, onClose }: { shipment: Row; onClose: () => void })
   const lineOf = (lineId?: string): Row | undefined => shipment.lines.find((l: Row) => l.id === lineId);
   const save = async () => {
     const input = { ...form.getFieldsValue(true), id };
-    if (await submit(shipSchema, input, () => api('POST', `/deliveries/${shipment.id}/ship`, input))) onClose();
+    if (await submit(shipSchema, input, () => api('POST', url, input))) onClose();
   };
   const cell = (label: Key, node: React.ReactNode, grow = 1) => (
     <div className="cell" style={{ flex: `${grow} 1 ${grow * 130}px` }}>
@@ -178,7 +178,7 @@ function ShipForm({ shipment, onClose }: { shipment: Row; onClose: () => void })
       className="record-drawer"
       onClose={onClose}
       mask={{ closable: false }}
-      title={t('delivery.shipTitle', { name: `${shipment.code} ${shipment.customerName}` })}
+      title={title}
       footer={
         <div className="drawer-foot">
           <div className="first muted">{t('stock.postHint')}</div>
@@ -249,7 +249,7 @@ function ShipForm({ shipment, onClose }: { shipment: Row; onClose: () => void })
                           </Button>
                         </div>
                       </div>
-                      {several && <Button type="text" icon={<DeleteOutlined />} aria-label={t('act.remove')} title={t('act.remove')} onClick={() => remove(r.name)} />}
+                      {(several || (optional && lines.length > 1)) && <Button type="text" icon={<DeleteOutlined />} aria-label={t('act.remove')} title={t('act.remove')} onClick={() => remove(r.name)} />}
                     </div>
                   );
                 })}

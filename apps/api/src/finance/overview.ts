@@ -1,11 +1,12 @@
 import { Controller, Get, Injectable } from '@nestjs/common';
+import { PROFIT_TYPES } from '@erp/shared';
 import type { Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { Db } from '../db.js';
 import { D, dayOf, sum, toDate } from '../decimal.js';
 import { ReceiptsService } from '../sales/receipts.js';
 import { payableExpenses, payableOrders } from './payables.js';
-import { MONEY } from './profit.js';
+import { MONEY, PAID_EXCHANGE } from './profit.js';
 
 // 经营概况:最近 12 个月出货赚了多少,钱在哪里。规则见 docs/finance.md
 
@@ -14,7 +15,8 @@ const SLOW_DAYS = 90;
 type Part = 'revenue' | 'cost' | 'direct' | 'exchange';
 interface PartRow {
   month: string;
-  customerId: string;
+  /** 没有算到哪张订单上的汇兑,没有客户 */
+  customerId: string | null;
   part: Part;
   amount: D;
 }
@@ -44,7 +46,7 @@ export class OverviewService {
     const today = new Date().toISOString().slice(0, 10);
     const months = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 12 + i, 1)).toISOString().slice(0, 7));
     const from = toDate(`${months[0]}-01`);
-    const [{ baseCurrencyCode }, parts, general, received, paid, receivables, orders, expenses, stock, slow] = await Promise.all([
+    const [{ baseCurrencyCode }, parts, general, other, received, paid, receivables, orders, expenses, stock, slow] = await Promise.all([
       this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
       this.parts(from),
       this.db.$queryRaw<{ month: string; amount: D }[]>`
@@ -52,7 +54,11 @@ export class OverviewService {
           SELECT date, "baseAmount" AS amount FROM "Expense"
             WHERE status = 'VALID' AND "shipmentId" IS NULL AND "orderId" IS NULL AND "operationId" IS NULL AND date >= ${from}
           UNION ALL SELECT date, "bankFee" * rate FROM "Payment" WHERE status = 'VALID' AND "bankFee" > 0 AND date >= ${from}
+          UNION ALL SELECT date, "bankFee" * rate FROM "BankEntry" WHERE status = 'VALID' AND "bankFee" > 0 AND date >= ${from}
         ) e GROUP BY 1`,
+      this.db.$queryRaw<{ month: string; amount: D }[]>`
+        SELECT to_char(date, 'YYYY-MM') AS month, sum(CASE kind WHEN 'IN' THEN "baseAmount" ELSE -"baseAmount" END) AS amount
+        FROM "BankEntry" WHERE status = 'VALID' AND type = ANY(${PROFIT_TYPES}) AND date >= ${from} GROUP BY 1`,
       this.db.$queryRaw<{ month: string; amount: D }[]>`
         SELECT to_char(date, 'YYYY-MM') AS month, sum("baseAmount") AS amount FROM "SalesReceipt" WHERE status = 'VALID' AND date >= ${from} GROUP BY 1`,
       this.db.$queryRaw<{ month: string; amount: D }[]>`
@@ -67,13 +73,13 @@ export class OverviewService {
       this.slow(today),
     ]);
     const total = (list: PartRow[], part: Part) => sum(list.filter((r) => r.part === part).map((r) => r.amount));
-    const summary = (list: PartRow[], other: D) => {
+    const summary = (list: PartRow[], general: D, other: D) => {
       const [revenue, cost, direct, exchange] = [total(list, 'revenue'), total(list, 'cost'), total(list, 'direct'), total(list, 'exchange')];
-      const profit = revenue.minus(cost).minus(direct).minus(other).plus(exchange);
-      return { revenue: money(revenue), cost: money(cost), direct: money(direct), general: money(other), exchange: money(exchange), profit: money(profit), percent: percent(profit, revenue) };
+      const profit = revenue.minus(cost).minus(direct).minus(general).plus(exchange).plus(other);
+      return { revenue: money(revenue), cost: money(cost), direct: money(direct), general: money(general), exchange: money(exchange), other: money(other), profit: money(profit), percent: percent(profit, revenue) };
     };
     const at = (rows: { month: string; amount: D }[], month: string) => new D(rows.find((r) => r.month === month)?.amount ?? 0);
-    const ids = [...new Set(parts.map((p) => p.customerId))];
+    const ids = [...new Set(parts.flatMap((p) => p.customerId ?? []))];
     const names = new Map((await this.db.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]));
     const owed = new Map<string, { amount: D; overdue: D }>();
     for (const p of [...orders, ...expenses]) {
@@ -86,13 +92,13 @@ export class OverviewService {
       baseCurrencyCode,
       months: months.map((month) => ({
         month,
-        ...summary(parts.filter((p) => p.month === month), at(general, month)),
+        ...summary(parts.filter((p) => p.month === month), at(general, month), at(other, month)),
         received: money(at(received, month)),
         paid: money(at(paid, month)),
       })),
-      total: { ...summary(parts, sum(general.map((g) => g.amount))), received: money(sum(received.map((r) => r.amount))), paid: money(sum(paid.map((r) => r.amount))) },
+      total: { ...summary(parts, sum(general.map((g) => g.amount)), sum(other.map((g) => g.amount))), received: money(sum(received.map((r) => r.amount))), paid: money(sum(paid.map((r) => r.amount))) },
       customers: ids
-        .map((id) => ({ id, name: names.get(id)!, ...summary(parts.filter((p) => p.customerId === id), new D(0)) }))
+        .map((id) => ({ id, name: names.get(id)!, ...summary(parts.filter((p) => p.customerId === id), new D(0), new D(0)) }))
         .sort((a, b) => new D(b.profit).comparedTo(a.profit) || a.name.localeCompare(b.name))
         .map(({ id, name, revenue, profit, percent }) => ({ id, name, revenue, profit, percent })),
       receivables: receivables.totals.filter((r) => r.outstanding !== '0').map((r) => ({ currencyCode: r.currencyCode, amount: r.outstanding, overdue: r.overdue })),
@@ -130,6 +136,8 @@ export class OverviewService {
         SELECT date, "customerId", 'direct', fee FROM (${MONEY}) m
         UNION ALL
         SELECT date, "customerId", 'exchange', exchange FROM (${MONEY}) m
+        UNION ALL
+        SELECT p.date, o."customerId", 'exchange', p.exchange FROM (${PAID_EXCHANGE}) p LEFT JOIN "SalesDocument" o ON o.id = p."orderId"
       ) x WHERE day >= ${from} GROUP BY 1, 2, 3`;
   }
 

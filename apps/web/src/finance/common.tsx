@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link } from 'react-router';
 import { api, type Row } from '../api';
-import { isKey, useI18n, type Key } from '../i18n';
+import { isKey, useI18n, type Key, type T } from '../i18n';
 import type { ListTools } from '../ListPage';
 import { grouped } from '../ui';
 
@@ -83,3 +83,8 @@ export const expenseNote = (t: (key: Key) => string, note: string) => {
   const key = `expense.type.${type}`;
   return [isKey(key) ? t(key) : type, ...rest].join(' · ');
 };
+
+/** 资金流水里的一笔:是什么,点开看哪张单 */
+export const moveName = (t: T, m: Row) => t((m.type ? `bank.type.${m.type}` : `cash.kind.${m.kind}`) as Key);
+export const moveLink = (m: Row) =>
+  m.kind === 'PAYMENT' ? `/payments?open=${m.targetId}` : m.kind === 'ENTRY' || m.kind === 'TRANSFER_IN' ? `/bank-entries?open=${m.targetId}` : `/orders?open=${m.targetId}&tab=receipts`;

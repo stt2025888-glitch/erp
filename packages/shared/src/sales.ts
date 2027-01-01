@@ -15,6 +15,7 @@ import {
   text,
   toInteger,
 } from './fields.js';
+import { addDecimal, subtractDecimal } from './bom.js';
 import { INCOTERMS } from './resources.js';
 
 // 报价单和销售订单的字段和算法,规则见 docs/sales.md
@@ -26,7 +27,7 @@ export const SALES_ACTIONS = ['SUBMIT', 'APPROVE', 'REJECT', 'WITHDRAW', 'VOID',
 /** 报价没成交的原因 */
 export const LOSS_REASONS = ['PRICE', 'TERMS', 'DELIVERY', 'PRODUCT', 'COMPETITOR', 'CANCELLED', 'SILENT', 'OTHER'] as const;
 export type LossReason = (typeof LOSS_REASONS)[number];
-export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT'] as const;
+export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT', 'OVERDUE'] as const;
 export type SalesKind = (typeof SALES_KINDS)[number];
 export type SalesStatus = (typeof SALES_STATUSES)[number];
 export type SalesAction = (typeof SALES_ACTIONS)[number];
@@ -114,6 +115,36 @@ export const receiptSchema = z
     remark: optionalText(500),
   })
   .refine((v) => compareDecimal(v.bankFee, v.amount) <= 0, { path: ['bankFee'], error: 'receiptFee' });
+/** 客户一笔钱付几张订单:每张分多少,加起来要等于这笔钱 */
+export const receiptBatchSchema = z
+  .object({
+    customerId: ref(),
+    date: day(),
+    amount: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
+    bankFee: zeroIfBlank(18, 4),
+    bankAccountId: optionalRef(),
+    reference: optionalText(100),
+    remark: optionalText(500),
+    lines: z
+      .array(z.object({ id: id(), documentId: ref(), amount: decimal(18, 4).refine((v) => !isZero(v), 'positive') }))
+      .min(1, 'receiptSplit')
+      .max(50)
+      .refine((v) => new Set(v.map((l) => l.documentId)).size === v.length, 'duplicate'),
+  })
+  .refine((v) => compareDecimal(v.bankFee, v.amount) <= 0, { path: ['bankFee'], error: 'receiptFee' })
+  .refine((v) => compareDecimal(v.lines.reduce((sum, l) => addDecimal(sum, l.amount), '0'), v.amount) === 0, { path: ['amount'], error: 'receiptSplit' });
+
+/** 把一笔钱按顺序分给几张订单,每张最多分到还没收的。left 是分剩下的 */
+export function splitPayment(amount: string, owed: string[]): { shares: string[]; left: string } {
+  let left = amount;
+  const shares = owed.map((o) => {
+    const share = compareDecimal(left, o) < 0 ? left : o;
+    left = subtractDecimal(left, share);
+    return share;
+  });
+  return { shares, left };
+}
+
 /** 退钱给客户:多收的,或者订单取消后退定金 */
 export const refundSchema = z.object({
   date: day(),
@@ -125,6 +156,13 @@ export const refundSchema = z.object({
 });
 /** 应收款的筛选:还没收齐、过了付款期、定金没到、已收齐、全部 */
 export const RECEIVABLE_FILTERS = ['OPEN', 'OVERDUE', 'DEPOSIT', 'PAID', 'ALL'] as const;
+
+/** 和去年同期比较:按什么分,看哪些 */
+export const COMPARE_BY = ['customer', 'product', 'owner'] as const;
+export const COMPARE_FILTERS = ['ALL', 'DOWN', 'UP', 'LOST', 'NEW'] as const;
+
+/** 跟单的筛选:还没出够的、过了交期的、可能赶不上的、有货没安排的、随时能出的、定金没收的 */
+export const TRACKING_FILTERS = ['OPEN', 'LATE', 'RISK', 'NONE', 'READY', 'DEPOSIT'] as const;
 
 /** 标准售价的一档:数量达到 minQuantity 时的单价 */
 export interface PriceTier {
@@ -183,6 +221,22 @@ export const standardPrice = (tiers: PriceTier[], quantity: string) =>
 
 export const productCostSchema = z.object({ cost: optionalDecimal(18, 6) });
 export const salesTargetSchema = z.object({ amount: optionalDecimal(18, 2).refine((v) => v === null || !isZero(v), 'positive') });
+/** 能放证书和合同的资料。到期前 60 天提醒 */
+export const CERTIFICATE_OWNERS = ['customers', 'suppliers', 'products'] as const;
+export type CertificateOwner = (typeof CERTIFICATE_OWNERS)[number];
+export const CERTIFICATE_AHEAD = 60;
+export const certificateSchema = z.object({ title: text(100), expiresOn: day().nullish().transform((v) => v ?? null) });
+
+/** 跟单事项 */
+export const orderTaskSchema = z.object({ title: text(100), dueDate: day(), note: optionalText(500) });
+export const ORDER_TASK_MAX = 50;
+/** 常用的事项,和建议在交期前几天做 */
+export const COMMON_TASKS = [
+  ['marks', 30], ['preSample', 25], ['inspection', 7], ['booking', 14], ['balance', 0],
+] as const;
+
+/** 提成比例,0 到 100 */
+export const commissionRateSchema = z.object({ percent: decimal(5, 2).refine((v) => compareDecimal(v, '100') <= 0, 'range') });
 export const salesSettingSchema = z.object({
   minMarginPercent: z.preprocess(
     (v) => (v === '' || v === undefined ? null : v),
@@ -190,6 +244,8 @@ export const salesSettingSchema = z.object({
       .refine((v) => compareDecimal(v, '100') < 0, 'range')
       .nullable(),
   ),
+  /** 客户有过期超过这么多天的欠款时,新订单要审批。留空不检查 */
+  overdueDays: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number('number').int('number').min(0, 'range').max(3650, 'range').nullable()),
 });
 
 const pow10 = (n: number) => 10n ** BigInt(n);

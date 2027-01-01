@@ -47,6 +47,8 @@ const listQuery = z.object({
   /** LATE 是过了交货日期还没收齐的 */
   status: z.enum([...SALES_STATUSES, 'LATE', 'all']).optional(),
   supplierId: idField().optional(),
+  /** 只看买过这个产品的 */
+  productId: idField().optional(),
 });
 const optionQuery = z.object({
   q: z.string().trim().max(100).default(''),
@@ -176,11 +178,12 @@ export class PurchaseService {
 
   /** take 给导出用:不分页,从头取这么多条 */
   async list(query: unknown, take?: number) {
-    const { page, pageSize, q, status, supplierId } = parse(listQuery, query);
+    const { page, pageSize, q, status, supplierId, productId } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const today = toDate(new Date().toISOString().slice(0, 10));
     const where: Prisma.PurchaseOrderWhereInput = {
       supplierId,
+      ...(productId && { lines: { some: { productId } } }),
       AND: [
         status === undefined
           ? { status: { not: 'VOID' } }

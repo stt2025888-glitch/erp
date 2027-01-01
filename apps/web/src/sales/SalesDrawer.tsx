@@ -11,9 +11,10 @@ import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { OrderProgress } from '../stock/OrderProgress';
 import { grouped } from '../ui';
-import { CreditLine, localToday, Reasons, SalesStatusTag } from './common';
+import { CreditLine, localToday, OverdueLine, Reasons, SalesStatusTag } from './common';
 import { LossModal } from './LossModal';
 import { Receipts } from './Receipts';
+import { OrderTasks } from './OrderTasks';
 import { SalesFiles } from './SalesFiles';
 import { SalesForm } from './SalesForm';
 import { MarginLine, PackingLine, SalesView } from './SalesView';
@@ -24,6 +25,7 @@ interface NoteRequest {
   action: SalesAction;
   title: string;
   text?: string;
+  extra?: React.ReactNode;
   required: boolean;
 }
 
@@ -150,6 +152,7 @@ export function SalesDrawer({
         <>
           <p>{t(`sales.${name}Text` as Key)}</p>
           {action === 'SUBMIT' && <SameRef rows={row!.sameRef} />}
+          {action === 'COMPLETE' && <OpenWork work={row!.openWork} action={action} />}
           {action === 'COMPLETE' && <Unpaid id={row!.id} />}
         </>
       ),
@@ -201,7 +204,7 @@ export function SalesDrawer({
     <>
       <SameRef rows={row.sameRef} />
       {row.status === 'PENDING' && (
-        <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('sales.pendingInfo')} description={<><Reasons reasons={row.approvalReasons} /><CreditLine credit={row.credit} /></>} />
+        <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('sales.pendingInfo')} description={<><Reasons reasons={row.approvalReasons} /><CreditLine credit={row.credit} /><OverdueLine overdue={row.overdue} /></>} />
       )}
       {row.status === 'VOID' && row.statusNote && (
         <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('sales.voidNote', { note: row.statusNote })} />
@@ -234,6 +237,7 @@ export function SalesDrawer({
                 <div>{t('sales.changeReason', { reason: pending.reason, name: pending.createdByName })}</div>
                 <Reasons reasons={pending.approvalReasons} />
                 <CreditLine credit={row.credit} />
+                <OverdueLine overdue={row.overdue} />
                 <PendingDiff kind={kind} id={id!} />
               </>
             }
@@ -332,6 +336,7 @@ export function SalesDrawer({
               action: 'VOID',
               title: t('sales.voidTitle', { name: row.code }),
               text: t('sales.voidText'),
+              extra: <OpenWork work={row.openWork} action="VOID" />,
               required: row.status === 'EFFECTIVE',
             })
           }
@@ -435,6 +440,7 @@ export function SalesDrawer({
             ...(kind === 'orders' && ['EFFECTIVE', 'DONE'].includes(row!.status)
               ? [{ key: 'progress', label: t('stock.orderTab'), children: <OrderProgress id={id} canReserve={canEdit} /> }]
               : []),
+            ...(kind === 'orders' && ['EFFECTIVE', 'DONE'].includes(row!.status) ? [{ key: 'tasks', label: t('task.tab'), children: <OrderTasks order={row!} /> }] : []),
             ...(row!.changes.length
               ? [{ key: 'versions', label: t('sales.versions'), children: <Versions kind={kind} row={row!} /> }]
               : []),
@@ -458,6 +464,29 @@ function Unpaid({ id }: { id: string }) {
   const { data } = useQuery({ queryKey: ['sales', 'receipts', id], queryFn: () => api('GET', `/sales-receipts/order/${id}`) });
   if (!data || compareDecimal(data.received, data.total) >= 0) return null;
   return <Alert type="warning" showIcon title={t('sales.completeUnpaid', { amount: `${grouped(data.outstanding)} ${data.currencyCode}` })} />;
+}
+
+/** 作废或完成前提醒:还有为它开的采购单、生产单和发货单没做完 */
+function OpenWork({ work, action }: { work?: Record<'purchases' | 'production' | 'shipments', string[]>; action: 'VOID' | 'COMPLETE' }) {
+  const { t } = useI18n();
+  const kinds = (['purchases', 'production', 'shipments'] as const).filter((k) => work?.[k].length);
+  if (kinds.length === 0) return null;
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      style={{ marginBottom: 12 }}
+      title={t('sales.openWork')}
+      description={
+        <>
+          {kinds.map((k) => (
+            <div key={k}>{`${t(`sales.openWork.${k}`)} ${work![k].join(t('ui.comma'))}`}</div>
+          ))}
+          {t(action === 'VOID' ? 'sales.openWorkVoid' : 'sales.openWorkDone')}
+        </>
+      }
+    />
+  );
 }
 
 /** 同一个客户的订单号已经用在别的订单上 */
@@ -588,6 +617,7 @@ function NoteModal({
     >
       <FailureAlert code={failure === 'validation' ? null : failure} />
       {request.text && <p>{request.text}</p>}
+      {request.extra}
       <Form
         form={form}
         layout="vertical"

@@ -55,6 +55,17 @@ export function OrderProgress({ id, canReserve }: { id: string; canReserve: bool
             { title: t('stock.ordered'), align: 'right', render: (_, l) => <Quantity value={l.ordered} unit={l.unitCode} /> },
             { title: t('stock.shipped'), align: 'right', render: (_, l) => <Quantity value={l.shipped} /> },
             { title: t('stock.remaining'), align: 'right', render: (_, l) => <Quantity value={l.remaining} strong /> },
+            {
+              title: t('stock.incomingFor'),
+              align: 'right',
+              render: (_, l) =>
+                l.incoming !== '0' && (
+                  <>
+                    <Quantity value={l.incoming} />
+                    {l.incomingDate && <small className="muted num block">{t('stock.arriveBy', { date: l.incomingDate })}</small>}
+                  </>
+                ),
+            },
             { title: t('stock.available'), align: 'right', render: (_, l) => <Quantity value={l.available} /> },
             {
               title: t('f.reservedQuantity'),

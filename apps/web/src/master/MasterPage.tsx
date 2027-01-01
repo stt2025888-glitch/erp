@@ -11,12 +11,14 @@ import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { EmptyList, PageHead, StatusTag } from '../ui';
 import { Fields, RecordView, SourceSelect } from './fields';
+import { HourlyRate } from '../production/HourlyRate';
 import { FollowUps } from './FollowUps';
 import { ImportDrawer } from './ImportDrawer';
 import { SimilarCustomers } from './SimilarCustomers';
 import { PriceAdjustModal } from '../sales/PriceAdjustModal';
 import { PriceList } from '../sales/PriceList';
 import { ProductPhoto } from './ProductPhoto';
+import { Certificates } from './Certificates';
 import { Related } from './Related';
 import { isImportable } from './table';
 import { PAGES, type PageConfig } from './pages';
@@ -30,6 +32,7 @@ const EMPTY_LOOKUPS = {
   warehouses: [],
   departments: [],
   defectTypes: [],
+  workCenters: [],
   users: [],
   roles: [],
 };
@@ -139,7 +142,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
               source={f.source!}
               includeInactive
               allowClear
-              placeholder={t(`f.${f.name}` as Key)}
+              placeholder={t(f.label ?? (`f.${f.name}` as Key))}
               style={{ minWidth: 170 }}
               value={params.get(f.name)}
               onChange={(v) => change({ [f.name]: v })}
@@ -473,8 +476,14 @@ function RecordDrawer({
             ...(resource === 'products' && can(me.permissions, 'quotation.view')
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
               : []),
-            ...(resource === 'customers' || resource === 'products'
-              ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> }]
+            ...(resource === 'work-centers' && can(me.permissions, 'bom.cost')
+              ? [{ key: 'rate', label: t('rate.title'), children: <HourlyRate id={id!} /> }]
+              : []),
+            ...(resource === 'customers' || resource === 'products' || resource === 'suppliers'
+              ? [
+                  { key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> },
+                  { key: 'certificates', label: t('cert.tab'), children: <Certificates kind={resource} id={id!} editable={editable} /> },
+                ]
               : []),
             { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id!} /> },
           ]}

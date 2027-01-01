@@ -314,6 +314,21 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     label: codeAndName('nameZh'),
   },
 
+  'work-centers': {
+    model: 'workCenter',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    label: codeAndName('nameZh'),
+  },
+
+  'calendar-days': {
+    model: 'calendarDay',
+    search: ['remark'],
+    filters: ['kind'],
+    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    label: (row) => row.date,
+  },
+
   departments: {
     model: 'department',
     search: ['code', 'nameZh', 'nameEn'],

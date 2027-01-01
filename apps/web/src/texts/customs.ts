@@ -275,6 +275,10 @@ export const customsTexts = {
   'claim.APPROVEText': ['税务局审核通过了。', 'The tax bureau approved the claim.'],
   'claim.REFUND': ['登记到账', 'Mark as refunded'],
   'claim.REFUNDText': ['退税款到了公司账户。', 'The refund reached the company account.'],
+  'claim.bankHint': ['选了账户，会同时在“账户余额”里记一笔出口退税收入。已经从银行流水登记过的不要选。', 'Also records the money as an export tax refund on this account. Leave blank if it was already recorded from the bank statement.'],
+  'claim.bankVoided': ['（这笔已作废）', '(voided)'],
+  'claim.UNREFUND': ['撤回到账', 'Undo refund'],
+  'claim.UNREFUNDText': ['到账登记错了时用，回到审核通过。同时记进银行账户的那一笔会一起作废。', 'Use when the refund was recorded by mistake. The entry on the bank account is voided too.'],
   'claim.REOPEN': ['改回草稿', 'Back to draft'],
   'claim.REOPENText': ['税务局退回、需要修改重报时用。', 'When the tax bureau returns the claim for correction.'],
   'claim.FILE': ['单证已备案', 'Documents filed'],
@@ -384,6 +388,7 @@ export const customsTexts = {
   'action.SUBMITTED': ['登记申报', 'Submitted'],
   'action.APPROVED': ['审核通过', 'Approved'],
   'action.REFUNDED': ['登记到账', 'Refunded'],
+  'action.UNREFUNDED': ['撤回到账', 'Refund undone'],
   'action.FILED': ['单证备案', 'Filed'],
 
   'err.hsCode10': ['海关编码要 8 到 13 位数字，一般是 10 位', 'HS code must be 8 to 13 digits'],

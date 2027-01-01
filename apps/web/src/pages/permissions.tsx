@@ -1,4 +1,4 @@
-import { Checkbox, Tag } from 'antd';
+import { Alert, Button, Checkbox, Tag } from 'antd';
 import {
   completePermissions,
   dependents,
@@ -7,7 +7,7 @@ import {
   type Permission,
   type PermissionModule,
 } from '@erp/shared';
-import { permissionAction, useI18n, type Key } from '../i18n';
+import { localName, permissionAction, useI18n, type Key } from '../i18n';
 
 // 'customer.view' → 资料 'customer'、动作 'view'。新模块在 shared/permissions.ts 登记后,这里自动出现
 const MODULES = (Object.keys(PERMISSION_MODULES) as PermissionModule[]).map((module) => ({
@@ -95,6 +95,48 @@ export function PermissionView({ permissions, source }: { permissions: string[];
             {isSensitive(p) && <Sensitive />}
           </span>
         ))
+      }
+    />
+  );
+}
+
+/** 系统自带的角色。升级时新功能的权限只会自动加给它们 */
+const PRESETS = ['SALES', 'PURCHASE', 'PRODUCTION', 'WAREHOUSE', 'SHIPPING', 'FINANCE', 'ADMIN', 'ENGINEER'];
+
+/** 自己建的角色和哪个预设角色最像、比它少了什么。大半权限都一样才算像 */
+export function compareWithPreset<R extends { code: string; permissions: string[] }>(role: R, roles: R[]): { preset: R; missing: Permission[] } | null {
+  if (PRESETS.includes(role.code) || role.permissions.includes('*')) return null;
+  const likely = roles
+    .filter((r) => PRESETS.includes(r.code))
+    .map((preset) => ({ preset, common: preset.permissions.filter((p) => role.permissions.includes(p)).length }))
+    .filter((x) => x.common >= Math.max(3, role.permissions.length * 0.6))
+    .sort((a, b) => b.common - a.common || a.preset.permissions.length - b.preset.permissions.length)[0];
+  if (!likely) return null;
+  const missing = likely.preset.permissions.filter((p) => !role.permissions.includes(p)) as Permission[];
+  return missing.length ? { preset: likely.preset, missing } : null;
+}
+
+/** 少了哪些权限。onAdd 是编辑时一次勾上 */
+export function PresetGap({ gap, onAdd }: { gap: { preset: { nameZh: string; nameEn: string }; missing: Permission[] } | null; onAdd?: (missing: Permission[]) => void }) {
+  const { t, locale } = useI18n();
+  if (!gap) return null;
+  return (
+    <Alert
+      type="info"
+      showIcon
+      style={{ marginBottom: 16 }}
+      title={t('roles.compare', { name: localName(locale, gap.preset), n: gap.missing.length })}
+      description={
+        <>
+          {gap.missing.map((p) => `${t(`perm.${p.split('.')[0]}` as Key)} · ${permissionAction(t, p)}`).join(locale === 'zh' ? '；' : '; ')}
+          {onAdd && (
+            <div style={{ marginTop: 8 }}>
+              <Button size="small" onClick={() => onAdd(gap.missing)}>
+                {t('roles.addThese')}
+              </Button>
+            </div>
+          )}
+        </>
       }
     />
   );

@@ -4,7 +4,7 @@ import { Alert, Button, Checkbox, Col, DatePicker, Form, Input, InputNumber, Row
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link, useSearchParams } from 'react-router';
-import { CLAIM_FROM, CLAIM_STATUSES, claimSchema, compareDecimal, DOC_TYPE_KEYS, DOC_TYPES, FILING_DAYS, fromInteger, toInteger, type ClaimAction } from '@erp/shared';
+import { CASH_PERMISSIONS, CLAIM_FROM, CLAIM_STATUSES, claimSchema, compareDecimal, DOC_TYPE_KEYS, DOC_TYPES, FILING_DAYS, fromInteger, toInteger, type ClaimAction } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
 import { Money } from '../finance/common';
 import { useI18n, type Key } from '../i18n';
@@ -73,7 +73,11 @@ export function RefundClaimsPage() {
 
 function ClaimDrawer({ id, onOpen, onClose }: { id: string | null; onOpen: (id: string) => void; onClose: () => void }) {
   const { t } = useI18n();
-  const canEdit = useCan()('refund.edit');
+  const can = useCan();
+  const canEdit = can('refund.edit');
+  // 到账的钱可以同时记进银行账户
+  const canBank = can('payment.edit') && CASH_PERMISSIONS.every((p) => can(p));
+  const banks = useQuery({ queryKey: ['options', 'payment-banks'], queryFn: () => api<Row[]>('GET', '/finance/options/banks'), enabled: canBank });
   const [action, setAction] = useState<{ row: Row; name: ClaimAction } | null>(null);
   const allowed = (row: Row, name: ClaimAction) => canEdit && CLAIM_FROM[name].includes(row.status as never);
   const button = (row: Row, name: ClaimAction, primary = false) =>
@@ -87,7 +91,15 @@ function ClaimDrawer({ id, onOpen, onClose }: { id: string | null; onOpen: (id: 
     const on = (label: Key): ActionField => ({ name: 'on', label, kind: 'date', required: true });
     if (name === 'SUBMIT') return [on('f.submittedOn')];
     if (name === 'APPROVE') return [on('f.approvedOn')];
-    if (name === 'REFUND') return [on('f.refundedOn'), { name: 'amount', label: 'f.refundedAmount', kind: 'decimal', required: true, initial: r.refund }, { name: 'note', label: 'f.remark', kind: 'area' }];
+    if (name === 'REFUND')
+      return [
+        on('f.refundedOn'),
+        { name: 'amount', label: 'f.refundedAmount', kind: 'decimal', required: true, initial: r.refund },
+        ...(canBank
+          ? [{ name: 'accountId', label: 'f.accountId' as Key, kind: 'select' as const, hint: t('claim.bankHint'), options: (banks.data ?? []).filter((b) => b.active && b.currencyCode === r.baseCurrencyCode).map((b) => ({ value: b.id, label: `${b.code} ${b.bankName}` })) }]
+          : []),
+        { name: 'note', label: 'f.remark', kind: 'area' },
+      ];
     if (name === 'FILE') return [{ ...on('f.filedOn'), initial: r.filedOn }, { name: 'place', label: 'f.filedPlace', kind: 'text', required: true, initial: r.filedPlace }];
     return [{ name: 'note', label: name === 'NOTE' ? 'f.statusNote' : 'f.reason', kind: 'area', required: true }];
   };
@@ -114,6 +126,7 @@ function ClaimDrawer({ id, onOpen, onClose }: { id: string | null; onOpen: (id: 
               </Button>
             )}
             {button(r, 'REOPEN')}
+            {button(r, 'UNREFUND')}
             {button(r, 'NOTE')}
             {button(r, 'FILE')}
             {button(r, 'SUBMIT', true)}
@@ -363,6 +376,13 @@ function ClaimView({ row: r }: { row: Row }) {
           <Info label={t('f.approvedOn')}>{r.approvedOn}</Info>
           <Info label={t('f.refundedOn')}>{r.refundedOn}</Info>
           <Info label={t('f.refundedAmount')}>{r.refundedAmount && <Money strong value={r.refundedAmount} currency={r.baseCurrencyCode} />}</Info>
+          <Info label={t('f.accountId')}>
+            {r.bankEntry && (
+              <>
+                {r.bankEntry.bank} {CASH_PERMISSIONS.every((p) => can(p)) ? <Link to={`/bank-entries?q=${r.bankEntry.code}${r.bankEntry.status === 'VOID' ? '&status=VOID' : ''}`}>{r.bankEntry.code}</Link> : r.bankEntry.code} {r.bankEntry.status === 'VOID' && t('claim.bankVoided')}
+              </>
+            )}
+          </Info>
           <Info label={t('f.filedOn')}>{r.filedOn}</Info>
           <Info label={t('f.filedPlace')}>{r.filedPlace}</Info>
           <Info label={t('f.remark')} wide>

@@ -12,30 +12,31 @@ datasource db {
 // ───────────── 系统管理 ─────────────
 
 model User {
-  id                 String        @id @db.Uuid
-  username           String        @unique
+  id                 String           @id @db.Uuid
+  username           String           @unique
   name               String
   passwordHash       String
-  mustChangePassword Boolean       @default(true)
-  locale             String        @default("zh")
-  failedLogins       Int           @default(0)
-  lockedUntil        DateTime?     @db.Timestamptz(3)
-  lastLoginAt        DateTime?     @db.Timestamptz(3)
-  departmentId       String?       @db.Uuid
-  phone              String        @default("")
-  email              String        @default("")
-  active             Boolean       @default(true)
-  version            Int           @default(1)
-  createdById        String?       @db.Uuid
-  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+  mustChangePassword Boolean          @default(true)
+  locale             String           @default("zh")
+  failedLogins       Int              @default(0)
+  lockedUntil        DateTime?        @db.Timestamptz(3)
+  lastLoginAt        DateTime?        @db.Timestamptz(3)
+  departmentId       String?          @db.Uuid
+  phone              String           @default("")
+  email              String           @default("")
+  active             Boolean          @default(true)
+  version            Int              @default(1)
+  createdById        String?          @db.Uuid
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
   roles              UserRole[]
   sessions           Session[]
   customers          Customer[]
-  department         Department?   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  department         Department?      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   logins             LoginLog[]
   qualityCases       QualityCase[]
   salesTargets       SalesTarget[]
+  commissionRates    CommissionRate[]
 
   inquiries Inquiry[]
 
@@ -171,21 +172,24 @@ model CompanyImage {
 }
 
 model CompanyBankAccount {
-  id           String   @id @db.Uuid
-  code         String   @unique
+  id           String       @id @db.Uuid
+  code         String       @unique
   currencyCode String
   accountName  String
   accountNo    String
   bankName     String
-  bankAddress  String   @default("")
-  swift        String   @default("")
-  remark       String   @default("")
-  active       Boolean  @default(true)
-  version      Int      @default(1)
-  createdById  String?  @db.Uuid
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
-  currency     Currency @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  bankAddress  String       @default("")
+  swift        String       @default("")
+  remark       String       @default("")
+  active       Boolean      @default(true)
+  version      Int          @default(1)
+  createdById  String?      @db.Uuid
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+  currency     Currency     @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  entries      BankEntry[]  @relation("from")
+  entriesIn    BankEntry[]  @relation("to")
+  imports      BankImport[]
 }
 
 model Currency {
@@ -315,8 +319,9 @@ model Customer {
   followUps         CustomerFollowUp[]
   returns           CustomerReturn[]
 
-  samples   Sample[]
-  inquiries Inquiry[]
+  samples      Sample[]
+  inquiries    Inquiry[]
+  certificates Certificate[]
 
   @@index([ownerId])
 }
@@ -377,6 +382,7 @@ model Supplier {
   bookings             Booking[]
   declarations         CustomsDeclaration[]
   taxInvoices          TaxInvoice[]
+  certificates         Certificate[]
 }
 
 model Product {
@@ -420,6 +426,7 @@ model Product {
   shipmentLines     ShipmentLine[]
   productionOrders  ProductionOrder[]
   productionUse     ProductionMaterial[]
+  time              ProductTime?
   // 现在用的图片
   imageId           String?              @db.Uuid
   image             ProductImage?        @relation("current", fields: [imageId], references: [id], onDelete: Restrict)
@@ -427,6 +434,7 @@ model Product {
   returnLines       CustomerReturnLine[]
   declarationLines  DeclarationLine[]
   taxInvoiceLines   TaxInvoiceLine[]
+  certificates      Certificate[]
 }
 
 // 产品图片。只增加,不能改(触发器保护):换图是加一条新的,旧的给以前的单据用
@@ -627,6 +635,7 @@ model SalesDocument {
 
   inquiries Inquiry[]
   files     SalesFile[]
+  tasks     OrderTask[]
 
   @@index([kind, date])
   @@index([customerId])
@@ -755,6 +764,18 @@ model SalesTarget {
   @@index([month])
 }
 
+// 业务员的提成比例,从 month(YYYY-MM)起用,直到下一次改
+model CommissionRate {
+  userId    String   @db.Uuid
+  month     String
+  percent   Decimal  @db.Decimal(5, 2)
+  version   Int      @default(1)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([userId, month])
+}
+
 // 订单的收款。登记后不能改内容,录错了就作废重录(触发器保护)
 model SalesReceipt {
   id               String        @id @db.Uuid
@@ -821,6 +842,8 @@ model SalesRefund {
 model SalesSetting {
   id               Int      @id @default(1)
   minMarginPercent Decimal? @db.Decimal(5, 2)
+  // 客户有过期超过这么多天的欠款时,新订单要审批。空着不检查
+  overdueDays      Int?
   version          Int      @default(1)
   updatedAt        DateTime @updatedAt @db.Timestamptz(3)
 }
@@ -1499,6 +1522,7 @@ model ProductionOrder {
   materials  ProductionMaterial[]
   operations ProductionOperation[]
   reports    ProductionReport[]
+  schedule   ProductionSchedule?
 
   @@index([status, dueDate])
   @@index([productId])
@@ -1568,6 +1592,8 @@ model ProductionReport {
   scrap         Decimal   @default(0) @db.Decimal(18, 4)
   // 谁做的,或者送货单号
   worker        String    @default("")
+  // 实际用了多少工时(几个人加起来)。可以不填
+  hours         Decimal?  @db.Decimal(8, 2)
   remark        String    @default("")
   // VALID 有效;VOID 已作废
   status        String    @default("VALID")
@@ -1583,6 +1609,74 @@ model ProductionReport {
 
   @@index([orderId])
   @@index([operationId])
+}
+
+// 工作中心:一组做同一种活的人或机器,例如冲压、组装。排程按它每天能做几小时算
+model WorkCenter {
+  id          String          @id @db.Uuid
+  code        String          @unique
+  nameZh      String
+  nameEn      String          @default("")
+  // 每天一共能做多少小时:人数(或机器数)× 每天的小时
+  dailyHours  Decimal         @db.Decimal(8, 2)
+  // NONE 每天都开工;SUN 星期天休息;WEEKEND 周末休息
+  rest        String          @default("SUN")
+  remark      String          @default("")
+  active      Boolean         @default(true)
+  version     Int             @default(1)
+  createdById String?         @db.Uuid
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+  rate        WorkCenterRate?
+}
+
+// 工作中心每小时的成本(工资加机器),本位币。只有 bom.cost 权限能看,所以单独一张表
+model WorkCenterRate {
+  workCenterId  String     @id @db.Uuid
+  hourlyRate    Decimal    @db.Decimal(18, 4)
+  version       Int        @default(1)
+  updatedByName String
+  updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+  workCenter    WorkCenter @relation(fields: [workCenterId], references: [id], onDelete: Restrict)
+}
+
+// 生产日历:放假的日子,和平时休息但要上班的日子
+model CalendarDay {
+  id          String   @id @db.Uuid
+  date        DateTime @db.Date
+  // REST 放假;WORK 上班
+  kind        String
+  remark      String   @default("")
+  active      Boolean  @default(true)
+  version     Int      @default(1)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([date])
+}
+
+// 一个产品各道工序的标准工时。operations 是 [{operationId, workCenterId, unitMinutes, setupMinutes, outsideDays}],operationId 是 BOM 工序的 id,换版本不变
+model ProductTime {
+  productId     String   @id @db.Uuid
+  operations    Json
+  version       Int      @default(1)
+  updatedByName String
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+}
+
+// 生产单自己的排程设置:急不急,哪道工序用别的工作中心或工时。没有设置的按产品的标准工时
+model ProductionSchedule {
+  orderId       String          @id @db.Uuid
+  // 1 急单;0 普通;-1 可以等
+  priority      Int             @default(0)
+  // [{operationId, workCenterId, unitMinutes, setupMinutes, outsideDays, notBefore}],operationId 是生产单工序的 id
+  operations    Json            @default("[]")
+  version       Int             @default(1)
+  updatedByName String
+  updatedAt     DateTime        @updatedAt @db.Timestamptz(3)
+  order         ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
 }
 
 // 样品单。寄出后寄了什么不能再改(触发器保护)。items 抄下当时的品名和规格
@@ -1663,6 +1757,54 @@ model Inquiry {
 }
 
 // 报价单和订单的附件。移除只是不再显示,内容保留
+// 跟单事项:一张订单要做的事和日期。status 是 TODO、DONE 或 VOID(不做了)
+model OrderTask {
+  id            String        @id @db.Uuid
+  documentId    String        @db.Uuid
+  title         String
+  dueDate       DateTime      @db.Date
+  note          String        @default("")
+  status        String        @default("TODO")
+  doneDate      DateTime?     @db.Date
+  doneByName    String        @default("")
+  version       Int           @default(1)
+  createdById   String        @db.Uuid
+  createdByName String
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+  document      SalesDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([documentId])
+  @@index([status, dueDate])
+}
+
+// 客户、供应商和产品的证书、合同。登记后不能改,由触发器保护
+model Certificate {
+  id            String    @id @db.Uuid
+  customerId    String?   @db.Uuid
+  supplierId    String?   @db.Uuid
+  productId     String?   @db.Uuid
+  title         String
+  expiresOn     DateTime? @db.Date
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  removedAt     DateTime? @db.Timestamptz(3)
+  removedByName String    @default("")
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplier      Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  product       Product?  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([customerId])
+  @@index([supplierId])
+  @@index([productId])
+  @@index([expiresOn])
+}
+
 model SalesFile {
   id            String        @id @db.Uuid
   documentId    String        @db.Uuid
@@ -2018,6 +2160,8 @@ model RefundClaim {
   approvedOn       DateTime?         @db.Date
   refundedOn       DateTime?         @db.Date
   refundedAmount   Decimal?          @db.Decimal(18, 2)
+  // 到账时记进银行账户的那一笔。没有选账户就是空的
+  bankEntryId      String?           @db.Uuid
   // 备案单证收齐的日期和存放的地方
   filedOn          DateTime?         @db.Date
   filedPlace       String            @default("")
@@ -2028,10 +2172,12 @@ model RefundClaim {
   createdByName    String
   createdAt        DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+  bankEntry        BankEntry?        @relation(fields: [bankEntryId], references: [id], onDelete: Restrict)
   lines            RefundClaimLine[]
 
   @@index([status])
   @@index([period])
+  @@index([bankEntryId])
 }
 
 model RefundClaimLine {
@@ -2064,4 +2210,117 @@ model RefundClaimLine {
   @@index([claimId])
   @@index([declarationLineId])
   @@index([invoiceLineId])
+}
+
+// ───────────── 银行 ─────────────
+
+// 收款、付款以外的银行进出:期初余额、账户之间转账、其他收支。录好只能作废,由触发器保护
+model BankEntry {
+  id               String              @id @db.Uuid
+  code             String              @unique
+  status           String              @default("VALID")
+  // OPENING 期初;TRANSFER 转账和结汇;IN 其他收入;OUT 其他支出
+  kind             String
+  // IN 和 OUT 的类型,见 shared/bank.ts
+  type             String              @default("")
+  date             DateTime            @db.Date
+  accountId        String              @db.Uuid
+  // 当时抄下来的账户编号和银行名称
+  bank             String
+  currencyCode     String
+  // 转出或进出的钱,不含手续费
+  amount           Decimal             @db.Decimal(18, 4)
+  bankFee          Decimal             @default(0) @db.Decimal(18, 4)
+  toAccountId      String?             @db.Uuid
+  toBank           String              @default("")
+  toCurrencyCode   String              @default("")
+  // 对方账户实际收到的钱
+  toAmount         Decimal?            @db.Decimal(18, 4)
+  baseCurrencyCode String
+  // 期初和不带手续费的转账用不到汇率,可以是空的
+  rate             Decimal?            @db.Decimal(18, 8)
+  baseAmount       Decimal?            @db.Decimal(18, 4)
+  party            String              @default("")
+  reference        String              @default("")
+  remark           String              @default("")
+  version          Int                 @default(1)
+  createdById      String?             @db.Uuid
+  createdByName    String
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+  voidReason       String              @default("")
+  voidedByName     String              @default("")
+  voidedAt         DateTime?           @db.Timestamptz(3)
+  account          CompanyBankAccount  @relation("from", fields: [accountId], references: [id], onDelete: Restrict)
+  toAccount        CompanyBankAccount? @relation("to", fields: [toAccountId], references: [id], onDelete: Restrict)
+  refundClaims     RefundClaim[]
+
+  @@index([accountId, date])
+  @@index([toAccountId, date])
+  @@index([date])
+}
+
+// 一次导入的银行流水。导错了整批作废
+model BankImport {
+  id            String             @id @db.Uuid
+  accountId     String             @db.Uuid
+  fileName      String             @default("")
+  added         Int
+  // 以前已经导入过,跳过的
+  skipped       Int
+  status        String             @default("VALID")
+  createdById   String?            @db.Uuid
+  createdByName String
+  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
+  voidedByName  String             @default("")
+  voidedAt      DateTime?          @db.Timestamptz(3)
+  account       CompanyBankAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lines         BankLine[]
+
+  @@index([accountId])
+}
+
+// 银行流水的一行,内容不能改,由触发器保护
+model BankLine {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId      String      @db.Uuid
+  accountId     String      @db.Uuid
+  position      Int
+  date          DateTime    @db.Date
+  // 正数进账,负数出账
+  amount        Decimal     @db.Decimal(18, 4)
+  balance       Decimal?    @db.Decimal(18, 4)
+  party         String      @default("")
+  reference     String      @default("")
+  remark        String      @default("")
+  // 内容的指纹加上同一天第几次出现,同一段时间重复导入时用来跳过
+  fingerprint   String
+  // 所在的批次作废后是 false
+  active        Boolean     @default(true)
+  // 不用对账的写原因
+  ignoredReason String      @default("")
+  ignoredByName String      @default("")
+  import        BankImport  @relation(fields: [importId], references: [id], onDelete: Restrict)
+  matches       BankMatch[]
+
+  @@index([accountId, date])
+  @@index([importId])
+}
+
+// 银行流水的一行对上账里的哪几笔。取消时 active 变成 false,不删除
+model BankMatch {
+  id            BigInt    @id @default(autoincrement())
+  lineId        String    @db.Uuid
+  // RECEIPT、REFUND、PAYMENT、ENTRY、TRANSFER_IN(转账收到的那一边)
+  moveKind      String
+  moveId        String    @db.Uuid
+  active        Boolean   @default(true)
+  // 系统自动对上的
+  auto          Boolean   @default(false)
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  undoneByName  String    @default("")
+  undoneAt      DateTime? @db.Timestamptz(3)
+  line          BankLine  @relation(fields: [lineId], references: [id], onDelete: Restrict)
+
+  @@index([lineId])
 }

@@ -189,11 +189,44 @@ describe('费用和订单利润', () => {
     expect(await profit()).toMatchObject({ expense: '35', exchange: '22', profit: '367' });
     const refund = await ok(finance.post('/sales-receipts/refunds', { id: randomUUID(), documentId: orderId, date: today, amount: '10', bankFee: '2', reason: '多付' }));
     expect(await profit()).toMatchObject({ expense: '49', exchange: '20', profit: '351' });
-    const { total } = (await finance.get('/finance/overview')).body;
+    // 合计里还有没算到订单上的付款汇兑,所以汇兑按客户比
+    const { total, customers } = (await finance.get('/finance/overview')).body;
     const all = (await finance.get('/finance/order-profit')).body.totals;
-    expect([total.exchange, total.revenue]).toEqual([all.exchange, all.revenue]);
+    expect([total.revenue, customers.find((c: Json) => c.id === buyer.id).profit]).toEqual([all.revenue, '351']);
     await ok(finance.post(`/sales-receipts/refunds/${refund.id}/void`, { version: 1, reason: '录错' }));
     expect(await profit()).toMatchObject({ expense: '35', exchange: '22' });
+  });
+
+  it('付外币时的汇率差额:为订单买的按金额比例算给订单,其余只进经营概况;作废就没有了', async () => {
+    const buyer = await ctx.boss.make('customers', customer(meId, { currencyCode: 'USD', tradeTerm: 'FOB', paymentTermId: term.id }));
+    const [p, spare] = [await ctx.boss.make('products', product()), await ctx.boss.make('products', product())];
+    const [orderId, lineId, poId] = [randomUUID(), randomUUID(), randomUUID()];
+    await ok(ctx.boss.post('/sales/orders', { id: orderId, customerId: buyer.id, date: today, currencyCode: 'USD', tradeTerm: 'FOB', paymentTermId: term.id, deliveryDate: today, lines: [{ id: lineId, productId: p.id, quantity: '10', unitPrice: '10' }] }));
+    await ok(ctx.boss.post(`/sales/orders/${orderId}/status`, { version: 1, action: 'SUBMIT' }));
+    const vendor = await ctx.boss.make('suppliers', supplier({ currencyCode: 'USD' }));
+    await ok(
+      ctx.boss.post('/purchase/orders', {
+        id: poId, date: today, supplierId: vendor.id, currencyCode: 'USD', paymentTermId: term.id, deliveryDate: '2099-01-01',
+        lines: [{ id: randomUUID(), productId: p.id, quantity: '10', unitPrice: '6', salesLineId: lineId }, { id: randomUUID(), productId: spare.id, quantity: '10', unitPrice: '4' }],
+      }),
+    );
+    await ok(ctx.boss.post(`/purchase/orders/${poId}/status`, { version: 1, action: 'SUBMIT' }));
+    const fee = await ok(expense({ type: 'COMMISSION', supplierId: vendor.id, payeeName: vendor.name, currencyCode: 'USD', amount: '10', orderId }));
+    const profit = async () => (await finance.get(`/finance/order-profit?customerId=${buyer.id}`)).body.items[0];
+    const exchange = async () => {
+      const { total, customers } = (await finance.get('/finance/overview')).body;
+      return [Number(total.exchange), customers.find((c: Json) => c.id === buyer.id)?.profit];
+    };
+    const [before] = await exchange();
+    expect(await profit()).toMatchObject({ expense: '70', exchange: '0', profit: '-70' });
+    // 入账都是 7。付 50 时 7.2:50 × −0.2 = −10,六成算给订单;付 20 时 6.9:采购 +1,费用 10 × 0.1 = +1
+    await ok(pay(vendor, [{ purchaseOrderId: poId, amount: '50' }], { currencyCode: 'USD', rate: '7.2' }));
+    const second = await ok(pay(vendor, [{ purchaseOrderId: poId, amount: '10' }, { expenseId: fee.id, amount: '10' }], { currencyCode: 'USD', rate: '6.9' }));
+    expect(await profit()).toMatchObject({ expense: '70', exchange: '-4.4', profit: '-74.4' }); // −6 + 0.6 + 1
+    const [after, own] = await exchange();
+    expect([(after! - before!).toFixed(2), own]).toEqual(['-8.00', '-74.4']); // 备库存那四成 −4 + 0.4 也在合计里
+    await ok(finance.post(`/finance/payments/${second.id}/void`, { version: 1, reason: '录错' }));
+    expect(await profit()).toMatchObject({ exchange: '-6' });
   });
 
   it('费用付清后不能作废,要先作废付款;一笔费用只能算到一个地方', async () => {

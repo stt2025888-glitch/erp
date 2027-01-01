@@ -33,12 +33,14 @@ scripts           升级演练、压力测试,demo-operations.mjs 往演示系�
 - 物料清单的规则在 `docs/bom.md`。加工费只有 `bom.cost` 权限能看,新接口和操作记录都不能漏出去。生产单要抄下当时的用料、工序和加工费,不能只引用 BOM。
 - 报价和订单的规则在 `docs/sales.md`。成本、利润和“低于最低利润率”只有 `sales.margin` 权限能看,新接口和操作记录都不能漏出去。已生效的单据由数据库触发器保护,只能走变更。做采购、生产、出货时引用订单明细的 id,并抄下当时的内容。
 - 收款(`SalesReceipt`)登记后不能改,只能作废重录,由触发器保护。已收的钱不占信用额度。汇总页共用的图在 `web/src/stats.tsx`。
+- 应收只有一份算法:`sales/receivable.ts`。跟单(`tracking.ts`)、样品领出(`sample-stock.ts`)、业务提成(`commission.ts`)、同期对比(`stats.ts` 的 `compare`)的规则在 `docs/sales.md`。
+- 跟单事项(`sales/tasks.ts`)的规则在 `docs/sales.md`,证书和合同(`master/certificates.ts`)在 `docs/phase-1.md`。证书登记后不能改,由触发器保护。
 - 询盘(`sales/inquiries.ts`)、样品单(`samples.ts`)、附件(`files.ts`)、标准售价(`prices.ts`)、没成交原因(`loss.ts`)、销售目标(`targets.ts`)、销售汇总(`stats.ts`)的规则都在 `docs/sales.md`。询盘和样品跟客户的数据范围走;还没有客户的询盘看它自己的负责人,移交客户时要一起移交。
 - 客户跟进、产品图片、Excel 导入和撞单提醒的规则在 `docs/phase-1.md`,导出在 `docs/access.md`(可导出的列表在 `shared/exports.ts`)。跟进、图片、附件都只增加,由触发器保护。
 - 打印单据的抬头、标志和印章用单据上抄下的,产品目录和对账单用公司现在的。
 - 从别的页面带内容去新建,用 `navigate(…?open=new, { state })`,例子见 `MasterPage.tsx` 和 `BomDrawer.tsx`;带客户和产品去做报价单或订单用 `SalesStart`(`SalesDrawer.tsx`)。
 - 库存的规则在 `docs/stock.md`。库存只由流水决定:所有模块都用 `stock/ledger.ts` 的 `postStock` 过账、`reverseStock` 冲回、`postOnce` 防重复,不要自己改 `StockBalance` 或 `StockValue`。产品有流水后,单位、批次和序列号设置不能再改。成本只有 `stock.cost` 权限能看。
-- 采购、收货和缺料在 `docs/purchase.md`,发货在 `docs/shipping.md`,客户退货在 `docs/returns.md`,生产在 `docs/production.md`,应付、付款、费用、订单利润、经营概况、供应商对账单和资金流水在 `docs/finance.md`。仓库的页面(收货、配货出库、领料入库)不带价格。
+- 采购、收货和缺料在 `docs/purchase.md`,发货在 `docs/shipping.md`,客户退货在 `docs/returns.md`,生产在 `docs/production.md`,应付、付款、费用、订单利润、经营概况、供应商对账单和资金流水在 `docs/finance.md`,账户余额、转账、其他收支和银行对账在 `docs/bank.md`。银行账户里的钱只认 `finance/cash.ts` 的 `MOVES`,新的收付款单据要加进去。仓库的页面(收货、配货出库、领料入库)不带价格。
 - 订舱、货代账单、报关单、单证跟踪、进项发票、退税率和出口退税在 `docs/customs.md`。船名、提单号、报关单号只存在发货单上。退税率由使用者录,不要写进代码;政策有变化先查官方文件再改。报价只有能订舱或看费用的人看得到。
 - 会影响同一个客户欠款或订单数量的操作(订单、发货、退货、收款、退款)先 `lockCustomer`,一个一个来。锁账日期以前的单据不能再增加或作废(`checkOpenDate`)。
 - 单据列表用 `web/src/ListPage.tsx`,打印页用 `PrintFrame`,提交表单用 `useSubmit`。

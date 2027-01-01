@@ -1,6 +1,8 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Patch, Post, Query } from '@nestjs/common';
 import {
+  can,
   canRefundInvoice,
+  CASH_PERMISSIONS,
   CLAIM_FROM,
   CLAIM_STATUSES,
   claimActionSchema,
@@ -21,7 +23,8 @@ import { diff, writeAudit, type Actor, type Changes } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { Db, type Tx } from '../db.js';
 import { D, dayOf, sum, toDate } from '../decimal.js';
-import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
+import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
+import { addEntry, voidEntry } from '../finance/bank-entry.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { nextCode } from '../numbering.js';
 import { receivedByOrder } from '../sales/follow.js';
@@ -359,9 +362,12 @@ export class RefundsService {
       select: { id: true, code: true, declarationNo: true, exportedOn: true, shipmentId: true, shipmentCode: true, customerName: true, broker: true, shipment: { select: { blNo: true, vessel: true, tradeDocuments: { select: { type: true, status: true, docNo: true } }, lines: { select: { orderCode: true } } } } },
       orderBy: [{ exportedOn: 'asc' }, { code: 'asc' }],
     });
+    const entry = r.bankEntryId ? await this.db.bankEntry.findUnique({ where: { id: r.bankEntryId }, select: { id: true, code: true, bank: true, status: true } }) : null;
     const invoices = await this.db.taxInvoiceLine.findMany({ where: { id: { in: r.lines.flatMap((l) => l.invoiceLineId ?? []) } }, select: { id: true, purchaseOrderCode: true, productCode: true, invoice: { select: { id: true, usage: true } } } });
     return {
       ...this.head(r),
+      /** 到账时记进银行账户的那一笔 */
+      bankEntry: entry,
       lines: r.lines.map((l) => {
         const invoice = invoices.find((i) => i.id === l.invoiceLineId);
         return {
@@ -426,7 +432,7 @@ export class RefundsService {
       await this.db.$transaction(async (tx) => {
         await lockRefunds(tx);
         const { lines, ...head } = await this.resolve(tx, id, input);
-        const code = await nextCode(tx, 'TR', `${input.period}-01`);
+        const code = await nextCode(tx, 'TX', `${input.period}-01`);
         await tx.refundClaim.create({ data: { ...head, id, code, createdById: actor.id, createdByName: actor.name } });
         await tx.refundClaimLine.createMany({ data: lines });
         await this.audit(tx, actor, id, code, 'CREATE', diff(null, await this.describe(tx, id)));
@@ -458,7 +464,7 @@ export class RefundsService {
   }
 
   async act(actor: Actor, id: string, body: unknown) {
-    const { version, action, on, amount, place, note } = parse(claimActionSchema, body);
+    const { version, action, on, amount, accountId, place, note } = parse(claimActionSchema, body);
     await this.db.$transaction(async (tx) => {
       await lockRefunds(tx);
       const row = await this.find(tx, id);
@@ -483,7 +489,16 @@ export class RefundsService {
       } else if (action === 'REFUND') {
         after(row.approvedOn);
         if (new D(amount!).gt(row.refund)) throw fieldError('amount', 'refundTooMuch');
-        await this.bump(tx, row, { status: 'REFUNDED', refundedOn: at, refundedAmount: amount, statusNote: note });
+        const entry = accountId ? await this.deposit(tx, actor, row, { accountId, date: on!, amount: amount! }) : null;
+        await this.bump(tx, row, { status: 'REFUNDED', refundedOn: at, refundedAmount: amount, bankEntryId: entry?.id, statusNote: note });
+      } else if (action === 'UNREFUND') {
+        const entry = row.bankEntryId ? await tx.bankEntry.findUniqueOrThrow({ where: { id: row.bankEntryId } }) : null;
+        // 记进银行账户的那一笔一起作废;已经在“账户余额”里作废过的不用管
+        if (entry?.status === 'VALID') {
+          this.checkBank(actor);
+          await voidEntry(tx, actor, entry, entry.version, `${row.code} ${note}`, 'note');
+        }
+        await this.bump(tx, row, { status: 'APPROVED', refundedOn: null, refundedAmount: null, bankEntryId: null, statusNote: note });
       } else if (action === 'FILE') {
         after(row.submittedOn);
         await this.bump(tx, row, { filedOn: at, filedPlace: place });
@@ -492,7 +507,7 @@ export class RefundsService {
       } else if (action === 'REOPEN') {
         await this.bump(tx, row, { status: 'DRAFT', submittedOn: null, approvedOn: null, statusNote: note });
       } else await this.bump(tx, row, { status: 'VOID', statusNote: note });
-      await this.audit(tx, actor, id, row.code, { SUBMIT: 'SUBMITTED', APPROVE: 'APPROVED', REFUND: 'REFUNDED', FILE: 'FILED', NOTE: 'UPDATE', REOPEN: 'REOPEN', VOID: 'VOID' }[action], {
+      await this.audit(tx, actor, id, row.code, { SUBMIT: 'SUBMITTED', APPROVE: 'APPROVED', REFUND: 'REFUNDED', UNREFUND: 'UNREFUNDED', FILE: 'FILED', NOTE: 'UPDATE', REOPEN: 'REOPEN', VOID: 'VOID' }[action], {
         ...(on && { date: [null, on] }),
         ...(action === 'REFUND' && { amount: [null, `${amount} ${row.baseCurrencyCode}`] }),
         ...(action === 'FILE' && { filedPlace: [row.filedPlace || null, place] }),
@@ -503,6 +518,25 @@ export class RefundsService {
   }
 
   // ───────────── 内部 ─────────────
+
+  /** 动银行账户要有付款那边的权限 */
+  private checkBank(actor: Actor) {
+    if (!(['payment.edit', ...CASH_PERMISSIONS] as const).every((p) => can(actor.permissions, p))) throw forbidden();
+  }
+
+  /** 到账的钱记进银行账户,是其他收入里的出口退税 */
+  private async deposit(tx: Tx, actor: Actor, row: Full, { accountId, date, amount }: { accountId: string; date: string; amount: string }) {
+    this.checkBank(actor);
+    const account = await tx.companyBankAccount.findUnique({ where: { id: accountId }, select: { currencyCode: true } });
+    if (!account) throw fieldError('accountId', 'reference');
+    if (account.currencyCode !== row.baseCurrencyCode) throw fieldError('accountId', 'bankCurrency');
+    try {
+      return await addEntry(tx, actor, crypto.randomUUID(), { kind: 'IN', type: 'TAX_REFUND', date, accountId, amount, reference: row.code });
+    } catch (e) {
+      // 锁账、日期太晚这些错标在到账日期上
+      throw e instanceof AppError && e.fields?.[0]?.path === 'date' ? fieldError('on', e.fields[0].code) : e;
+    }
+  }
 
   /** 算每行的计税依据和退税额。已经拿了 lockRefunds 的锁 */
   private async resolve(tx: Tx, id: string, input: ClaimInput) {

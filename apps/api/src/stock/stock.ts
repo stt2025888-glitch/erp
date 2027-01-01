@@ -23,7 +23,7 @@ import { AppError, conflict, fieldError, forbidden, notFound, parse } from '../e
 import { Prisma } from '../generated/prisma/client.js';
 import { orderDemand } from '../sales/follow.js';
 import { finishedByOrder } from '../production/progress.js';
-import { incomingByProduct } from '../purchase/progress.js';
+import { incomingByProduct, incomingForLines } from '../purchase/progress.js';
 import { lockStock, postOnce, postStock, reverseStock, stockTotals, type NewMove } from './ledger.js';
 
 // 库存查询和手工出入库。规则见 docs/stock.md,过账在 ledger.ts
@@ -505,6 +505,7 @@ export class StockService {
       orderBy: { code: 'asc' },
     });
     const finished = await finishedByOrder(this.db, making.map((m) => m.id));
+    const incoming = await incomingForLines(this.db, demand.map((l) => l.salesLineId));
     return {
       ...order,
       /** 为这张订单开的生产单 */
@@ -522,7 +523,8 @@ export class StockService {
       })),
       lines: demand.map((l) => {
         const t = this.totalsOf(totals.get(l.productId));
-        return { ...l, usable: t.usable, available: t.available };
+        const coming = incoming.get(l.salesLineId);
+        return { ...l, usable: t.usable, available: t.available, incoming: coming?.quantity ?? '0', incomingDate: coming?.date ?? null };
       }),
     };
   }

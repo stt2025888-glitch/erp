@@ -194,7 +194,7 @@ export class BookingsService {
         if (live) throw fieldError('shipmentId', 'bookingExists');
         await this.check(tx, input, null);
         const { own, logistics } = split(input);
-        const code = await nextCode(tx, 'BK', dayOf(shipment.date)!);
+        const code = await nextCode(tx, 'BN', dayOf(shipment.date)!);
         await tx.booking.create({ data: { ...own, id, code, createdById: actor.id, createdByName: actor.name } });
         await patchLogistics(tx, actor, shipment, logistics);
         const row = await this.find(tx, actor, id);

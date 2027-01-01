@@ -70,9 +70,9 @@ export class MasterService {
     return { items: items.map(serialize), total };
   }
 
-  async get(resource: ResourceKey, actor: Actor, id: string) {
+  async get(resource: ResourceKey, actor: Actor, id: string, client: Db | Tx = this.db) {
     this.authorize(resource, actor, 'view');
-    return this.find(this.db, resource, actor, id);
+    return this.find(client, resource, actor, id);
   }
 
   async history(resource: ResourceKey, actor: Actor, id: string) {

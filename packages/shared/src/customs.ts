@@ -321,7 +321,7 @@ export const refundSettingSchema = versioned.extend({ method: z.enum(REFUND_METH
 
 /** DRAFT 草稿;SUBMITTED 已申报;APPROVED 审核通过;REFUNDED 已到账;VOID 已作废 */
 export const CLAIM_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'REFUNDED', 'VOID'] as const;
-export const CLAIM_ACTIONS = ['SUBMIT', 'APPROVE', 'REFUND', 'REOPEN', 'FILE', 'NOTE', 'VOID'] as const;
+export const CLAIM_ACTIONS = ['SUBMIT', 'APPROVE', 'REFUND', 'UNREFUND', 'REOPEN', 'FILE', 'NOTE', 'VOID'] as const;
 export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
 export type ClaimAction = (typeof CLAIM_ACTIONS)[number];
 /** 每个操作只能从哪些状态开始 */
@@ -329,6 +329,8 @@ export const CLAIM_FROM: Record<ClaimAction, readonly ClaimStatus[]> = {
   SUBMIT: ['DRAFT'],
   APPROVE: ['SUBMITTED'],
   REFUND: ['APPROVED'],
+  /** 到账登记错了,撤回重新登记 */
+  UNREFUND: ['REFUNDED'],
   REOPEN: ['SUBMITTED', 'APPROVED'],
   FILE: ['SUBMITTED', 'APPROVED', 'REFUNDED'],
   NOTE: ['SUBMITTED', 'APPROVED', 'REFUNDED'],
@@ -354,6 +356,8 @@ export const claimActionSchema = versioned
     on: optionalDay(),
     /** 实际退到账的金额 */
     amount: optionalDecimal(18, 2),
+    /** 到账同时记进这个银行账户,空着就不记 */
+    accountId: optionalRef(),
     /** 备案单证放在哪里 */
     place: optionalText(200),
     note: optionalText(500),
@@ -361,7 +365,7 @@ export const claimActionSchema = versioned
   .refine((v) => !['SUBMIT', 'APPROVE', 'REFUND', 'FILE'].includes(v.action) || v.on !== null, { path: ['on'], error: 'required' })
   .refine((v) => v.action !== 'REFUND' || v.amount !== null, { path: ['amount'], error: 'required' })
   .refine((v) => v.action !== 'FILE' || v.place !== '', { path: ['place'], error: 'required' })
-  .refine((v) => !['REOPEN', 'NOTE', 'VOID'].includes(v.action) || v.note !== '', { path: ['note'], error: 'required' });
+  .refine((v) => !['REOPEN', 'UNREFUND', 'NOTE', 'VOID'].includes(v.action) || v.note !== '', { path: ['note'], error: 'required' });
 
 /**
  * 申报期限。报关出口之日次月起到次年 4 月 30 日;过了还可以凭收汇材料补报,

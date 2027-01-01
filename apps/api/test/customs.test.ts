@@ -359,6 +359,34 @@ describe('出口退税', () => {
     expect(await failed(ctx.boss.patch(`/master/refund-rates/${rate.id}`, { version: rate.version, refundRate: '14' }))).toEqual({ path: 'refundRate', code: 'refundAboveVat' });
   });
 
+  it('到账同时记进银行账户;登记错了撤回,银行那一笔一起作废', async () => {
+    const p = await goods();
+    const s = await shipmentOf(await buyerOf(), [[p.id, '10', '10']]);
+    const d = await ok(release(await ok(declare(s))));
+    const i = await ok(invoice(await ctx.boss.make('suppliers', supplier()), [{ productId: p.id, quantity: '10', amount: '1000' }]));
+    await ok(mark(i));
+    let c = await ok(claim([{ declarationLineId: d.lines[0].id, invoiceLineId: i.lines[0].id, quantity: '10' }]));
+    for (const action of ['SUBMIT', 'APPROVE']) c = await ok(claimAct(c, action, { on: today }));
+    const bank = (currencyCode: string) => ctx.boss.make('bank-accounts', { code: `TAX-${currencyCode}`, bankName: '示例银行', accountName: '远航', accountNo: `000${currencyCode}`, currencyCode });
+    const [cny, usd] = [await bank('CNY'), await bank('USD')];
+    const refund = { on: today, amount: '130' };
+    expect(await failed(claimAct(c, 'REFUND', { ...refund, accountId: usd.id }))).toEqual({ path: 'accountId', code: 'bankCurrency' });
+    // 同时点两次只记一笔
+    const both = await Promise.all([1, 2].map(() => claimAct(c, 'REFUND', { ...refund, accountId: cny.id })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    c = both.find((r) => r.status === 200)!.body;
+    const entries = () => ctx.db.bankEntry.findMany({ where: { accountId: cny.id }, orderBy: { code: 'asc' } });
+    expect((await entries()).map((e) => [e.kind, e.type, e.amount.toFixed(), e.reference, e.status])).toEqual([['IN', 'TAX_REFUND', '130', c.code, 'VALID']]);
+    expect(c.bankEntry).toMatchObject({ code: (await entries())[0]!.code, status: 'VALID' });
+    expect(await failed(claimAct(c, 'UNREFUND'))).toEqual({ path: 'note', code: 'required' });
+    c = await ok(claimAct(c, 'UNREFUND', { note: '金额登记错了' }));
+    expect(c).toMatchObject({ status: 'APPROVED', refundedOn: null, refundedAmount: null, bankEntry: null });
+    expect((await entries()).map((e) => e.status)).toEqual(['VOID']);
+    // 不选账户就不记
+    c = await ok(claimAct(c, 'REFUND', { on: today, amount: '120' }));
+    expect([c.status, c.bankEntry, (await entries()).length]).toEqual(['REFUNDED', null, 1]);
+  });
+
   it('金额小到要四舍五入时,分几次报关、分几次退税也不会超过总数', async () => {
     const p = await goods();
     const s = await shipmentOf(await buyerOf(), [[p.id, '4', '0.005']]); // 一共 0.02 美元

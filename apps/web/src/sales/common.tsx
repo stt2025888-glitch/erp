@@ -45,6 +45,13 @@ export function CreditLine({ credit }: { credit?: { limit: string; currencyCode:
   return <div className="num">{credit.over ? <b>{text}</b> : text}</div>;
 }
 
+/** 客户已经过期没付的钱。没有就不显示 */
+export function OverdueLine({ overdue }: { overdue?: { currencyCode: string; amount: string }[] }) {
+  const { t } = useI18n();
+  if (!overdue?.length) return null;
+  return <div className="num">{t('sales.overdueNow', { amount: overdue.map((x) => `${grouped(x.amount)} ${x.currencyCode}`).join(' + ') })}</div>;
+}
+
 export interface CustomerOption {
   id: string;
   code: string;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { EditOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Col, DatePicker, Drawer, Form, Input, InputNumber, Modal, Result, Row as GridRow, Skeleton, Tabs, type TabsProps } from 'antd';
+import { Alert, App, Button, Col, DatePicker, Drawer, Form, Input, InputNumber, Modal, Result, Row as GridRow, Select, Skeleton, Tabs, type TabsProps } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import type { AuditEntry } from '@erp/shared';
@@ -251,7 +251,9 @@ export function History({ url }: { url: string }) {
 export interface ActionField {
   name: string;
   label: Key;
-  kind: 'date' | 'text' | 'area' | 'decimal';
+  kind: 'date' | 'text' | 'area' | 'decimal' | 'select';
+  /** select 的选项 */
+  options?: { value: string; label: string }[];
   required?: boolean;
   initial?: string | null;
   hint?: string;
@@ -296,12 +298,12 @@ export function ActionModal({
       >
         <GridRow gutter={16}>
           {fields.map((f) => (
-            <Col span={f.kind === 'area' || fields.length < 2 ? 24 : 12} key={f.name}>
+            <Col span={f.kind === 'area' || f.kind === 'select' || fields.length < 2 ? 24 : 12} key={f.name}>
               {f.kind === 'date' ? (
                 <DateItem name={f.name} label={f.label} required={f.required} extra={f.hint} />
               ) : (
                 <Form.Item name={f.name} label={t(f.label)} required={f.required} extra={f.hint}>
-                  {f.kind === 'decimal' ? <InputNumber stringMode controls={false} style={{ width: '100%' }} /> : f.kind === 'area' ? <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /> : <Input />}
+                  {f.kind === 'decimal' ? <InputNumber stringMode controls={false} style={{ width: '100%' }} /> : f.kind === 'area' ? <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /> : f.kind === 'select' ? <Select allowClear options={f.options} placeholder={t('ui.select')} /> : <Input />}
                 </Form.Item>
               )}
             </Col>

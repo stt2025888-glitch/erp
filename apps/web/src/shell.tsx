@@ -20,7 +20,9 @@ import { can, CASH_PERMISSIONS, RESOURCE_KEYS, RESOURCES, type Permission } from
 import { api, ApiFailure, useMe, type Row } from './api';
 import { errorText, localName, useI18n, type Key } from './i18n';
 import { ExpensesPage } from './finance/ExpensesPage';
+import { BankEntriesPage, BankPage } from './finance/BankPage';
 import { CashPage } from './finance/CashPage';
+import { ReconcilePage } from './finance/ReconcilePage';
 import { OVERVIEW_PERMISSIONS, OverviewPage } from './finance/OverviewPage';
 import { AgingPage } from './finance/AgingPage';
 import { PlanPage } from './finance/PlanPage';
@@ -29,6 +31,7 @@ import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
 import { ProductionPage } from './production/ProductionPage';
 import { ProductionPrint } from './production/ProductionPrint';
+import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
 import { BookingsPage } from './customs/BookingsPage';
 import { BookingPrint, DeclarationPrint, FilingPrint } from './customs/CustomsPrint';
@@ -37,6 +40,7 @@ import { DocumentsPage as TradeDocumentsPage } from './customs/Documents';
 import { RefundClaimsPage } from './customs/RefundClaimsPage';
 import { RefundTrackingPage } from './customs/RefundTrackingPage';
 import { MissingInvoicesPage, TaxInvoicesPage } from './customs/TaxInvoicesPage';
+import { WorkPage } from './production/WorkPage';
 import { BomPage } from './bom/BomPage';
 import { FollowUpsPage } from './master/FollowUpsPage';
 import { MasterPage } from './master/MasterPage';
@@ -56,6 +60,10 @@ import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
 import { InquiriesPage } from './sales/InquiriesPage';
+import { SalesComparePage } from './sales/SalesComparePage';
+import { CommissionPage } from './sales/CommissionPage';
+import { TrackingPage } from './sales/TrackingPage';
+import { SampleStockPage } from './sales/SampleStockPage';
 import { SamplesPage } from './sales/SamplesPage';
 import { TargetsPage } from './sales/TargetsPage';
 import { SalesStatsPage } from './sales/SalesStatsPage';
@@ -99,13 +107,16 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'inquiries', permission: 'inquiry.view', element: <InquiriesPage /> },
       { key: 'quotations', permission: 'quotation.view', element: <SalesPage key="quotations" kind="quotations" /> },
       { key: 'orders', permission: 'order.view', element: <SalesPage key="orders" kind="orders" /> },
+      { key: 'order-tracking', permission: ['order.view', 'stock.view'], element: <TrackingPage />, inside: 'orders' },
       { key: 'samples', permission: 'sample.view', element: <SamplesPage /> },
       { key: 'shipments', permission: 'shipment.view', element: <ShipmentPage /> },
       { key: 'customer-returns', permission: 'shipment.view', element: <ReturnPage /> },
       { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
       { key: 'receivable-aging', permission: 'order.view', element: <AgingPage key="in" side="IN" />, inside: 'receivables' },
       { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
+      { key: 'sales-compare', permission: 'order.view', element: <SalesComparePage />, inside: 'sales-stats' },
       { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },
+      { key: 'sales-commission', permission: 'order.view', element: <CommissionPage />, inside: 'sales-targets' },
       { key: 'sales-costs', permission: 'sales.margin', element: <CostsPage /> },
     ],
   },
@@ -135,6 +146,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
       { key: 'deliveries', permission: 'shipment.ship', element: <DeliveryPage /> },
       { key: 'return-receiving', permission: 'shipment.ship', element: <ReturnReceivingPage /> },
+      { key: 'sample-stock', permission: 'stock.edit', element: <SampleStockPage /> },
       { key: 'trace', permission: 'stock.view', element: <TracePage /> },
       master('products'),
       master('warehouses'),
@@ -146,8 +158,12 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <ApartmentOutlined />,
     pages: [
       { key: 'production-orders', permission: 'production.view', element: <ProductionPage /> },
+      { key: 'production-schedule', permission: 'production.view', element: <SchedulePage /> },
       { key: 'production-needs', permission: 'production.edit', element: <NeedsPage key="making" making /> },
       { key: 'boms', permission: 'bom.view', element: <BomPage /> },
+      { key: 'production-work', permission: 'production.view', element: <WorkPage /> },
+      master('work-centers'),
+      master('calendar-days'),
     ],
   },
   {
@@ -174,6 +190,9 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
+      { key: 'bank', permission: CASH_PERMISSIONS, element: <BankPage /> },
+      { key: 'bank-entries', permission: CASH_PERMISSIONS, element: <BankEntriesPage />, inside: 'bank' },
+      { key: 'bank-reconcile', permission: CASH_PERMISSIONS, element: <ReconcilePage />, inside: 'bank' },
       { key: 'cash-flow', permission: CASH_PERMISSIONS, element: <CashPage /> },
       { key: 'order-profit', permission: 'sales.margin', element: <ProfitPage /> },
     ],
