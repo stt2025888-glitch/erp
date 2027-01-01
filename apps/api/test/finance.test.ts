@@ -102,6 +102,48 @@ describe('应付和付款', () => {
   });
 });
 
+describe('收付款计划和账龄', () => {
+  const plan = async (query = '', client = finance) => (await ok(client.get(`/finance/plan?pageSize=100${query}`))) as Json;
+
+  it('定金、到期的和还没到货的分开列,加起来等于订单没付的;按今天的汇率折成本位币', async () => {
+    const vendor = await ctx.boss.make('suppliers', supplier({ currencyCode: 'USD' }));
+    const before = (await plan()).slots;
+    const po = await bought(vendor, '100', '10', '0', { currencyCode: 'USD' });
+    const rows = async () => (await plan(`&q=${po.code}`)).items.map((r: Json) => [r.side, r.kind, r.date, r.amount, r.slot]);
+    expect(await rows()).toEqual([['OUT', 'DEPOSIT', today, '300', '0'], ['OUT', 'EXPECTED', '2099-01-31', '700', 'MORE']]);
+    const after = (await plan()).slots;
+    const change = (key: string, field: string) => Number(after.find((s: Json) => s.key === key)[field]) - Number(before.find((s: Json) => s.key === key)[field]);
+    expect([change('0', 'spendBase'), change('0', 'net'), change('MORE', 'spendExpected'), change('MORE', 'running')]).toEqual([2100, -2100, 4900, -7000]);
+    expect(after).toHaveLength(10);
+
+    await ok(pay(vendor, [{ purchaseOrderId: po.id, amount: '300' }], { currencyCode: 'USD' }));
+    await ok(ctx.boss.post(`/purchase/receiving/${po.id}/receive`, { id: randomUUID(), date: today, lines: [{ lineId: po.lines[0].id, locationId: shelf, quantity: '60' }] }));
+    const due = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    expect(await rows()).toEqual([['OUT', 'DUE', due, '300', expect.stringMatching(/^[3-5]$/)], ['OUT', 'EXPECTED', '2099-01-31', '400', 'MORE']]);
+    const aging = (await ok(finance.get('/finance/aging'))).items.find((r: Json) => r.partyId === vendor.id);
+    expect(aging).toMatchObject({ currencyCode: 'USD', parts: ['300', '0', '0', '0', '0'], total: '300', overdue: '0' });
+    // 结束采购以后,没到的货不再要付
+    const now = (await ctx.boss.get(`/purchase/orders/${po.id}`)).body;
+    await ok(ctx.boss.post(`/purchase/orders/${po.id}/status`, { version: now.version, action: 'COMPLETE', note: '不要了' }));
+    expect(await rows()).toEqual([['OUT', 'DUE', due, '300', expect.anything()]]);
+  });
+
+  it('过期的费用按天数分段;没有权限的人看不到', async () => {
+    const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    const name = `货代 ${randomUUID()}`;
+    for (const [n, amount] of [[0, '1'], [1, '2'], [30, '4'], [31, '8'], [60, '16'], [61, '32'], [90, '64'], [91, '128']] as const) {
+      await ok(expense({ date: day(n), payeeName: name, amount }));
+    }
+    const row = async (client: Client) => (await ok(client.get('/finance/aging'))).items.find((r: Json) => r.party === name);
+    expect(await row(finance)).toMatchObject({ partyId: null, parts: ['1', '6', '24', '96', '128'], total: '255', overdue: '254', oldest: day(91) });
+    expect(await row(await ctx.as('PURCHASE'))).toBeUndefined(); // 采购看不到费用
+    for (const role of ['SALES', 'PURCHASE', 'WAREHOUSE']) expect((await (await ctx.as(role)).get('/finance/plan')).status).toBe(403);
+    expect((await (await ctx.as('SALES')).get('/finance/aging')).status).toBe(403);
+    // 业务员看自己客户的账龄,看不到别人的
+    expect(await ok((await ctx.as('SALES')).get('/sales-receipts/aging'))).toMatchObject({ items: [] });
+  });
+});
+
 describe('费用和订单利润', () => {
   it('发货单的费用按货款分摊到各张订单,成本是出库时的库存成本', async () => {
     const buyer = await ctx.boss.make('customers', customer(meId, { currencyCode: 'USD', tradeTerm: 'FOB', paymentTermId: term.id }));

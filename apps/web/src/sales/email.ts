@@ -37,3 +37,27 @@ export function emailFor(kind: SalesKind, doc: Row, sender: string) {
     ].join('\n'),
   };
 }
+
+/** 催款邮件:按币种列出过期没付的订单。金额已经是固定小数位 */
+export function reminderEmail(d: Row, sender: string) {
+  const money = (r: Row) => `${r.currencyCode} ${grouped(r.amount)}`;
+  const totals = d.totals.map(money).join(' and ');
+  return {
+    subject: `Payment reminder from ${d.company}: ${totals} overdue`,
+    body: [
+      `Dear ${d.contactName || 'Sir or Madam'},`,
+      '',
+      'We hope you are well. According to our records, the following payments are past their due date:',
+      '',
+      ...d.items.map((r: Row) => `- ${r.code}${r.customerRef ? ` (your order ${r.customerRef})` : ''}: ${money(r)}, due on ${englishDate(r.date)}`),
+      '',
+      `Total overdue: ${totals}`,
+      '',
+      'Could you please let us know when we can expect the payment? If it has already been sent, please share the bank slip so that we can update our records.',
+      '',
+      'Best regards,',
+      sender,
+      d.company,
+    ].join('\n'),
+  };
+}

@@ -12,3 +12,4 @@ export const sum = (list: Iterable<D | string>) => [...list].reduce<D>((s, v) =>
 
 export const dayOf = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
 export const toDate = (d: string) => new Date(`${d}T00:00:00Z`);
+export const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

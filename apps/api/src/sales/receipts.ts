@@ -5,9 +5,11 @@ import { diff, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { ownerScope, ownerScopeSql } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
+import { addDays, sum } from '../decimal.js';
 import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma, type SalesReceipt, type SalesRefund } from '../generated/prisma/client.js';
 import { checkOpenDate } from '../stock/ledger.js';
+import { agingOf } from '../finance/aging.js';
 import { receivedByOrder, shippedInFull } from './follow.js';
 import { SalesService } from './sales.js';
 
@@ -63,6 +65,37 @@ interface Receivable {
   /** 已经过期的金额 */
   overdue: string;
   lastDate: string | null;
+}
+
+/** 一笔将来要收或要付的钱 */
+export interface PlannedMoney {
+  /** 订单、采购单或费用 */
+  id: string;
+  code: string;
+  partyId: string | null;
+  party: string;
+  customerRef?: string;
+  ownerName?: string;
+  currencyCode: string;
+  kind: 'DEPOSIT' | 'DUE' | 'EXPECTED';
+  date: string;
+  amount: D;
+}
+interface OpenOrder {
+  id: string;
+  code: string;
+  customerId: string;
+  customerName: string;
+  customerRef: string;
+  ownerName: string;
+  currencyCode: string;
+  date: string;
+  deliveryDate: string | null;
+  days: number;
+  deposit: D;
+  reach: D;
+  covered: D;
+  parts: { due: string; reached: string }[] | null;
 }
 
 const RECEIVABLE_COLUMNS = Prisma.sql`
@@ -257,6 +290,40 @@ export class ReceiptsService {
   }
 
   /**
+   * 还没收的钱,一笔一笔分开:定金(DEPOSIT)、已经出货按付款条件到期的(DUE)、还没出货按交期估计的(EXPECTED)。
+   * 加起来等于应收款页面上的未收金额。收付款计划和账龄用它
+   */
+  async planned(actor: Actor, today: string, customerId?: string): Promise<PlannedMoney[]> {
+    const rows = await this.db.$queryRaw<OpenOrder[]>`
+      SELECT p.id, p.code, p."customerId", p."customerName", p."ownerName", p."customerRef", p."currencyCode", p.date::text, p."deliveryDate"::text, p.days, p.deposit, p.payable + p.replaced AS reach,
+        p.received + p.credited + p.replaced AS covered, t.parts
+      FROM (${await this.rows(actor, { customerId }, today)}) p
+      LEFT JOIN LATERAL (
+        SELECT json_agg(json_build_object('due', due::text, 'reached', reached::text) ORDER BY due, id) AS parts FROM (
+          SELECT id, due, least(greatest(sum(amount) OVER w, round(p.deposit + (1 - p.share) * sum(amount) OVER w, p.decimals)), p.payable + p.replaced) AS reached
+          FROM (${shippedOf(Prisma.sql`p`)}) z WINDOW w AS (ORDER BY due, id)
+        ) y
+      ) t ON true
+      WHERE p.outstanding > 0 ORDER BY p.code`;
+    return rows.flatMap((o) => {
+      const { id, code, customerId, customerName, customerRef, ownerName, currencyCode } = o;
+      const list: PlannedMoney[] = [];
+      let from = new D(o.covered);
+      const upTo = (reached: D | string, kind: PlannedMoney['kind'], date: string) => {
+        const amount = new D(reached).minus(from);
+        if (!amount.greaterThan(0)) return;
+        list.push({ id, code, partyId: customerId, party: customerName, customerRef, ownerName, currencyCode, kind, date, amount });
+        from = new D(reached);
+      };
+      for (const p of o.parts ?? []) upTo(p.reached, 'DUE', p.due);
+      if (!o.parts) upTo(o.deposit, 'DEPOSIT', o.date);
+      // 交期已经过了还没出的,按今天出货估计
+      upTo(o.reach, 'EXPECTED', addDays(o.deliveryDate && o.deliveryDate > today ? o.deliveryDate : today, o.days));
+      return list;
+    });
+  }
+
+  /**
    * 每张订单一行。到期日按付款条件从实际出货算起:先算每次出货后一共该付到多少(定金全额加上已出部分的余款),
    * 再看收到的钱(加上退货和扣款)付到了哪一次。
    */
@@ -271,7 +338,7 @@ export class ReceiptsService {
             WHEN o.status = 'DONE' OR o.id = ANY(${full}::uuid[]) THEN b.billed - o.replaced
             ELSE greatest(o.total, b.billed - o.replaced) END AS payable, b."shippedOn"
         FROM (
-          SELECT d.id, d.code, d.status, d.date, d."deliveryDate", d."customerName", u.name AS "ownerName", d."currencyCode", d."currencyDecimals" AS decimals,
+          SELECT d.id, d.code, d.status, d.date, d."deliveryDate", d."customerId", d."customerRef", d."customerName", u.name AS "ownerName", d."currencyCode", d."currencyDecimals" AS decimals,
                  d.total, d.rate, coalesce(r.received, 0) AS received, coalesce(r.refunded, 0) AS refunded, r."lastDate",
                  coalesce(k.credited, 0) AS credited, coalesce(k.replaced, 0) AS replaced,
                  coalesce((d."paymentTerm"->>'depositPercent')::numeric, 0) / 100 AS share,
@@ -304,6 +371,26 @@ export class ReceiptsService {
           FROM (${shippedOf(Prisma.sql`p`)}) z WINDOW w AS (ORDER BY due, id)
         ) y
       ) t ON true`;
+  }
+
+  /** 一个客户过期没付的每一笔 */
+  async overdue(actor: Actor, customerId: string, today: string) {
+    if (!idField().safeParse(customerId).success) throw notFound();
+    const customer = await this.db.customer.findFirst({ where: { AND: [{ id: customerId }, ownerScope(actor, 'customer')] }, select: { name: true, contacts: true } });
+    if (!customer) throw notFound();
+    const { nameZh, nameEn } = await this.db.company.findUniqueOrThrow({ where: { id: 1 } });
+    const digits = new Map((await this.db.currency.findMany({ select: { code: true, decimals: true } })).map((c) => [c.code, c.decimals]));
+    const rows = (await this.planned(actor, today, customerId)).filter((r) => r.kind === 'DUE' && r.date < today).sort((a, b) => a.date.localeCompare(b.date) || a.code.localeCompare(b.code));
+    return {
+      customerName: customer.name,
+      contactName: (customer.contacts as { name?: string }[])[0]?.name ?? '',
+      company: nameEn || nameZh,
+      items: rows.map((r) => ({ code: r.code, customerRef: r.customerRef, date: r.date, currencyCode: r.currencyCode, amount: r.amount.toFixed(digits.get(r.currencyCode)) })),
+      totals: [...new Set(rows.map((r) => r.currencyCode))].map((currencyCode) => ({
+        currencyCode,
+        amount: sum(rows.filter((r) => r.currencyCode === currencyCode).map((r) => r.amount)).toFixed(digits.get(currencyCode)),
+      })),
+    };
   }
 
   /** 客户资料上显示的:各币种还没收多少,信用额度占用多少 */
@@ -419,7 +506,10 @@ export class ReceiptsService {
 
 @Controller('sales-receipts')
 export class ReceiptsController {
-  constructor(private readonly receipts: ReceiptsService) {}
+  constructor(
+    private readonly receipts: ReceiptsService,
+    private readonly db: Db,
+  ) {}
 
   @Need('order.view')
   @Get()
@@ -431,6 +521,22 @@ export class ReceiptsController {
   @Get('statement/:id')
   statement(@CurrentActor() actor: Actor, @Param('id') id: string, @Query() query: unknown) {
     return this.receipts.statement(actor, id, query);
+  }
+
+  /** 客户账龄。业务员只看到自己的客户 */
+  @Need('order.view')
+  @Get('aging')
+  async aging(@CurrentActor() actor: Actor) {
+    const today = dayOf(new Date());
+    return agingOf(this.db, await this.receipts.planned(actor, today), today);
+  }
+
+  /** 一个客户过期没付的,写催款邮件用 */
+  @Need('order.view')
+  @Get('overdue/:id')
+  async overdue(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    const today = dayOf(new Date());
+    return this.receipts.overdue(actor, id, today);
   }
 
   @Need('order.view', 'customer.view')
