@@ -34,7 +34,7 @@ const versionInput = z.object({ version: z.number().int().min(1) });
 const listQuery = pageQuery.extend({ status: z.enum([...CLAIM_STATUSES, 'all']).optional(), period: month().optional() });
 const trackQuery = pageQuery.extend({
   /** OPEN 还没申报完的 */
-  state: z.enum([...REFUND_STATES, 'OPEN', 'all']).default('OPEN'),
+  status: z.enum([...REFUND_STATES, 'OPEN', 'all']).default('OPEN'),
   from: day().optional(),
   to: day().optional(),
   today: todayQuery,
@@ -117,7 +117,7 @@ export class RefundsService {
 
   /** 每张报关单的退税走到哪一步 */
   async track(query: unknown, take?: number) {
-    const { page, pageSize, q, state, from, to, today } = parse(trackQuery, query);
+    const { page, pageSize, q, status: state, from, to, today } = parse(trackQuery, query);
     const text = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
     const { method } = await this.setting();
     const rows = await this.db.$queryRaw<
@@ -608,7 +608,7 @@ export class RefundsService {
     const r = await this.find(tx, id);
     return {
       period: r.period,
-      batchNo: r.batchNo,
+      claimBatch: r.batchNo,
       refundMethod: r.method,
       base: r.base.toFixed(2),
       refund: r.refund.toFixed(2),

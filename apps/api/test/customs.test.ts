@@ -69,7 +69,7 @@ const invoice = (vendor: Json, lines: Json[], extra: Json = {}, client = finance
 const mark = (i: Json, usage = 'REFUND', client = finance) => client.post('/tax-invoices/usage', { items: [{ id: i.id, version: i.version }], usage, usageOn: usage === 'NONE' ? null : today });
 const claim = (lines: Json[], extra: Json = {}, client = finance) => client.post('/refund-claims', { id: randomUUID(), period: today.slice(0, 7), batchNo: '1', lines, ...extra });
 const claimAct = (c: Json, action: string, extra: Json = {}) => finance.post(`/refund-claims/${c.id}/action`, { version: c.version, action, ...extra });
-const tracked = async (code: string) => (await ok(finance.get(`/refund-claims/tracking?state=all&q=${code}`))).items[0];
+const tracked = async (code: string) => (await ok(finance.get(`/refund-claims/tracking?status=all&q=${code}`))).items[0];
 
 beforeAll(async () => {
   [clerk, keeper, finance] = [await ctx.as('SHIPPING'), await ctx.as('WAREHOUSE'), await ctx.as('FINANCE')];

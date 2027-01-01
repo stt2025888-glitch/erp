@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { Locale } from '@erp/shared';
+import { customsTexts } from './texts/customs';
 import { financeTexts } from './texts/finance';
 import { productionTexts } from './texts/production';
 import { purchaseTexts } from './texts/purchase';
@@ -10,7 +11,7 @@ import { stockTexts } from './texts/stock';
 // 界面文字的唯一来源。中文是基准;英文少一条或多一条,类型检查都会报错。
 // 库存以后的模块各有一个文件在 texts/ 里,每条写成 [中文, 英文]。
 
-const modules = { ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts } as const satisfies Record<string, readonly [string, string]>;
+const modules = { ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts, ...customsTexts } as const satisfies Record<string, readonly [string, string]>;
 type ModuleKey = keyof typeof modules;
 const pick = (at: 0 | 1) =>
   Object.fromEntries(Object.entries(modules).map(([key, pair]) => [key, pair[at]])) as Record<ModuleKey, string>;

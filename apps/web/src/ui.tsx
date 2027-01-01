@@ -38,10 +38,10 @@ export function Monogram({ text, round }: { text: string; round?: boolean }) {
 }
 
 /** 列表第一栏:名称在上,编号在下 */
-export function TitleCell({ title, sub, mark }: { title: string; sub?: string; mark?: React.ReactNode }) {
+export function TitleCell({ title, sub, mark }: { title: React.ReactNode; sub?: React.ReactNode; mark?: React.ReactNode }) {
   return (
     <span className="title-cell">
-      {mark === true ? <Monogram text={title} /> : mark}
+      {mark === true ? <Monogram text={String(title)} /> : mark}
       <span>
         <b>{title}</b>
         {sub && <small className="num">{sub}</small>}

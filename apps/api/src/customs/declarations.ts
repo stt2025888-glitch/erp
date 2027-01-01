@@ -241,6 +241,8 @@ export class DeclarationsService {
         if (!['READY', 'SHIPPED'].includes(shipment.status)) throw fieldError('shipmentId', 'declareNotReady');
         const { lines, ...head } = await this.resolve(tx, shipment, id, input, null);
         const code = await nextCode(tx, 'CD', dayOf(shipment.date)!);
+        // 报关要写统一社会信用代码,发货单上没有抄
+        const { taxNo } = await tx.company.findUniqueOrThrow({ where: { id: 1 }, select: { taxNo: true } });
         await tx.customsDeclaration.create({
           data: {
             ...head,
@@ -251,7 +253,7 @@ export class DeclarationsService {
             destinationCountry: shipment.customerCountry,
             destinationPort: shipment.destinationPort,
             loadingPort: shipment.loadingPort,
-            seller: shipment.seller as object,
+            seller: { ...(shipment.seller as object), taxNo },
             currencyCode: shipment.currencyCode,
             currencyDecimals: shipment.currencyDecimals,
             baseCurrencyCode: shipment.baseCurrencyCode,
@@ -445,6 +447,11 @@ export class DeclarationsService {
       fob: d.fob.toFixed(),
       rate: d.rate?.toFixed() ?? null,
       fobBase: d.fobBase?.toFixed() ?? null,
+      totals: {
+        cartons: String(d.lines.reduce((n, l) => n + (l.cartons ?? 0), 0)),
+        netWeight: sum(d.lines.map((l) => new D(l.netWeight ?? 0))).toFixed(),
+        grossWeight: sum(d.lines.map((l) => new D(l.grossWeight ?? 0))).toFixed(),
+      },
       lines: d.lines.map((l, i) => ({
         ...contentOf(d).lines[i]!,
         orderCode: l.orderCode,

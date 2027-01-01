@@ -38,7 +38,7 @@ export function parseTable(text: string): string[][] {
 const cellText = (v: string) => (/[\t\n"]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
 export const toTable = (rows: string[][]) => rows.map((r) => r.map(cellText).join('\t')).join('\n');
 
-export const IMPORTABLE = ['customers', 'suppliers', 'products'] as const satisfies ResourceKey[];
+export const IMPORTABLE = ['customers', 'suppliers', 'products', 'refund-rates'] as const satisfies ResourceKey[];
 export type Importable = (typeof IMPORTABLE)[number];
 export const isImportable = (r: ResourceKey): r is Importable => (IMPORTABLE as readonly ResourceKey[]).includes(r);
 
@@ -85,6 +85,11 @@ function convert(field: Field, text: string, lookups: Lookups): { value: unknown
   const plain = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(text) ? text.replaceAll(',', '') : text;
   if (field.kind === 'decimal') return { value: plain };
   if (field.kind === 'int') return /^\d+$/.test(plain) ? { value: Number(plain) } : { error: 'number' };
+  // Excel 里的日期常常是 2026/4/1 或 2026年4月1日
+  if (field.kind === 'date') {
+    const [, y, m, d] = /^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/.exec(text) ?? [];
+    return y ? { value: `${y}-${m!.padStart(2, '0')}-${d!.padStart(2, '0')}` } : { error: 'date' };
+  }
   const { source } = field;
   if (!source) return { value: text };
   if (source === 'countries') {

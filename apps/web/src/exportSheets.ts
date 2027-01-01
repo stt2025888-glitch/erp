@@ -68,6 +68,28 @@ const COLUMNS = {
     text('f.date', 'date'), ['f.type', (r, t) => t(`cash.kind.${r.kind}` as Key)], text('f.documentCode', 'code'), text('f.partner', 'party'), text('f.bankAccount', 'bank'), text('f.reference', 'reference'),
     text('f.currencyCode', 'currencyCode'), amount('cash.amount', 'amount'), amount('cash.fee', 'bankFee'),
   ],
+  declarations: [
+    text('f.code', 'code'), text('f.declarationNo', 'declarationNo'), status('declaration.status'), text('f.customer', 'customerName'), text('shipments', 'shipmentCode'), text('f.broker', 'broker'),
+    text('f.declaredOn', 'declaredOn'), text('f.exportedOn', 'exportedOn'), ['declaration.goods', (r) => r.goods.join(', ')],
+    ['f.refundable', (r, t) => t(r.refundable ? 'ui.yes' : 'ui.no')],
+    text('f.currencyCode', 'currencyCode'), amount('f.total', 'total'), amount('f.fob', 'fob'),
+  ],
+  'tax-invoices': [
+    text('f.taxInvoiceNo', 'invoiceNo'), text('f.invoiceDate', 'date'), status('finance.status'), ['f.invoiceKind', (r, t) => t(`taxInvoice.kind.${r.kind}` as Key)], text('f.supplier', 'supplierName'),
+    ['purchase-orders', (r) => r.orders.join(', ')], ['f.invoiceName', (r) => r.goods.join(', ')],
+    amount('taxInvoice.amount', 'amount'), amount('taxInvoice.tax', 'tax'), amount('taxInvoice.total', 'total'),
+    ['f.invoiceUsage', (r, t) => t(`taxInvoice.usage.${r.usage}` as Key)], text('f.usageOn', 'usageOn'), text('f.remark', 'remark'),
+  ],
+  'refund-tracking': [
+    text('f.declarationNo', 'declarationNo'), text('f.code', 'code'), ['ui.status', (r, t) => t(`refund.status.${r.state}` as Key)], text('f.customer', 'customerName'), text('shipments', 'shipmentCode'), text('f.exportedOn', 'exportedOn'),
+    text('f.currencyCode', 'currencyCode'), amount('f.fob', 'fob'), amount('refund.expected', 'expected'), amount('claim.amount', 'claimed'), amount('f.refundedAmount', 'refunded'),
+    ['refund-claims', (r) => r.claims.join(', ')], text('refund.claimBy', 'claimBy'), amount('refund.collected', 'collected'),
+  ],
+  'refund-claims': [
+    text('f.code', 'code'), text('f.period', 'period'), text('claim.batchNo', 'batchNo'), status('claim.status'), ['f.refundMethod', (r, t) => t(`refund.method.${r.method}` as Key)],
+    amount('f.taxBase', 'base'), amount('f.refund', 'refund'), text('f.submittedOn', 'submittedOn'), text('f.approvedOn', 'approvedOn'), text('f.refundedOn', 'refundedOn'), amount('f.refundedAmount', 'refundedAmount'),
+    text('f.filedOn', 'filedOn'), text('f.filedPlace', 'filedPlace'), text('f.statusNote', 'statusNote'), text('f.remark', 'remark'),
+  ],
 } satisfies Partial<Record<ExportName, Column[]>>;
 
 export type OperationExport = keyof typeof COLUMNS;
