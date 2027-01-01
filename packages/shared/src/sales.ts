@@ -221,6 +221,20 @@ export const standardPrice = (tiers: PriceTier[], quantity: string) =>
 
 export const productCostSchema = z.object({ cost: optionalDecimal(18, 6) });
 export const salesTargetSchema = z.object({ amount: optionalDecimal(18, 2).refine((v) => v === null || !isZero(v), 'positive') });
+/** 能放证书和合同的资料。到期前 60 天提醒 */
+export const CERTIFICATE_OWNERS = ['customers', 'suppliers', 'products'] as const;
+export type CertificateOwner = (typeof CERTIFICATE_OWNERS)[number];
+export const CERTIFICATE_AHEAD = 60;
+export const certificateSchema = z.object({ title: text(100), expiresOn: day().nullish().transform((v) => v ?? null) });
+
+/** 跟单事项 */
+export const orderTaskSchema = z.object({ title: text(100), dueDate: day(), note: optionalText(500) });
+export const ORDER_TASK_MAX = 50;
+/** 常用的事项,和建议在交期前几天做 */
+export const COMMON_TASKS = [
+  ['marks', 30], ['preSample', 25], ['inspection', 7], ['booking', 14], ['balance', 0],
+] as const;
+
 /** 提成比例,0 到 100 */
 export const commissionRateSchema = z.object({ percent: decimal(5, 2).refine((v) => compareDecimal(v, '100') <= 0, 'range') });
 export const salesSettingSchema = z.object({

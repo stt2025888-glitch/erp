@@ -12,27 +12,27 @@ datasource db {
 // ───────────── 系统管理 ─────────────
 
 model User {
-  id                 String        @id @db.Uuid
-  username           String        @unique
+  id                 String           @id @db.Uuid
+  username           String           @unique
   name               String
   passwordHash       String
-  mustChangePassword Boolean       @default(true)
-  locale             String        @default("zh")
-  failedLogins       Int           @default(0)
-  lockedUntil        DateTime?     @db.Timestamptz(3)
-  lastLoginAt        DateTime?     @db.Timestamptz(3)
-  departmentId       String?       @db.Uuid
-  phone              String        @default("")
-  email              String        @default("")
-  active             Boolean       @default(true)
-  version            Int           @default(1)
-  createdById        String?       @db.Uuid
-  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+  mustChangePassword Boolean          @default(true)
+  locale             String           @default("zh")
+  failedLogins       Int              @default(0)
+  lockedUntil        DateTime?        @db.Timestamptz(3)
+  lastLoginAt        DateTime?        @db.Timestamptz(3)
+  departmentId       String?          @db.Uuid
+  phone              String           @default("")
+  email              String           @default("")
+  active             Boolean          @default(true)
+  version            Int              @default(1)
+  createdById        String?          @db.Uuid
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
   roles              UserRole[]
   sessions           Session[]
   customers          Customer[]
-  department         Department?   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  department         Department?      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   logins             LoginLog[]
   qualityCases       QualityCase[]
   salesTargets       SalesTarget[]
@@ -316,8 +316,9 @@ model Customer {
   followUps         CustomerFollowUp[]
   returns           CustomerReturn[]
 
-  samples   Sample[]
-  inquiries Inquiry[]
+  samples      Sample[]
+  inquiries    Inquiry[]
+  certificates Certificate[]
 
   @@index([ownerId])
 }
@@ -375,6 +376,7 @@ model Supplier {
   payments             Payment[]
   expenses             Expense[]
   productionOperations ProductionOperation[]
+  certificates         Certificate[]
 }
 
 model Product {
@@ -423,6 +425,7 @@ model Product {
   image             ProductImage?        @relation("current", fields: [imageId], references: [id], onDelete: Restrict)
   images            ProductImage[]
   returnLines       CustomerReturnLine[]
+  certificates      Certificate[]
 }
 
 // 产品图片。只增加,不能改(触发器保护):换图是加一条新的,旧的给以前的单据用
@@ -623,6 +626,7 @@ model SalesDocument {
 
   inquiries Inquiry[]
   files     SalesFile[]
+  tasks     OrderTask[]
 
   @@index([kind, date])
   @@index([customerId])
@@ -1670,6 +1674,54 @@ model Inquiry {
 }
 
 // 报价单和订单的附件。移除只是不再显示,内容保留
+// 跟单事项:一张订单要做的事和日期。status 是 TODO、DONE 或 VOID(不做了)
+model OrderTask {
+  id            String        @id @db.Uuid
+  documentId    String        @db.Uuid
+  title         String
+  dueDate       DateTime      @db.Date
+  note          String        @default("")
+  status        String        @default("TODO")
+  doneDate      DateTime?     @db.Date
+  doneByName    String        @default("")
+  version       Int           @default(1)
+  createdById   String        @db.Uuid
+  createdByName String
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+  document      SalesDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@index([documentId])
+  @@index([status, dueDate])
+}
+
+// 客户、供应商和产品的证书、合同。登记后不能改,由触发器保护
+model Certificate {
+  id            String    @id @db.Uuid
+  customerId    String?   @db.Uuid
+  supplierId    String?   @db.Uuid
+  productId     String?   @db.Uuid
+  title         String
+  expiresOn     DateTime? @db.Date
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  removedAt     DateTime? @db.Timestamptz(3)
+  removedByName String    @default("")
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplier      Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  product       Product?  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([customerId])
+  @@index([supplierId])
+  @@index([productId])
+  @@index([expiresOn])
+}
+
 model SalesFile {
   id            String        @id @db.Uuid
   documentId    String        @db.Uuid

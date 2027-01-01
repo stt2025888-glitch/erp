@@ -90,9 +90,11 @@ export class TrackingService {
         SELECT p.id, p.code, p."customerId", p."customerName", p."customerRef", p."ownerName", p."deliveryDate"::text, s.lines, s.shipped, s.ready, s.free, s.arranged, s.none,
           s."comingDate"::text, p.deposit > 0 AS "needsDeposit", p.deposit > p.received AS "depositDue", p.overdue > 0 AS overdue,
           CASE WHEN p."deliveryDate" < ${today}::date THEN 'LATE' WHEN s."comingDate" < ${today}::date THEN 'OVERDUE_IN' WHEN s."comingDate" > p."deliveryDate" THEN 'COMING_LATE'
-            WHEN s.none > 0 AND p."deliveryDate" <= ${today}::date + 14 THEN 'NOT_ARRANGED' END AS risk
+            WHEN s.none > 0 AND p."deliveryDate" <= ${today}::date + 14 THEN 'NOT_ARRANGED' END AS risk,
+          k.title AS "taskTitle", k."dueDate"::text AS "taskDue"
         FROM (${await receivableRows(this.db, scope, { customerId, q }, today)}) p
         JOIN sums s ON s."documentId" = p.id AND s.shipped < s.lines
+        LEFT JOIN LATERAL (SELECT title, "dueDate" FROM "OrderTask" t WHERE t."documentId" = p.id AND t.status = 'TODO' ORDER BY "dueDate", "createdAt" LIMIT 1) k ON true
       )
       SELECT *, count(*) OVER ()::int AS total FROM x WHERE ${WHERE[status]}
       ORDER BY "deliveryDate" NULLS LAST, code LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;

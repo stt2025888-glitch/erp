@@ -51,8 +51,10 @@ export function HomePage() {
         <div className="home-side">
           <Approvals />
           <ReturnApprovals />
+          <OrderTodo />
           <AtRisk />
           <SalesDue />
+          <Expiring />
           <Inquiries />
           <ToContact />
           <WaitingSamples />
@@ -441,6 +443,58 @@ function Deposits() {
       {list.data.items.map((r) => (
         <Link className="news" key={r.id} to={`/orders?open=${r.id}&tab=receipts`}>
           <TitleCell mark title={r.customerName} sub={`${r.code} · ${t('receipt.fillDeposit')} ${grouped(r.deposit)} ${r.currencyCode}`} />
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 到日期的跟单事项 */
+function OrderTodo() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['order-tasks', 'due', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/order-tasks/due?today=${today}`),
+    enabled: can('order.view') && (can('order.edit') || can('shipment.edit')),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('task.home')} (${list.data.total})`} to="/order-tracking" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/orders?open=${r.documentId}&tab=tasks`}>
+          <TitleCell mark title={r.title} sub={`${r.code} · ${r.customerName}`} />
+          <span className="push">
+            <DaysLeft date={r.dueDate} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 快到期和已经到期的证书、合同。能改资料的人才提醒 */
+function Expiring() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['certificates', 'due', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/certificates/due?today=${today}`),
+    enabled: can('customer.edit') || can('supplier.edit') || can('product.edit'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <h2>{`${t('cert.home')} (${list.data.total})`}</h2>
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/${r.kind}?open=${r.ownerId}&tab=certificates`}>
+          <TitleCell mark title={r.title} sub={`${r.code} · ${r.ownerName}`} />
+          <span className="push">
+            <DaysLeft date={r.expiresOn} />
+          </span>
         </Link>
       ))}
     </section>

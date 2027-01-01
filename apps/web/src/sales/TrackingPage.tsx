@@ -35,7 +35,7 @@ export function TrackingPage() {
         },
         {
           title: t('f.deliveryDate'),
-          width: 170,
+          width: 130,
           render: (_, r) =>
             r.deliveryDate && (
               <>
@@ -51,10 +51,10 @@ export function TrackingPage() {
           width: 110,
           render: (_, r) => (r.needsDeposit ? <span className={`code-chip${r.depositDue ? ' warn' : ' kind-in'}`}>{t(r.depositDue ? 'tracking.depositDue' : 'tracking.depositPaid')}</span> : <span className="muted">{t('tracking.noDeposit')}</span>),
         },
-        { title: t('tracking.goods'), width: 300, render: (_, r) => <Goods row={r} /> },
+        { title: t('tracking.goods'), width: 250, render: (_, r) => <Goods row={r} /> },
         {
           title: t('tracking.alerts'),
-          width: 190,
+          width: 170,
           render: (_, r) => (
             <span className="tags">
               {r.risk && <span className="code-chip warn">{t(`tracking.risk.${r.risk as 'LATE'}`)}</span>}
@@ -62,7 +62,20 @@ export function TrackingPage() {
             </span>
           ),
         },
-        { title: t('f.owner'), width: 110, dataIndex: 'ownerName' },
+        {
+          title: t('task.next'),
+          width: 140,
+          render: (_, r) =>
+            r.taskTitle && (
+              <>
+                {r.taskTitle}
+                <div>
+                  <DaysLeft date={r.taskDue} />
+                </div>
+              </>
+            ),
+        },
+        { title: t('f.owner'), width: 90, dataIndex: 'ownerName' },
       ]}
     >
       {(id, { open, close }) => <SalesDrawer key={id} kind="orders" id={id} tab="progress" canEdit={canEdit} onOpen={open} onClose={close} />}

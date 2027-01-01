@@ -17,6 +17,7 @@ import { SimilarCustomers } from './SimilarCustomers';
 import { PriceAdjustModal } from '../sales/PriceAdjustModal';
 import { PriceList } from '../sales/PriceList';
 import { ProductPhoto } from './ProductPhoto';
+import { Certificates } from './Certificates';
 import { Related } from './Related';
 import { isImportable } from './table';
 import { PAGES, type PageConfig } from './pages';
@@ -464,7 +465,10 @@ function RecordDrawer({
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
               : []),
             ...(resource === 'customers' || resource === 'products' || resource === 'suppliers'
-              ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> }]
+              ? [
+                  { key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> },
+                  { key: 'certificates', label: t('cert.tab'), children: <Certificates kind={resource} id={id!} editable={editable} /> },
+                ]
               : []),
             { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id!} /> },
           ]}

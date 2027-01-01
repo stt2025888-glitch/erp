@@ -369,3 +369,78 @@ describe('额度和欠款', () => {
     expect((await ok(sales.post('/sales/orders/options/prices', ask))).stock).toEqual([{ productId: p.id, available: '5' }]);
   });
 });
+
+describe('跟单事项', () => {
+  it('记下、改、做好、重新打开;到日期提醒;重复提交和同时改;范围和权限', async () => {
+    const p = await ctx.boss.make('products', product());
+    const c = await buyer();
+    const o = await order(c.id, [{ productId: p.id, quantity: '10' }]);
+    const clerk = await ctx.as('SHIPPING');
+    const id = randomUUID();
+    const input = { id, documentId: o.id, title: '验货', dueDate: dayFrom(2), note: '' };
+    await Promise.all([1, 2].map(() => ok(sales.post('/order-tasks', input))));
+    await ok(clerk.post('/order-tasks', { ...input, id: randomUUID(), title: '订舱', dueDate: dayFrom(5) }));
+    const list = async () => (await ok(sales.get(`/order-tasks/order/${o.id}`))) as unknown as Json[];
+    expect((await list()).map((x) => x.title)).toEqual(['验货', '订舱']);
+    const due = async (client: Client = sales) => (await ok(client.get(`/order-tasks/due?pageSize=100&today=${today}`))).items.filter((x: Json) => x.documentId === o.id);
+    expect(await due()).toMatchObject([{ title: '验货', code: o.code, customerName: c.name }]);
+    expect((await ok(sales.get(`/sales-tracking?customerId=${c.id}`))).items[0]).toMatchObject({ taskTitle: '验货', taskDue: dayFrom(2) });
+    const stranger = await ctx.as('SALES');
+    expect(await due(stranger)).toEqual([]);
+    expect((await stranger.get(`/order-tasks/order/${o.id}`)).status).toBe(404);
+    expect((await stranger.patch(`/order-tasks/${id}`, { ...input, version: 1 })).status).toBe(404);
+    expect((await finance.post('/order-tasks', { ...input, id: randomUUID() })).status).toBe(403);
+    expect(await failed(sales.patch(`/order-tasks/${id}`, { version: 1, title: '', dueDate: today }))).toMatchObject({ path: 'title' });
+    const both = await Promise.all(['甲', '乙'].map((note) => sales.patch(`/order-tasks/${id}`, { version: 1, title: '验货', dueDate: dayFrom(1), note })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    await ok(clerk.post(`/order-tasks/${id}/status`, { version: 2, action: 'DONE', doneDate: today }));
+    expect(await due()).toEqual([]);
+    expect((await sales.post(`/order-tasks/${id}/status`, { version: 3, action: 'VOID' })).status).toBe(409);
+    await ok(sales.post(`/order-tasks/${id}/status`, { version: 3, action: 'REOPEN' }));
+    await ok(sales.post(`/order-tasks/${id}/status`, { version: 4, action: 'VOID' }));
+    expect((await list()).map((x) => x.title)).toEqual(['订舱']);
+    const log = (await ok(sales.get(`/sales/orders/${o.id}/history`))) as unknown as Json[];
+    expect(log.slice(0, 5).map((e) => e.action)).toEqual(['TASK_VOID', 'TASK_REOPEN', 'TASK_DONE', 'TASK_UPDATE', 'TASK_ADD']);
+    await ok(act(o.id, 'VOID', ctx.boss, '取消'));
+    expect(await failed(sales.post('/order-tasks', { ...input, id: randomUUID() }))).toBe('salesStatus');
+  });
+});
+
+describe('证书和合同', () => {
+  it('登记、到期提醒、换新、移除;范围、权限、重复提交;不能改也不能删', async () => {
+    const c = await buyer();
+    const pdf = Buffer.from('%PDF-1.4 test');
+    const send = (who: Client, at: string, title: string, expiresOn?: string, id = randomUUID(), content = pdf) =>
+      who.raw(`/certificates/${at}?${new URLSearchParams({ id, title, name: '证书.pdf', ...(expiresOn && { expiresOn }) })}`, content);
+    const due = async (who: Client) => (await ok(who.get(`/certificates/due?pageSize=100&today=${today}`))).items as Json[];
+    const [stranger, buying] = [await ctx.as('SALES'), await ctx.as('PURCHASE')];
+    const at = `customers/${c.id}`;
+    const id = randomUUID();
+    expect((await Promise.all([1, 2].map(() => send(sales, at, '框架合同', dayFrom(60), id)))).map((r) => r.status)).toEqual([201, 201]);
+    expect((await sales.get(`/certificates/${at}`)).body).toMatchObject([{ id, title: '框架合同', expiresOn: dayFrom(60), mime: 'application/pdf' }]);
+    expect((await sales.get(`/certificates/${at}/${id}`)).status).toBe(200);
+    expect((await due(sales)).filter((x) => x.ownerId === c.id)).toMatchObject([{ id, kind: 'customers', ownerName: c.name }]);
+    expect((await due(stranger)).filter((x) => x.ownerId === c.id)).toEqual([]);
+    for (const res of [await stranger.get(`/certificates/${at}`), await stranger.get(`/certificates/${at}/${id}`), await send(stranger, at, '合同')]) expect(res.status).toBe(404);
+    expect((await stranger.post(`/certificates/${at}/${id}/remove`, {})).status).toBe(404);
+    expect((await finance.get(`/certificates/users/${c.id}`)).status).toBe(404);
+    // 供应商的:采购能加,业务员没有权限;61 天后才到期的不提醒
+    const onVendor = `suppliers/${vendor.id}`;
+    expect((await send(buying, onVendor, '营业执照', dayFrom(61))).status).toBe(201);
+    expect((await send(buying, onVendor, 'BSCI 报告', dayFrom(-3))).status).toBe(201);
+    expect((await send(sales, onVendor, '合同')).status).toBe(403);
+    expect((await due(buying)).filter((x) => x.ownerId === vendor.id).map((x) => x.title)).toEqual(['BSCI 报告']);
+    expect((await due(sales)).filter((x) => x.ownerId === vendor.id)).toEqual([]);
+    // 同名的新证书代替旧的
+    expect((await send(sales, at, '框架合同', dayFrom(400))).status).toBe(201);
+    expect((await due(sales)).filter((x) => x.ownerId === c.id)).toEqual([]);
+    expect(await failed(send(sales, at, '合同', undefined, randomUUID(), Buffer.from('MZ')))).toBe('salesFileType');
+    expect(await failed(send(sales, at, '', undefined))).toMatchObject({ path: 'title' });
+    await expect(ctx.db.certificate.update({ where: { id }, data: { title: '改' } })).rejects.toThrow(/locked/);
+    await expect(ctx.db.certificate.delete({ where: { id } })).rejects.toThrow(/locked/);
+    await ok(sales.post(`/certificates/${at}/${id}/remove`, {}));
+    expect(((await sales.get(`/certificates/${at}`)).body as unknown as Json[]).length).toBe(1);
+    const log = (await ok(sales.get(`/master/customers/${c.id}/history`))) as unknown as Json[];
+    expect(log.slice(0, 2).map((e) => e.action)).toEqual(['CERT_REMOVE', 'CERT_ADD']);
+  });
+});

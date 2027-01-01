@@ -14,6 +14,7 @@ import { grouped } from '../ui';
 import { CreditLine, localToday, OverdueLine, Reasons, SalesStatusTag } from './common';
 import { LossModal } from './LossModal';
 import { Receipts } from './Receipts';
+import { OrderTasks } from './OrderTasks';
 import { SalesFiles } from './SalesFiles';
 import { SalesForm } from './SalesForm';
 import { MarginLine, PackingLine, SalesView } from './SalesView';
@@ -439,6 +440,7 @@ export function SalesDrawer({
             ...(kind === 'orders' && ['EFFECTIVE', 'DONE'].includes(row!.status)
               ? [{ key: 'progress', label: t('stock.orderTab'), children: <OrderProgress id={id} canReserve={canEdit} /> }]
               : []),
+            ...(kind === 'orders' && ['EFFECTIVE', 'DONE'].includes(row!.status) ? [{ key: 'tasks', label: t('task.tab'), children: <OrderTasks order={row!} /> }] : []),
             ...(row!.changes.length
               ? [{ key: 'versions', label: t('sales.versions'), children: <Versions kind={kind} row={row!} /> }]
               : []),

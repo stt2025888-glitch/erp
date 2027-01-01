@@ -692,3 +692,18 @@ small.late { color: #b0452f; }
 .goods-steps .free { background: color-mix(in srgb, var(--blue) 30%, #fff); }
 .goods-steps .arranged { background: var(--brass); }
 .goods-steps .none { background: #d9e1ea; }
+
+/* 跟单事项 */
+.tasks { margin: 0 0 16px; padding: 0; list-style: none; }
+.tasks li { display: flex; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid #edf1f5; }
+.tasks li > div:first-child { flex: 1; min-width: 0; }
+.tasks li > form { flex: 1; }
+.tasks li.done b { color: var(--soft); font-weight: 500; text-decoration: line-through; }
+.task-row { display: grid; grid-template-columns: 2fr 1fr 2fr auto; gap: 0 12px; margin-top: 12px; }
+@media (max-width: 700px) {
+  .tasks li { flex-wrap: wrap; gap: 6px 12px; }
+  .tasks li > div:first-child { flex-basis: 100%; }
+  .task-row { grid-template-columns: 1fr; }
+}
+.cert-file { max-width: 220px; }
+.cert-file > span:last-child { overflow: hidden; text-overflow: ellipsis; }
