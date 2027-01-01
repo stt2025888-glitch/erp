@@ -729,6 +729,9 @@ describe('标准售价和客户货号', () => {
     // 利润率:成本 14 元,汇率 7。30% → 14 ÷ 0.7 ÷ 7 = 2.857142…,向上取整
     expect(priceForMargin({ cost: '14', rate: '7', marginPercent: '30' })).toBe('2.8572');
     expect(priceForMargin({ cost: '14', rate: '7', marginPercent: '0' })).toBe('2');
+    // 成本有 6 位小数,不能截掉
+    expect(priceForMargin({ cost: '0.000099', rate: '0.01', marginPercent: '1' })).toBe('0.01');
+    expect(marginPercentOf({ cost: '0.00005', rate: '1', unitPrice: '0.0001' })).toBe('50');
     expect([marginPercentOf({ cost: '14', rate: '7', unitPrice: '2.8572' }), marginPercentOf({ cost: '14', rate: '7', unitPrice: '1.6' })]).toEqual(['30', '-25']);
     await setCost(p, '14');
     expect(ok(await finance.get(`/product-prices/${p.id}/cost`))).toMatchObject({ baseCurrencyCode: 'CNY', cost: '14', rates: { CNY: '1', USD: expect.any(String) } });
