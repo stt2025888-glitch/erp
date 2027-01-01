@@ -92,7 +92,7 @@ export class TrackingService {
           CASE WHEN p."deliveryDate" < ${today}::date THEN 'LATE' WHEN s."comingDate" < ${today}::date THEN 'OVERDUE_IN' WHEN s."comingDate" > p."deliveryDate" THEN 'COMING_LATE'
             WHEN s.none > 0 AND p."deliveryDate" <= ${today}::date + 14 THEN 'NOT_ARRANGED' END AS risk,
           k.title AS "taskTitle", k."dueDate"::text AS "taskDue"
-        FROM (${await receivableRows(this.db, scope, { customerId, q }, today)}) p
+        FROM (${await receivableRows(this.db, scope, { customerId, q, open: true }, today)}) p
         JOIN sums s ON s."documentId" = p.id AND s.shipped < s.lines
         LEFT JOIN LATERAL (SELECT title, "dueDate" FROM "OrderTask" t WHERE t."documentId" = p.id AND t.status = 'TODO' ORDER BY "dueDate", "createdAt" LIMIT 1) k ON true
       )

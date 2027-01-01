@@ -24,7 +24,7 @@ export function StatementPrint() {
   const { t } = useI18n();
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
-  const from = params.get('from') ?? `${localToday().slice(0, 4)}-01-01`;
+  const from = params.get('from') ?? dayjs().subtract(11, 'month').startOf('month').format('YYYY-MM-DD');
   const to = params.get('to') ?? localToday();
   const statement = useQuery({
     queryKey: ['sales', 'statement', id, from, to],
