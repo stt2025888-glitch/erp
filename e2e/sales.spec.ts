@@ -411,12 +411,18 @@ test('老板设提成比例,业务员只看到自己的', async () => {
   await boss.getByRole('button', { name: '业务提成' }).click();
   await boss.getByLabel('比例（%） 陈晓').fill('2');
   await button(boss, '保存').click();
-  await expect(boss.getByRole('row', { name: /陈晓.*51,972.*1,039\.44/ })).toBeVisible(); // 7320 × 7.1 × 2%
+  // 别的文件先跑时汇率可能不是 7.1,所以按页面上的收款算 2%
+  const row = boss.getByRole('row', { name: /陈晓/ });
+  await expect(row).toContainText(/\.\d/);
+  const cells = (await row.getByRole('cell').allInnerTexts()).map((x) => x.replaceAll(',', '').trim()).filter((x) => /^\d+(\.\d+)?$/.test(x));
+  expect(Number(cells[0])).toBeGreaterThan(50_000);
+  expect(Number(cells.at(-1))).toBeCloseTo(Number(cells[0]) * 0.02, 2);
+  const commission = (await row.getByRole('cell').allInnerTexts()).at(-1)!.trim();
   await boss.getByRole('row', { name: /陈晓/ }).getByRole('button', { name: /展开/ }).click();
   await expect(boss.getByText('Nordwind Handels GmbH')).toBeVisible();
   await shot(boss, '业务提成');
   await sales.goto('/sales-commission');
-  await expect(sales.getByRole('row', { name: /陈晓.*1,039\.44/ })).toBeVisible();
+  await expect(sales.getByRole('row', { name: /陈晓/ })).toContainText(commission);
   await expect(sales.locator('tbody tr.ant-table-row')).toHaveCount(1);
 });
 
@@ -432,7 +438,7 @@ test('跟单和同期对比', async () => {
   await boss.goto('/sales-stats');
   await button(boss, '同期对比').click();
   await expect(boss.getByRole('row', { name: /Nordwind.*173,240.*新增的/ })).toBeVisible();
-  await boss.locator('.ant-segmented').getByText('产品').click();
+  await boss.locator('.ant-segmented').getByText('产品', { exact: true }).click();
   await expect(boss.getByRole('row', { name: /运动水壶/ })).toBeVisible();
   await shot(boss, '同期对比');
 });
@@ -521,6 +527,20 @@ test('新建客户时提醒可能撞单', async () => {
   await expect(drawer(sales).getByRole('link', { name: 'Nordwind Handels GmbH' })).toBeVisible();
   await shot(sales, '防止撞单');
   await sales.goto('/');
+});
+
+test('把客户的 Excel 清单粘贴成明细', async () => {
+  await sales.goto('/quotations?open=new');
+  await pick(sales, '客户', 'Nordwind');
+  await button(sales, '从 Excel 粘贴').click();
+  const modal = sales.locator('.ant-modal');
+  await modal.getByRole('textbox').fill('Item\tQty\tPrice\nTB-750\t1,200 pcs\t$3.45\nTB-350\t500\nXX-1\t10');
+  await expect(modal.getByText('找不到产品', { exact: true })).toBeVisible();
+  await shot(sales, '从 Excel 粘贴');
+  await modal.getByRole('button', { name: '加上 2 行' }).click();
+  await expect(drawer(sales).getByLabel('数量').first()).toHaveValue('1200');
+  await expect(drawer(sales).getByText('4,140', { exact: true })).toBeVisible();
+  await expect(drawer(sales).locator('.edit-table').getByText('TB-350')).toBeVisible();
 });
 
 test('报价没成交:记下原因,汇总里看得到', async () => {

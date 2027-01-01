@@ -191,6 +191,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       master('units'),
       master('ports'),
       master('payment-terms'),
+      master('product-categories'),
       master('defect-types'),
       master('bank-accounts'),
       { key: 'company', permission: 'company.view', element: <CompanyPage /> },

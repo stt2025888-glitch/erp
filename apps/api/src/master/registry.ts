@@ -181,9 +181,9 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
   products: {
     model: 'product',
     search: ['code', 'nameZh', 'nameEn', 'spec', 'barcode', 'hsCode'],
-    filters: ['type', 'unitCode'],
+    filters: ['type', 'unitCode', 'categoryId'],
     orderBy: byCode,
-    references: { unitCode: { model: 'unit', key: 'code', label: 'code' } },
+    references: { unitCode: { model: 'unit', key: 'code', label: 'code' }, categoryId: { model: 'productCategory', key: 'id', label: 'nameZh' } },
     async beforeSave({ tx, input, existing }) {
       if (existing) {
         await checkProductUse(tx, input, existing);
@@ -298,6 +298,13 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     orderBy: byCode,
     references: { currencyCode: currency },
     label: codeAndName('bankName'),
+  },
+
+  'product-categories': {
+    model: 'productCategory',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    label: codeAndName('nameZh'),
   },
 
   'defect-types': {

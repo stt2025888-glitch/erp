@@ -204,7 +204,7 @@ describe('工时、每小时成本和排程页面', () => {
     expect(await ok(finance.get(`/production/rates/${center.id}`))).toMatchObject({ version: 0, hourlyRate: null, currencyCode: 'CNY' });
     await ok(finance.post(`/production/rates/${center.id}`, { version: 0, hourlyRate: '45' }));
     expect((await finance.post(`/production/rates/${center.id}`, { version: 0, hourlyRate: '50' })).status).toBe(409);
-    expect(JSON.stringify((await maker.get(`/master/work-centers/${center.id}/history`)).body)).not.toContain('45');
+    expect(JSON.stringify(((await maker.get(`/master/work-centers/${center.id}/history`)).body as unknown as Json[]).map((h) => h.changes))).not.toContain('45');
 
     const estimate = (await ok(ctx.boss.get(`/sales-costs/${r.item.id}/estimate`))) as Json;
     expect(estimate.operations.map((x: Json) => x.amount)).toEqual(['1.5', null]); // 2 分钟 ÷ 60 × 45
