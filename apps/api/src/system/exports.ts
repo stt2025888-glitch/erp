@@ -20,6 +20,7 @@ import { CashService } from '../finance/cash.js';
 import { ProfitService } from '../finance/profit.js';
 import { PurchaseService } from '../purchase/purchase.js';
 import { ShippingService } from '../shipping/shipping.js';
+import { StockAgingService } from '../stock/aging.js';
 import { StockService } from '../stock/stock.js';
 
 // 把列表导出到 Excel:筛选条件和列表一样,只是不分页。每次都留下记录。规则见 docs/access.md
@@ -36,6 +37,7 @@ export class ExportsService {
     private readonly inquiries: InquiriesService,
     private readonly samples: SamplesService,
     private readonly stock: StockService,
+    private readonly aging: StockAgingService,
     private readonly purchase: PurchaseService,
     private readonly shipping: ShippingService,
     private readonly payments: PaymentsService,
@@ -104,6 +106,9 @@ export class ExportsService {
       case 'stock':
         if (!can(actor.permissions, 'stock.view')) throw forbidden();
         return this.stock.products(actor, filters, take);
+      case 'stock-aging':
+        if (!can(actor.permissions, 'stock.view')) throw forbidden();
+        return this.aging.list(actor, filters, take);
       case 'purchase-orders':
         if (!can(actor.permissions, 'purchase.view')) throw forbidden();
         return this.purchase.list(filters, take);

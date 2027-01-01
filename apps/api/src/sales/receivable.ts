@@ -49,7 +49,7 @@ export const shippedOf = (o: Prisma.Sql) => Prisma.sql`
  * 每张订单一行。到期日按付款条件从实际出货算起:先算每次出货后一共该付到多少(定金全额加上已出部分的余款),
  * 再看收到的钱(加上退货和扣款)付到了哪一次。scope 是客户的数据范围,负责人的别名是 u。
  */
-export async function receivableRows(client: Db | Tx, scope: Prisma.Sql, filter: { customerId?: string; orderId?: string; q?: string }, today: string) {
+export async function receivableRows(client: Db | Tx, scope: Prisma.Sql, filter: { customerId?: string; orderId?: string; q?: string; /** 只要还没完成的 */ open?: boolean }, today: string) {
   const like = `%${(filter.q ?? '').replace(/[\\%_]/g, '\\$&')}%`;
   const full = await shippedInFull(client);
   return Prisma.sql`
@@ -81,6 +81,7 @@ export async function receivableRows(client: Db | Tx, scope: Prisma.Sql, filter:
           FROM "CustomerReturnLine" l JOIN "CustomerReturn" p ON p.id = l."returnId" WHERE p.status = 'DONE' GROUP BY 1
         ) k ON k."orderId" = d.id
         WHERE d.kind = 'ORDER' AND d.status IN ('EFFECTIVE', 'DONE') AND ${scope}
+          ${filter.open ? Prisma.sql`AND d.status = 'EFFECTIVE'` : Prisma.empty}
           ${filter.orderId ? Prisma.sql`AND d.id = ${filter.orderId}::uuid` : Prisma.empty}
           ${filter.customerId ? Prisma.sql`AND d."customerId" = ${filter.customerId}::uuid` : Prisma.empty}
           ${filter.q ? Prisma.sql`AND (d.code ILIKE ${like} OR d."customerName" ILIKE ${like} OR d."customerCode" ILIKE ${like} OR d."customerRef" ILIKE ${like})` : Prisma.empty}

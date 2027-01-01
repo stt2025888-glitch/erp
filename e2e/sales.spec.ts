@@ -411,13 +411,19 @@ test('老板设提成比例,业务员只看到自己的', async () => {
   await boss.getByRole('button', { name: '业务提成' }).click();
   await boss.getByLabel('比例（%） 陈晓').fill('2');
   await button(boss, '保存').click();
-  // 7320 × 7.1 × 2%;和别的文件一起跑时,今天的汇率已经录成 7.1234
-  await expect(boss.getByRole('row', { name: /陈晓.*(51,972.*1,039\.44|52,143\.29.*1,042\.87)/ })).toBeVisible();
+  // 别的文件先跑时汇率可能不是 7.1,所以按页面上的收款算 2%
+  const row = boss.getByRole('row', { name: /陈晓/ });
+  await expect(async () => {
+    const cells = (await row.getByRole('cell').allInnerTexts()).map((x) => x.replaceAll(',', '').trim()).filter((x) => /^\d+(\.\d+)?$/.test(x));
+    expect(Number(cells[0])).toBeGreaterThan(50_000);
+    expect(Number(cells.at(-1))).toBeCloseTo(Number(cells[0]) * 0.02, 2);
+  }).toPass({ timeout: 5000 }); // 保存后列表要等一下才刷新
+  const commission = (await row.getByRole('cell').allInnerTexts()).at(-1)!.trim();
   await boss.getByRole('row', { name: /陈晓/ }).getByRole('button', { name: /展开/ }).click();
   await expect(boss.getByText('Nordwind Handels GmbH')).toBeVisible();
   await shot(boss, '业务提成');
   await sales.goto('/sales-commission');
-  await expect(sales.getByRole('row', { name: /陈晓.*(1,039\.44|1,042\.87)/ })).toBeVisible();
+  await expect(sales.getByRole('row', { name: /陈晓/ })).toContainText(commission);
   await expect(sales.locator('tbody tr.ant-table-row')).toHaveCount(1);
 });
 
@@ -432,10 +438,47 @@ test('跟单和同期对比', async () => {
   await expect(drawer(sales).getByRole('columnheader', { name: '为它采购的在途' })).toBeVisible();
   await boss.goto('/sales-stats');
   await button(boss, '同期对比').click();
-  await expect(boss.getByRole('row', { name: /Nordwind.*173,240.*新增的/ })).toBeVisible();
-  await boss.locator('.ant-segmented').getByText('产品').click();
+  // 24400 × 7.1;别的文件先跑时,今天的汇率已经录成 7.1234
+  await expect(boss.getByRole('row', { name: /Nordwind.*(173,240|173,811).*新增的/ })).toBeVisible();
+  await boss.locator('.ant-segmented').getByText('产品', { exact: true }).click();
   await expect(boss.getByRole('row', { name: /运动水壶/ })).toBeVisible();
   await shot(boss, '同期对比');
+});
+
+test('跟单事项:加一件今天到期的,首页提醒,做好后不再提醒', async () => {
+  await sales.goto('/orders?q=Nordwind');
+  await sales.getByRole('row', { name: /Nordwind/ }).first().click();
+  await sales.getByRole('tab', { name: '跟单事项' }).click();
+  await button(sales, '验货').click();
+  await expect(drawer(sales).getByLabel('要做的事')).toHaveValue('验货');
+  const today = await sales.evaluate(() => new Date().toLocaleDateString('sv'));
+  await date(sales, '期限', today);
+  await drawer(sales).getByRole('button', { name: /^加\s?上$/ }).click();
+  await expect(drawer(sales).getByText('今天到期')).toBeVisible();
+  await shot(sales, '跟单事项');
+  await sales.goto('/');
+  const block = sales.locator('section', { hasText: '跟单事项到日期了' });
+  await block.getByText('验货').click();
+  await button(sales, '做好了').click();
+  await expect(drawer(sales).getByText(/在 .* 做好/)).toBeVisible();
+  await sales.goto('/');
+  await expect(sales.getByRole('link', { name: /^新建|新建$/ }).first()).toBeVisible();
+  await expect(block).toHaveCount(0);
+});
+
+test('客户的合同:登记到期日,快到期时首页提醒', async () => {
+  await sales.goto('/customers');
+  await sales.getByText('Nordwind Handels GmbH').first().click();
+  await sales.getByRole('tab', { name: '证书和合同' }).click();
+  await drawer(sales).getByLabel('名称').fill('框架合同');
+  await date(sales, '到期日', await sales.evaluate(() => new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('sv')));
+  await drawer(sales).locator('input[type=file]').setInputFiles({ name: '合同.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
+  await drawer(sales).getByRole('button', { name: /^加\s?上$/ }).click();
+  await expect(drawer(sales).getByRole('link', { name: '合同.pdf' })).toBeVisible();
+  await shot(sales, '证书和合同');
+  await sales.goto('/');
+  await expect(sales.locator('section', { hasText: '证书和合同快到期了' }).getByText('框架合同')).toBeVisible();
+  await shot(sales, '首页提醒');
 });
 
 test('客户一笔付款,系统先分给最早到期的订单', async () => {
@@ -453,7 +496,8 @@ test('客户一笔付款,系统先分给最早到期的订单', async () => {
   await modal.getByLabel('银行水单号').fill('TT-0002');
   await shot(boss, '一笔付款分给几张订单');
   await modal.getByRole('button', { name: '保存' }).click();
-  await expect(boss.getByText(/未收 16,080 USD/)).toBeVisible();
+  // 看这一行,不看合计:别的文件先跑时,合计里还有别的客户
+  await expect(boss.getByRole('row', { name: /Nordwind.*24,400.*8,320.*16,080/ })).toBeVisible();
 });
 
 test('客户和产品资料里看到往来', async () => {
@@ -486,6 +530,20 @@ test('新建客户时提醒可能撞单', async () => {
   await expect(drawer(sales).getByRole('link', { name: 'Nordwind Handels GmbH' })).toBeVisible();
   await shot(sales, '防止撞单');
   await sales.goto('/');
+});
+
+test('把客户的 Excel 清单粘贴成明细', async () => {
+  await sales.goto('/quotations?open=new');
+  await pick(sales, '客户', 'Nordwind');
+  await button(sales, '从 Excel 粘贴').click();
+  const modal = sales.locator('.ant-modal');
+  await modal.getByRole('textbox').fill('Item\tQty\tPrice\nTB-750\t1,200 pcs\t$3.45\nTB-350\t500\nXX-1\t10');
+  await expect(modal.getByText('找不到产品', { exact: true })).toBeVisible();
+  await shot(sales, '从 Excel 粘贴');
+  await modal.getByRole('button', { name: '加上 2 行' }).click();
+  await expect(drawer(sales).getByLabel('数量').first()).toHaveValue('1200');
+  await expect(drawer(sales).getByText('4,140', { exact: true })).toBeVisible();
+  await expect(drawer(sales).locator('.edit-table').getByText('TB-350')).toBeVisible();
 });
 
 test('报价没成交:记下原因,汇总里看得到', async () => {

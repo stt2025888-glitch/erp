@@ -341,22 +341,26 @@ export class PurchaseService {
     const created = await existing();
     if (created) return created;
     try {
-      return await this.db.$transaction(async (tx) => {
-        await lockBaseCurrency(tx);
-        const content = await this.resolve(tx, input, null, 'draft');
-        await tx.purchaseOrder.create({
-          data: { ...toRow(content), id, code: await nextCode(tx, 'PO', content.date), createdById: actor.id, createdByName: actor.name },
-        });
-        await this.writeLines(tx, id, [], content.lines);
-        const row = await this.find(tx, id);
-        await this.audit(tx, actor, row, 'CREATE', diff(null, describe(content)));
-        return this.shape(tx, row);
-      });
+      return await this.db.$transaction(async (tx) => this.shape(tx, await this.insert(tx, actor, id, input)));
     } catch (e) {
       const row = isUniqueViolation(e) ? await existing() : null;
       if (row) return row;
       throw e;
     }
+  }
+
+  /** 在别的模块的事务里建草稿,例如询价定下来以后 */
+  async insert(tx: Tx, actor: Actor, id: string, body: unknown) {
+    const input = parse(purchaseSchema, body);
+    await lockBaseCurrency(tx);
+    const content = await this.resolve(tx, input, null, 'draft');
+    await tx.purchaseOrder.create({
+      data: { ...toRow(content), id, code: await nextCode(tx, 'PO', content.date), createdById: actor.id, createdByName: actor.name },
+    });
+    await this.writeLines(tx, id, [], content.lines);
+    const row = await this.find(tx, id);
+    await this.audit(tx, actor, row, 'CREATE', diff(null, describe(content)));
+    return row;
   }
 
   async update(actor: Actor, id: string, body: unknown) {

@@ -729,6 +729,9 @@ describe('标准售价和客户货号', () => {
     // 利润率:成本 14 元,汇率 7。30% → 14 ÷ 0.7 ÷ 7 = 2.857142…,向上取整
     expect(priceForMargin({ cost: '14', rate: '7', marginPercent: '30' })).toBe('2.8572');
     expect(priceForMargin({ cost: '14', rate: '7', marginPercent: '0' })).toBe('2');
+    // 成本有 6 位小数,不能截掉
+    expect(priceForMargin({ cost: '0.000099', rate: '0.01', marginPercent: '1' })).toBe('0.01');
+    expect(marginPercentOf({ cost: '0.00005', rate: '1', unitPrice: '0.0001' })).toBe('50');
     expect([marginPercentOf({ cost: '14', rate: '7', unitPrice: '2.8572' }), marginPercentOf({ cost: '14', rate: '7', unitPrice: '1.6' })]).toEqual(['30', '-25']);
     await setCost(p, '14');
     expect(ok(await finance.get(`/product-prices/${p.id}/cost`))).toMatchObject({ baseCurrencyCode: 'CNY', cost: '14', rates: { CNY: '1', USD: expect.any(String) } });
@@ -1150,6 +1153,12 @@ describe('很久没下单的老客户', () => {
     ok(await mine.post('/follow-ups', { id: randomUUID(), customerId: c.id, date: '2026-04-01', kind: 'CALL', content: 'x', nextDate: '2026-04-20' }));
     expect((await quiet('2026-04-11')).total).toBe(0);
     expect((await quiet('2026-04-21')).total).toBe(1);
+    // 下过 3 次的按他的习惯:平均 20 天一次,1.5 倍是 30 天;同一天的两张算一次
+    const often = await app.boss.make('customers', customer(mine.userId));
+    for (const date of ['2026-01-10', '2026-01-30', '2026-02-19', '2026-02-19']) await effective('orders', { customerId: often.id, date }, mine);
+    const mineOnly = async (today: string) => (await quiet(today)).items.filter((r: Json) => r.id === often.id);
+    expect(await mineOnly('2026-03-21')).toEqual([]);
+    expect(await mineOnly('2026-03-22')).toMatchObject([{ days: 31, usual: 20, count: 4 }]);
   });
 });
 

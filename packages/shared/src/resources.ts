@@ -132,6 +132,7 @@ export const RESOURCES = {
         spec: optionalText(500),
         specEn: optionalText(500),
         unitCode: code(),
+        categoryId: optionalRef(),
         hsCode: z
           .string()
           .trim()
@@ -144,6 +145,7 @@ export const RESOURCES = {
         cartonNetWeight: optionalDecimal(18, 4),
         cartonVolume: optionalDecimal(18, 6),
         minStock: optionalDecimal(18, 6),
+        minOrder: optionalDecimal(18, 4),
         trackBatch: flag().default(false),
         trackSerial: flag().default(false),
         remark: optionalText(1000),
@@ -242,6 +244,11 @@ export const RESOURCES = {
       swift: optionalText(20),
       remark: optionalText(1000),
     }),
+  },
+  'product-categories': {
+    permission: 'product',
+    codePrefix: 'PC',
+    schema: z.object({ code: autoCode(), nameZh: text(100), nameEn: optionalText(100), remark: optionalText(1000) }),
   },
   'defect-types': {
     permission: 'basic',

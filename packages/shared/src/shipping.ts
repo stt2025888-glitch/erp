@@ -115,3 +115,10 @@ export function packingOf(quantity: string, p: PackingData) {
     volume: total(p.cartonVolume, 6),
   };
 }
+
+/** 凑满整箱的数量:12 个一箱,买 30 个就是 36 */
+export function wholeCartons(quantity: string, qtyPerCarton: string) {
+  const per = toInteger(qtyPerCarton, 4);
+  if (per <= 0n) return quantity;
+  return fromInteger(((toInteger(quantity, 4) + per - 1n) / per) * per, 4);
+}

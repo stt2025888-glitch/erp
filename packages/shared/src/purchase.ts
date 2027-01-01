@@ -83,3 +83,52 @@ export const purchaseReturnSchema = z.object({
   replace: z.boolean().default(false),
   lines: z.array(receiptLine).min(1, 'stockNoLines').max(300, 'range'),
 });
+
+// ───────────── 询价比价 ─────────────
+
+/** 询价中;已经定了;不买了;作废 */
+export const REQUEST_STATUSES = ['OPEN', 'DONE', 'CLOSED', 'VOID'] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+const maybeDay = () => day().nullish().transform((v) => v ?? null);
+export const priceRequestSchema = z.object({
+  date: day(),
+  neededOn: maybeDay(),
+  remark: optionalText(2000),
+  lines: z
+    .array(z.object({ id: id(), productId: ref(), quantity: positiveQuantity(), remark: optionalText(500) }))
+    .min(1, 'salesNoLines')
+    .max(200, 'range')
+    .refine(uniqueIds, 'duplicate'),
+});
+/** 一家供应商的报价。没报的行不用写 */
+export const supplierQuoteSchema = z.object({
+  id: id(),
+  supplierId: ref(),
+  date: day(),
+  currencyCode: currencyCode(),
+  validUntil: maybeDay(),
+  leadDays: z.int({ error: 'number' }).min(0, 'range').max(999, 'range').nullish().transform((v) => v ?? null),
+  charges: z.preprocess((v) => (v === '' || v == null ? '0' : v), decimal(18, 4)),
+  remark: optionalText(1000),
+  lines: z
+    .array(
+      z.object({
+        lineId: ref(),
+        unitPrice: decimal(18, 6).refine((v) => !isZero(v), 'positive'),
+        moq: optionalDecimal(18, 4).refine((v) => v === null || !isZero(v), 'positive'),
+      }),
+    )
+    .min(1, 'quoteNoPrices')
+    .max(200, 'range')
+    .refine((rows) => new Set(rows.map((r) => r.lineId)).size === rows.length, 'duplicate'),
+});
+/** 定下来:每一份选中的报价生成一张采购单草稿 */
+export const awardSchema = z.object({
+  date: day(),
+  orders: z
+    .array(z.object({ id: id(), quoteId: ref(), lineIds: z.array(ref()).min(1, 'required').max(200, 'range') }))
+    .min(1, 'quoteNoPick')
+    .max(50, 'range')
+    .refine((rows) => new Set(rows.flatMap((r) => r.lineIds)).size === rows.flatMap((r) => r.lineIds).length, 'duplicate')
+    .refine((rows) => new Set(rows.map((r) => r.quoteId)).size === rows.length, 'duplicate'),
+});

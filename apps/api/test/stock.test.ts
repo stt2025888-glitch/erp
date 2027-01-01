@@ -266,3 +266,34 @@ describe('扫码', () => {
     expect((await (await ctx.as('ENGINEER')).get('/stock/scan?code=x')).status).toBe(403);
   });
 });
+
+describe('库龄', () => {
+  const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const aging = async (q: string, client = ctx.boss, rest = '') => (await client.get(`/stock/aging?q=${q}${rest}`)).body;
+
+  it('先进先出:剩下的算最近进来的;冲回的不算;够用几天按近 90 天的用量', async () => {
+    const p = await ctx.boss.make('products', product());
+    const line = { productId: p.id, locationId: locationA };
+    for (const [days, quantity, unitCost] of [[200, '10', '2'], [40, '5', '2'], [0, '3', '2']] as const) await post(ctx.boss, 'IN', [{ ...line, quantity, unitCost }], { date: ago(days) });
+    const wrong = await post(ctx.boss, 'IN', [{ ...line, quantity: '100', unitCost: '2' }]);
+    await ctx.boss.post(`/stock/documents/${wrong.id}/reverse`, { id: randomUUID(), date: today, reason: '录错' });
+    await post(warehouse, 'OUT', [{ ...line, quantity: '8' }]);
+    const body = await aging(p.code);
+    expect(body).toMatchObject({ total: 1, values: ['6', '10', '0', '4', '0'] });
+    expect(body.items[0]).toMatchObject({ quantity: '10', parts: ['3', '5', '0', '2', '0'], oldest: ago(200), lastOut: today, used: '8', enough: 112, value: '20' });
+    // 看不到成本的人没有金额
+    const plain = await aging(p.code, warehouse);
+    expect([plain.values, plain.items[0].value, plain.items[0].quantity]).toEqual([undefined, undefined, '10']);
+    expect((await aging(p.code, ctx.boss, '&show=slow')).total).toBe(0);
+    expect((await aging(p.code, ctx.boss, '&show=old')).total).toBe(1);
+  });
+
+  it('盘盈的没有进货记录,算在最久的一段;移仓不算动过', async () => {
+    const p = await ctx.boss.make('products', product());
+    await post(ctx.boss, 'IN', [{ productId: p.id, locationId: locationA, quantity: '4', unitCost: '1' }], { date: ago(100) });
+    await post(warehouse, 'COUNT', [{ productId: p.id, locationId: locationA, quantity: '6', expected: '4' }]);
+    await post(warehouse, 'TRANSFER', [{ productId: p.id, locationId: locationA, toLocationId: locationB, quantity: '1' }]);
+    const { items } = await aging(p.code, ctx.boss, '&show=slow');
+    expect(items[0]).toMatchObject({ quantity: '6', parts: ['0', '0', '4', '0', '2'], lastOut: null, used: '0', enough: null });
+  });
+});

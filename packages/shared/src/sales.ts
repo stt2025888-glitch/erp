@@ -158,7 +158,7 @@ export const refundSchema = z.object({
 export const RECEIVABLE_FILTERS = ['OPEN', 'OVERDUE', 'DEPOSIT', 'PAID', 'ALL'] as const;
 
 /** 和去年同期比较:按什么分,看哪些 */
-export const COMPARE_BY = ['customer', 'product', 'owner'] as const;
+export const COMPARE_BY = ['customer', 'product', 'category', 'owner'] as const;
 export const COMPARE_FILTERS = ['ALL', 'DOWN', 'UP', 'LOST', 'NEW'] as const;
 
 /** 跟单的筛选:还没出够的、过了交期的、可能赶不上的、有货没安排的、随时能出的、定金没收的 */
@@ -202,15 +202,15 @@ export function adjustPrice(unitPrice: string, p: { direction: 'UP' | 'DOWN'; pe
 }
 /** 要赚到 marginPercent 时的外币单价:成本 ÷ (1 − 利润率) ÷ 汇率,第 4 位小数向上取整。利润率要小于 100 */
 export function priceForMargin(p: { cost: string; rate: string; marginPercent: string }) {
-  // 成本 4 位小数,汇率 8 位,利润率 2 位,结果 4 位:10^4 的成本 × 10^4(100%)× 10^8 ÷ (10^2 × 100 的利润 × 10^8 的汇率)
-  const top = toInteger(p.cost, 4) * 10_000n * 10n ** 8n;
-  const bottom = (10_000n - toInteger(p.marginPercent, 2)) * toInteger(p.rate, 8);
+  // 成本 6 位小数,汇率 8 位,利润率 2 位,结果 4 位
+  const top = toInteger(p.cost, 6) * 10_000n * 10n ** 8n;
+  const bottom = (10_000n - toInteger(p.marginPercent, 2)) * toInteger(p.rate, 8) * 100n;
   return fromInteger((top + bottom - 1n) / bottom, 4);
 }
 /** 这个单价的利润率,四舍五入到 1 位小数,可以是负数。单价不能是 0 */
 export function marginPercentOf(p: { cost: string; rate: string; unitPrice: string }) {
   const revenue = toInteger(p.unitPrice, 6) * toInteger(p.rate, 8);
-  const cost = toInteger(p.cost, 4) * 10n ** 10n;
+  const cost = toInteger(p.cost, 6) * 10n ** 8n;
   const profit = revenue - cost;
   const size = ((profit < 0n ? -profit : profit) * 2000n + revenue) / (revenue * 2n);
   return `${profit < 0n && size > 0n ? '-' : ''}${fromInteger(size, 1)}`;

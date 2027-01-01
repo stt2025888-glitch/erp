@@ -85,6 +85,12 @@ export function NeedsPage({ making }: { making?: boolean }) {
           {buying && (
             <span className="push tags">
               {selected.length > 0 && <span className="muted">{t('needs.selected', { n: selected.length })}</span>}
+              <Button
+                disabled={selected.length === 0}
+                onClick={() => void navigate('/price-requests?open=new', { state: { lines: selected.map((n) => ({ productId: n.id, quantity: quantities[n.id] ?? n.shortage })) } })}
+              >
+                {t('rfq.ask')}
+              </Button>
               <Button type="primary" disabled={selected.length === 0} loading={busy} onClick={() => void create()}>
                 {t('needs.create')}
               </Button>

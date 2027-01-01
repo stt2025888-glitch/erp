@@ -273,7 +273,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
         ),
       },
     ],
-    filters: [{ name: 'type', kind: 'select', source: { enum: PRODUCT_TYPES, prefix: 'type' } }],
+    filters: [{ name: 'categoryId', kind: 'select', source: byId('productCategories') }, { name: 'type', kind: 'select', source: { enum: PRODUCT_TYPES, prefix: 'type' } }],
     defaults: { type: 'FINISHED', unitCode: 'PCS', trackBatch: false, trackSerial: false },
     sections: [
       {
@@ -283,12 +283,14 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'nameEn' },
           codeField(true),
           { name: 'type', kind: 'select', source: { enum: PRODUCT_TYPES, prefix: 'type' }, required: true },
+          { name: 'categoryId', kind: 'select', source: byId('productCategories') },
           { name: 'spec', kind: 'area' },
           { name: 'specEn', kind: 'area' },
           { name: 'unitCode', kind: 'select', source: byCode('units'), required: true },
           { name: 'hsCode' },
           { name: 'barcode' },
           { name: 'minStock', kind: 'decimal' },
+          { name: 'minOrder', kind: 'decimal' },
         ],
       },
       {
@@ -533,6 +535,11 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
     ],
   },
 
+  'product-categories': {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [title('local'), { name: 'nameEn' }, { name: 'remark' }],
+    sections: [{ title: 'sec.basic', fields: [codeField(true), ...names, remark] }],
+  },
   'defect-types': {
     title: (r) => `${r.code} ${r.nameZh}`,
     columns: [title('local'), { name: 'remark' }],

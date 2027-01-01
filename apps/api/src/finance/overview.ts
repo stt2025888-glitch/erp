@@ -5,13 +5,13 @@ import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { Db } from '../db.js';
 import { D, dayOf, sum, toDate } from '../decimal.js';
 import { ReceiptsService } from '../sales/receipts.js';
+import { SLOW_DAYS } from '../stock/aging.js';
 import { payableExpenses, payableOrders } from './payables.js';
 import { MONEY, PAID_EXCHANGE } from './profit.js';
 
 // 经营概况:最近 12 个月出货赚了多少,钱在哪里。规则见 docs/finance.md
 
 /** 这么多天没进没出的库存算呆滞 */
-const SLOW_DAYS = 90;
 type Part = 'revenue' | 'cost' | 'direct' | 'exchange';
 interface PartRow {
   month: string;

@@ -293,7 +293,13 @@ export class ScheduleService {
     const changes = diff({ operationTimes: text(before) }, { operationTimes: text(next) });
     if (Object.keys(changes).length === 0) return;
     const data = { operations: next, updatedByName: actor.name };
-    await tx.productTime.upsert({ where: { productId }, create: { productId, ...data }, update: { ...data, version: { increment: 1 } } });
+    // 不用 upsert:两个人同时第一次填时,后一个要报冲突,不能盖掉前一个
+    if (existing) await tx.productTime.update({ where: { productId }, data: { ...data, version: { increment: 1 } } });
+    else {
+      await tx.productTime.create({ data: { productId, ...data } }).catch((e: unknown) => {
+        throw isUniqueViolation(e) ? conflict() : e;
+      });
+    }
     await writeAudit(tx, actor, { entity: 'product-times', entityId: productId, label, action: existing ? 'UPDATE' : 'CREATE', changes });
   }
 

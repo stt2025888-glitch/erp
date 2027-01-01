@@ -75,9 +75,10 @@ export const compareDecimal = (a: string, b: string) => {
 };
 
 /** 把非负十进制字符串放大成整数,用来做没有误差的计算 */
+/** 小数变成整数,例如 '1.5' 留 2 位是 150。多出来的小数位去掉,免得变大一百倍 */
 export const toInteger = (v: string, scale: number) => {
   const [whole = '0', fraction = ''] = normalizeDecimal(v).split('.');
-  return BigInt(whole + fraction.padEnd(scale, '0'));
+  return BigInt(whole + fraction.padEnd(scale, '0').slice(0, scale));
 };
 export const fromInteger = (v: bigint, scale: number) => {
   const digits = v.toString().padStart(scale + 1, '0');

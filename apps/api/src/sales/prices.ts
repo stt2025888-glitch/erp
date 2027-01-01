@@ -11,7 +11,7 @@ import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } fr
 const PRODUCT_PRICES = 'product-prices';
 /** 还没设过的币种 version 是 0 */
 const target = z.object({ currencyCode: currencyField(), version: z.number().int().min(0) });
-const catalogQuery = z.object({ q: z.string().trim().max(100).default(''), currencyCode: currencyField().optional() });
+const catalogQuery = z.object({ q: z.string().trim().max(100).default(''), currencyCode: currencyField().optional(), categoryId: idField().optional() });
 const adjustQuery = z.object({ currencyCode: currencyField() });
 const describe = (list: PriceTier[], currencyCode: string) => list.map((p) => `≥ ${p.minQuantity}: ${p.unitPrice} ${currencyCode}`);
 /** 一次最多印这么多个产品 */
@@ -28,18 +28,19 @@ export class PricesService {
 
   /** 给客户看的产品目录:启用的成品,加上选的币种的标准售价。不含成本 */
   async catalog(query: unknown) {
-    const { q, currencyCode } = parse(catalogQuery, query);
+    const { q, currencyCode, categoryId } = parse(catalogQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where = {
       active: true,
       type: 'FINISHED',
+      ...(categoryId && { categoryId }),
       ...(q && { OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }, { specEn: contains }] }),
     };
     const [items, total, company] = await Promise.all([
       this.db.product.findMany({
         where,
         select: {
-          id: true, code: true, nameZh: true, nameEn: true, spec: true, specEn: true, unitCode: true, imageId: true, qtyPerCarton: true, cartonVolume: true, cartonGrossWeight: true,
+          id: true, code: true, nameZh: true, nameEn: true, spec: true, specEn: true, unitCode: true, imageId: true, minOrder: true, qtyPerCarton: true, cartonVolume: true, cartonGrossWeight: true,
           prices: { where: { currencyCode: currencyCode ?? '' }, select: { tiers: true } },
         },
         orderBy: { code: 'asc' },

@@ -5,23 +5,25 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import type { PriceTier } from '@erp/shared';
 import { api, useLookups, type Row } from '../api';
-import { errorText, useI18n } from '../i18n';
+import { errorText, localName, useI18n } from '../i18n';
 import { grouped } from '../ui';
 import { englishDate, localToday, SheetHead } from './common';
 
 /** 给客户看的英文产品目录,A4 纸,一行两个。可以选币种、去掉不想给的产品 */
 export function CatalogPrint() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
+  const categoryId = params.get('categoryId') ?? '';
+  const categories = (useLookups().data?.productCategories ?? []).filter((c) => c.active || c.id === categoryId);
   const currency = params.get('currency') ?? '';
   const [search, setSearch] = useState(q);
   const [hidden, setHidden] = useState<string[]>([]);
   const currencies = useLookups().data?.currencies ?? [];
   const catalog = useQuery({
-    queryKey: ['product-prices', 'catalog', q, currency],
+    queryKey: ['product-prices', 'catalog', q, currency, categoryId],
     queryFn: () =>
-      api<{ seller: Record<string, string>; items: Row[]; total: number }>('GET', `/product-prices/catalog?${new URLSearchParams({ q, ...(currency && { currencyCode: currency }) })}`),
+      api<{ seller: Record<string, string>; items: Row[]; total: number }>('GET', `/product-prices/catalog?${new URLSearchParams({ q, ...(currency && { currencyCode: currency }), ...(categoryId && { categoryId }) })}`),
     placeholderData: keepPreviousData,
   });
   const data = catalog.data;
@@ -55,6 +57,15 @@ export function CatalogPrint() {
           onChange={(e) => setSearch(e.target.value)}
           onSearch={(v) => set({ q: v.trim() })}
         />
+        {categories.length > 0 && (
+          <Select
+            style={{ width: 170 }}
+            aria-label={t('f.categoryId')}
+            value={categoryId}
+            onChange={(v) => set({ categoryId: v })}
+            options={[{ value: '', label: t('category.all') }, ...categories.map((c) => ({ value: c.id, label: localName(locale, c) }))]}
+          />
+        )}
         <Select
           style={{ width: 170 }}
           aria-label={t('catalog.price')}
@@ -82,6 +93,7 @@ export function CatalogPrint() {
               <div className="catalog-photo">{p.imageId && <img src={`/api/product-images/${p.imageId}`} alt="" />}</div>
               <b>{p.nameEn || p.nameZh}</b>
               <p className="muted">{[p.code, p.specEn || p.spec].filter(Boolean).join(' · ')}</p>
+              {p.minOrder && <p className="muted">{`MOQ ${grouped(p.minOrder)} ${p.unitCode}`}</p>}
               {p.qtyPerCarton && (
                 <p className="muted">
                   {[`${grouped(p.qtyPerCarton)} ${p.unitCode}/carton`, p.cartonVolume && `${p.cartonVolume} CBM`, p.cartonGrossWeight && `G.W. ${p.cartonGrossWeight} kg`].filter(Boolean).join(' · ')}

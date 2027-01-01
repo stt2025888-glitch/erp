@@ -26,6 +26,7 @@ interface Stats {
   months: { month: string; count: number; amount: string }[];
   customers: Group[];
   products: Group[];
+  categories: Group[];
   owners: Group[];
   countries: Group[];
   sources: Group[];
@@ -47,7 +48,7 @@ export function SalesStatsPage() {
   const yearStart = day(dayjs().startOf('year'));
   const twelve = day(dayjs().subtract(11, 'month').startOf('month'));
   const all = params.get('range') === 'all';
-  const from = params.get('from') ?? yearStart;
+  const from = params.get('from') ?? twelve;
   const to = params.get('to') ?? today;
   const customerId = params.get('customerId');
   const filter: Record<string, string> = { ...(!all && { from, to }), ...(customerId && { customerId }) };
@@ -115,7 +116,7 @@ export function SalesStatsPage() {
         <div className="panel-tools stat-filters" style={{ paddingBottom: 16 }}>
           <Segmented
             value={preset}
-            onChange={(v) => change(v === 'months' ? { from: twelve, to: today, range: null } : { from: null, to: null, range: v === 'all' ? 'all' : null })}
+            onChange={(v) => change(v === 'year' ? { from: yearStart, to: today, range: null } : { from: null, to: null, range: v === 'all' ? 'all' : null })}
             options={(['year', 'months', 'all'] as const).map((v) => ({ value: v as string, label: t(`quality.range.${v}`) }))}
           />
           <DatePicker.RangePicker
@@ -192,6 +193,7 @@ export function SalesStatsPage() {
           <div className="chart-grid">
             {bars('sales.stat.byCustomer', s.customers, undefined, (g) => orders({ customerId: g.id }))}
             {bars('sales.stat.byProduct', s.products, undefined, (g) => `/products?open=${g.id}`)}
+            {s.categories.some((g) => g.id) && bars('sales.stat.byCategory', s.categories, (g) => (g.id ? localName(locale, g) : t('category.none')))}
             {bars('sales.stat.byCountry', s.countries, (g) => countryName(locale, g.id))}
             {s.sources.some((g) => g.id) && bars('sales.stat.bySource', s.sources, (g) => t(g.id ? (`source.${g.id}` as Key) : 'source.none'))}
             {s.quotations && s.quotations.losses.length > 0 && (
@@ -243,7 +245,7 @@ function Quiet({ base }: { base: string }) {
       {list.data.items.map((r) => (
         <Link className="news" key={r.id} to={`/customers?open=${r.id}&tab=follow`}>
           <TitleCell mark title={r.name} sub={t('sales.stat.quietText', { n: r.count, amount: `${grouped(r.amount)} ${base}`, owner: r.ownerName })} />
-          <span className="push num nowrap muted" title={r.last}>{t('sales.stat.quietDays', { n: r.days })}</span>
+          <span className="push num nowrap muted" title={r.last}>{t('sales.stat.quietDays', { n: r.days })}{r.usual !== null && <small className="block">{t('sales.stat.usual', { n: r.usual })}</small>}</span>
         </Link>
       ))}
     </section>

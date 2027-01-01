@@ -382,7 +382,23 @@ model Supplier {
   bookings             Booking[]
   declarations         CustomsDeclaration[]
   taxInvoices          TaxInvoice[]
+  quotes               SupplierQuote[]
   certificates         Certificate[]
+}
+
+// 产品分类
+model ProductCategory {
+  id          String    @id @db.Uuid
+  code        String    @unique
+  nameZh      String
+  nameEn      String    @default("")
+  remark      String    @default("")
+  active      Boolean   @default(true)
+  version     Int       @default(1)
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  products    Product[]
 }
 
 model Product {
@@ -402,6 +418,8 @@ model Product {
   cartonVolume      Decimal?             @db.Decimal(18, 6)
   // 安全库存:低于这个数量时列进缺料
   minStock          Decimal?             @db.Decimal(18, 6)
+  // 起订量:报价和下单时低于它会提醒
+  minOrder          Decimal?             @db.Decimal(18, 4)
   trackBatch        Boolean              @default(false)
   trackSerial       Boolean              @default(false)
   remark            String               @default("")
@@ -434,7 +452,12 @@ model Product {
   returnLines       CustomerReturnLine[]
   declarationLines  DeclarationLine[]
   taxInvoiceLines   TaxInvoiceLine[]
+  requestLines      PriceRequestLine[]
+  categoryId        String?              @db.Uuid
+  category          ProductCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   certificates      Certificate[]
+
+  @@index([categoryId])
 }
 
 // 产品图片。只增加,不能改(触发器保护):换图是加一条新的,旧的给以前的单据用
@@ -1136,6 +1159,7 @@ model PurchaseOrder {
   lines            PurchaseLine[]
   changes          PurchaseChange[]
   payments         PaymentLine[]
+  requestLines     PriceRequestLine[]
   files            OperationFile[]
 
   @@index([date])
@@ -2322,5 +2346,103 @@ model BankMatch {
   undoneAt      DateTime? @db.Timestamptz(3)
   line          BankLine  @relation(fields: [lineId], references: [id], onDelete: Restrict)
 
+  @@index([lineId])
+}
+
+// ───────────── 采购询价(规则见 docs/purchase.md) ─────────────
+
+// 同一批货问几家供应商的价格,比完直接生成采购单
+model PriceRequest {
+  id            String             @id @db.Uuid
+  code          String             @unique
+  // OPEN 询价中;DONE 已经定了;CLOSED 不买了;VOID 作废
+  status        String             @default("OPEN")
+  date          DateTime           @db.Date
+  // 希望什么时候交货
+  neededOn      DateTime?          @db.Date
+  // 写给供应商的要求
+  remark        String             @default("")
+  // 不买或作废的原因
+  reason        String             @default("")
+  version       Int                @default(1)
+  createdById   String?            @db.Uuid
+  createdByName String
+  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
+  closedByName  String             @default("")
+  closedAt      DateTime?          @db.Timestamptz(3)
+  lines         PriceRequestLine[]
+  quotes        SupplierQuote[]
+
+  @@index([date])
+}
+
+model PriceRequestLine {
+  id          String              @id @db.Uuid
+  requestId   String              @db.Uuid
+  position    Int
+  productId   String              @db.Uuid
+  productCode String
+  nameZh      String
+  nameEn      String              @default("")
+  spec        String              @default("")
+  unitCode    String
+  quantity    Decimal             @db.Decimal(18, 4)
+  remark      String              @default("")
+  // 定了哪家的报价,生成了哪张采购单
+  quoteId     String?             @db.Uuid
+  orderId     String?             @db.Uuid
+  request     PriceRequest        @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  product     Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quote       SupplierQuote?      @relation("chosen", fields: [quoteId], references: [id], onDelete: Restrict)
+  order       PurchaseOrder?      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  prices      SupplierQuoteLine[]
+
+  @@index([requestId])
+  @@index([productId])
+}
+
+// 一家供应商的一次报价。录了不能改,重新报价时旧的自动作废,由触发器保护
+model SupplierQuote {
+  id               String              @id @db.Uuid
+  requestId        String              @db.Uuid
+  status           String              @default("VALID")
+  date             DateTime            @db.Date
+  supplierId       String              @db.Uuid
+  supplierCode     String
+  supplierName     String
+  currencyCode     String
+  baseCurrencyCode String
+  rate             Decimal             @db.Decimal(18, 8)
+  // 报价有效到哪天
+  validUntil       DateTime?           @db.Date
+  // 下单后几天交货
+  leadDays         Int?
+  // 另外收的运费、模具费等,一次性的
+  charges          Decimal             @default(0) @db.Decimal(18, 4)
+  remark           String              @default("")
+  createdById      String?             @db.Uuid
+  createdByName    String
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+  voidedByName     String              @default("")
+  voidedAt         DateTime?           @db.Timestamptz(3)
+  request          PriceRequest        @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  supplier         Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines            SupplierQuoteLine[]
+  chosenLines      PriceRequestLine[]  @relation("chosen")
+
+  @@index([requestId])
+  @@index([supplierId])
+}
+
+model SupplierQuoteLine {
+  quoteId   String           @db.Uuid
+  lineId    String           @db.Uuid
+  unitPrice Decimal          @db.Decimal(18, 6)
+  // 最少买多少
+  moq       Decimal?         @db.Decimal(18, 4)
+  quote     SupplierQuote    @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  line      PriceRequestLine @relation(fields: [lineId], references: [id], onDelete: Restrict)
+
+  @@id([quoteId, lineId])
   @@index([lineId])
 }

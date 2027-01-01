@@ -58,6 +58,7 @@ export function HomePage() {
           <Expiring />
           <Inquiries />
           <ToContact />
+          <ToReorder />
           <WaitingSamples />
           <OverdueReceivables />
           <Deposits />
@@ -376,6 +377,30 @@ function ToContact() {
           <span className="push">
             <DaysLeft date={r.nextDate} />
           </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 按平常的习惯该返单了、却还没下单的客户 */
+function ToReorder() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['sales', 'stats', 'quiet', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales-stats/quiet?today=${today}`),
+    enabled: can('order.view') && can('customer.view') && can('customer.edit'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('sales.stat.quiet')} (${list.data.total})`} to="/sales-stats" />
+      {list.data.items.slice(0, 4).map((r) => (
+        <Link className="news" key={r.id} to={`/customers?open=${r.id}&tab=follow`}>
+          <TitleCell mark title={r.name} sub={r.usual === null ? r.code : t('sales.stat.usual', { n: r.usual })} />
+          <span className="push muted num nowrap">{t('sales.stat.quietDays', { n: r.days })}</span>
         </Link>
       ))}
     </section>

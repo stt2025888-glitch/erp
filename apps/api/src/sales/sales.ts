@@ -27,7 +27,7 @@ import {
 import { z } from 'zod';
 import { diff, toAuditEntry, writeAudit, type Actor, type Changes } from '../audit.js';
 import { CurrentActor, SignedIn } from '../auth/auth.guard.js';
-import { ownerScope } from '../auth/scope.js';
+import { ownerScope, ownerScopeSql } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -72,6 +72,8 @@ const pricesInput = z.object({
   /** 正在编辑的这一张不算 */
   exceptId: idField().optional(),
 });
+/** 从 Excel 粘贴明细时要找的产品:产品编号、客户货号或条码 */
+const matchInput = z.object({ customerId: idField().optional(), keys: z.array(z.string().trim().min(1).max(100)).min(1).max(200, 'range') });
 const rateQuery = z.object({ currencyCode: currencyField(), date: day() });
 
 const full = {
@@ -546,6 +548,31 @@ export class SalesService {
     });
   }
 
+  /** 按编号、这个客户用过的货号、条码找产品,依次找到为止。大小写不计;找不到或条码重复的返回 null */
+  async match(actor: Actor, kind: SalesKind, body: unknown) {
+    this.authorize(actor, kind, 'view');
+    const { customerId, keys } = parse(matchInput, body);
+    const wanted = [...new Set(keys.map((k) => k.toLowerCase()))];
+    const kinds = SALES_KINDS.filter((k) => can(actor.permissions, `${SALES_PERMISSION[k]}.view`)).map((k) => DB_KIND[k]);
+    const found = await this.db.$queryRaw<{ key: string; productId: string }[]>`
+      SELECT DISTINCT ON (key) key, id AS "productId" FROM (
+        SELECT lower(code) AS key, id, 1 AS rank, now() AS at FROM "Product" WHERE active AND lower(code) = ANY(${wanted}::text[])
+        UNION ALL
+        SELECT lower(l."customerItemNo"), p.id, 2, d."createdAt"
+        FROM "SalesLine" l JOIN "SalesDocument" d ON d.id = l."documentId" AND d.status <> 'VOID' AND d.kind = ANY(${kinds}::text[]) AND d."customerId" = ${customerId ?? null}::uuid
+        JOIN "Customer" c ON c.id = d."customerId" JOIN "User" u ON u.id = c."ownerId"
+        JOIN "Product" p ON p.id = l."productId" AND p.active
+        WHERE ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)} AND lower(l."customerItemNo") = ANY(${wanted}::text[])
+        UNION ALL
+        SELECT lower(barcode), min(id::text)::uuid, 3, now() FROM "Product" WHERE active AND lower(barcode) = ANY(${wanted}::text[]) GROUP BY 1 HAVING count(*) = 1
+      ) x ORDER BY key, rank, at DESC, id`;
+    const products = await this.db.product.findMany({
+      where: { id: { in: found.map((f) => f.productId) } },
+      select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, active: true, imageId: true },
+    });
+    return keys.map((key) => ({ key, product: products.find((p) => p.id === found.find((f) => f.key === key.toLowerCase())?.productId) ?? null }));
+  }
+
   async banks(actor: Actor, kind: SalesKind) {
     this.authorize(actor, kind, 'view');
     return this.db.companyBankAccount.findMany({
@@ -609,7 +636,23 @@ export class SalesService {
           return { productId, available: t ? Prisma.Decimal.max(new Prisma.Decimal(t.usable).minus(t.reserved), 0).toFixed() : '0' };
         })
       : [];
-    return { last, itemNos, standard, stock };
+    // 成本只给能看利润的人
+    const costs = can(actor.permissions, 'sales.margin') ? await this.costHints(productIds) : undefined;
+    const packing = await this.db.product.findMany({
+      where: { id: { in: productIds }, OR: [{ minOrder: { gt: 0 } }, { qtyPerCarton: { gt: 0 } }] },
+      select: { id: true, minOrder: true, qtyPerCarton: true },
+    });
+    return { last, itemNos, standard, stock, packing: packing.map((p) => ({ productId: p.id, minOrder: p.minOrder, qtyPerCarton: p.qtyPerCarton })), ...(costs && { costs }) };
+  }
+
+  /** 填单价时看利润率用的参考成本和最低利润率 */
+  private async costHints(productIds: string[]) {
+    const [{ baseCurrencyCode }, { minMarginPercent }] = await Promise.all([
+      this.db.company.findUniqueOrThrow({ where: { id: 1 } }),
+      this.db.salesSetting.findUniqueOrThrow({ where: { id: 1 } }),
+    ]);
+    const rows = await this.db.productCost.findMany({ where: { productId: { in: productIds }, baseCurrencyCode, cost: { not: null } }, select: { productId: true, cost: true } });
+    return { minMarginPercent: minMarginPercent?.toFixed() ?? null, products: rows.map((r) => ({ productId: r.productId, cost: r.cost!.toFixed() })) };
   }
 
   // ───────────── 草稿 ─────────────
@@ -1304,6 +1347,13 @@ export class SalesController {
   @Get('options/products')
   products(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Query() query: unknown) {
     return this.sales.products(actor, kind, query);
+  }
+
+  /** 只读,用 POST 是因为编号可能很多 */
+  @Post('options/match')
+  @HttpCode(200)
+  match(@CurrentActor() actor: Actor, @Param('kind') kind: SalesKind, @Body() body: unknown) {
+    return this.sales.match(actor, kind, body);
   }
 
   @Get('options/banks')

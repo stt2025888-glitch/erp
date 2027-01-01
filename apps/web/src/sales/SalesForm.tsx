@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, SnippetsOutlined } from '@ant-design/icons';
 import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { compareDecimal, INCOTERMS, multiply, salesTotals, standardPrice, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
+import { compareDecimal, INCOTERMS, isZero, marginPercentOf, multiply, salesTotals, standardPrice, wholeCartons, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
 import { api, newId, useLookups, useMe, type Row } from '../api';
 import { ProductSelect } from '../bom/ProductSelect';
 import { useI18n } from '../i18n';
@@ -11,6 +11,7 @@ import { SourceSelect } from '../master/fields';
 import { grouped } from '../ui';
 import { Balance } from '../master/Balance';
 import { CustomerSelect, DateItem, OldRate, type CustomerOption } from './common';
+import { PasteLines } from './PasteLines';
 import { TotalsBox } from './SalesView';
 
 const isNumber = (v: unknown): v is string => typeof v === 'string' && /^\d{1,14}(\.\d{1,6})?$/.test(v);
@@ -199,7 +200,7 @@ export function SalesForm({
 
       <section className="form-card">
         <h2>{t('sales.lines')}</h2>
-        <Lines kind={kind} known={known} onKnown={onKnown} docId={doc?.id} onTouched={onTouched} />
+        <Lines kind={kind} fixed={fixed} known={known} onKnown={onKnown} docId={doc?.id} onTouched={onTouched} />
         <Money kind={kind} fixedRate={fixed ? doc : undefined} />
       </section>
 
@@ -240,6 +241,14 @@ function Amount({ index }: { index: number }) {
   return <b className="cell-text num">{grouped(multiply(line.quantity, line.unitPrice, decimals))}</b>;
 }
 
+/** 单据日期当天用的汇率 */
+const useRate = (kind: SalesKind, currency: string | undefined, date: string | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ['options', 'rate', kind, currency, date],
+    queryFn: () => api<{ rate: string | null; rateDate: string | null }>('GET', `/sales/${kind}/options/rate?currencyCode=${currency}&date=${date}`),
+    enabled: enabled && Boolean(currency && date),
+  }).data;
+
 interface LastPrice {
   productId: string;
   unitPrice: string;
@@ -252,6 +261,9 @@ interface PriceHints {
   itemNos: { productId: string; customerItemNo: string }[];
   standard: { productId: string; tiers: PriceTier[] }[];
   stock: { productId: string; available: string }[];
+  packing: { productId: string; minOrder: string | null; qtyPerCarton: string | null }[];
+  /** 只有能看利润的人才有 */
+  costs?: { minMarginPercent: string | null; products: { productId: string; cost: string }[] };
 }
 
 /** 仓库里现在还能用多少,已经留给别的订单的不算。不够时标出来,不拦住 */
@@ -263,6 +275,56 @@ function StockHint({ index, hints }: { index: number; hints?: PriceHints }) {
   if (available === undefined) return null;
   const short = isNumber(quantity) && compareDecimal(available, quantity) < 0;
   return <small className={`num block ${short ? 'rate-stale' : 'muted'}`}>{t('sales.availableNow', { n: grouped(available) })}</small>;
+}
+
+/** 这个单价按参考成本的利润率,没算整单折扣。只有能看利润的人看得到 */
+function MarginHint({ kind, index, hints }: { kind: SalesKind; index: number; hints?: PriceHints }) {
+  const { t } = useI18n();
+  const base = useMe().data!.company.baseCurrencyCode;
+  const productId = Form.useWatch(['lines', index, 'productId']);
+  const unitPrice = Form.useWatch(['lines', index, 'unitPrice']);
+  const rate = useRate(kind, Form.useWatch('currencyCode'), Form.useWatch('date'), Boolean(hints?.costs))?.rate;
+  const cost = hints?.costs?.products.find((x) => x.productId === productId)?.cost;
+  if (!cost || !rate || !isNumber(unitPrice) || isZero(unitPrice)) return null;
+  const percent = marginPercentOf({ cost, rate, unitPrice });
+  const least = hints?.costs?.minMarginPercent;
+  const low = percent.startsWith('-') || (least && compareDecimal(percent, least) < 0);
+  return (
+    <small className={`num block ${low ? 'loss' : 'muted'}`} title={t('sales.marginFrom', { cost: grouped(cost), base })}>
+      {t('price.margin', { percent })}
+    </small>
+  );
+}
+
+/** 低于起订量、装不满整箱时提醒,点一下改成起订量或整箱数。不拦住 */
+function PackingHint({ index, hints, onTouched }: { index: number; hints?: PriceHints; onTouched: () => void }) {
+  const { t } = useI18n();
+  const form = Form.useFormInstance();
+  const productId = Form.useWatch(['lines', index, 'productId']);
+  const quantity = Form.useWatch(['lines', index, 'quantity']);
+  const packing = hints?.packing.find((x) => x.productId === productId);
+  if (!packing || !isNumber(quantity) || compareDecimal(quantity, '0') <= 0) return null;
+  const fill = (value: string) => {
+    const lines: Row[] = form.getFieldValue('lines');
+    form.setFieldValue('lines', lines.map((l, i) => (i === index ? { ...l, quantity: value } : l)));
+    onTouched();
+  };
+  const few = packing.minOrder !== null && compareDecimal(quantity, packing.minOrder) < 0;
+  const full = packing.qtyPerCarton ? wholeCartons(quantity, packing.qtyPerCarton) : quantity;
+  return (
+    <>
+      {few && (
+        <Button type="link" size="small" className="last-price num rate-stale" onClick={() => fill(packing.minOrder!)}>
+          {t('sales.minOrder', { n: grouped(packing.minOrder!) })}
+        </Button>
+      )}
+      {!few && compareDecimal(full, quantity) > 0 && (
+        <Button type="link" size="small" className="last-price num" title={t('sales.perCarton', { n: grouped(packing.qtyPerCarton!) })} onClick={() => fill(full)}>
+          {t('sales.fullCartons', { n: grouped(full) })}
+        </Button>
+      )}
+    </>
+  );
 }
 
 /** 客户自己的货号。换了产品而且还没填时,带出上次写的 */
@@ -328,6 +390,7 @@ function PriceHint({ index, hints, onTouched }: { index: number; hints?: PriceHi
 
 function Lines({
   kind,
+  fixed,
   docId,
   known,
   onKnown,
@@ -337,13 +400,16 @@ function Lines({
   docId?: string;
   known: Record<string, BomProduct>;
   onKnown: (p: BomProduct) => void;
-  onTouched: () => void;
+  onTouched: (changed?: Row) => void;
+  /** 变更时保留的行用当时的成本,这里算不准,不显示利润率 */
+  fixed: boolean;
 }) {
   const { t } = useI18n();
   const form = Form.useFormInstance();
   const customerId: string | undefined = Form.useWatch('customerId');
   const currencyCode: string | undefined = Form.useWatch('currencyCode');
   const lines: Row[] = Form.useWatch('lines') ?? [];
+  const [pasting, setPasting] = useState(false);
   const productIds = [...new Set(lines.map((l) => l?.productId).filter(Boolean))].sort();
   const hints = useQuery({
     queryKey: ['options', 'prices', kind, customerId, currencyCode, docId, productIds],
@@ -402,6 +468,7 @@ function Lines({
                     />
                   </Form.Item>
                     <StockHint index={r.name} hints={hints} />
+                    <PackingHint index={r.name} hints={hints} onTouched={onTouched} />
                   </>
                 ),
               },
@@ -413,6 +480,7 @@ function Lines({
                     <Form.Item name={[r.name, 'unitPrice']}>
                       <InputNumber aria-label={t('f.unitPrice')} stringMode controls={false} />
                     </Form.Item>
+                    {!fixed && <MarginHint kind={kind} index={r.name} hints={hints} />}
                     <PriceHint index={r.name} hints={hints} onTouched={onTouched} />
                   </>
                 ),
@@ -442,9 +510,29 @@ function Lines({
             ]}
           />
           <Form.ErrorList errors={errors} />
-          <Button icon={<PlusOutlined />} onClick={() => add({ id: newId() })} style={{ marginBottom: 18 }}>
-            {t('sales.addLine')}
-          </Button>
+          <div className="tags" style={{ marginBottom: 18 }}>
+            <Button icon={<PlusOutlined />} onClick={() => add({ id: newId() })}>
+              {t('sales.addLine')}
+            </Button>
+            <Button icon={<SnippetsOutlined />} onClick={() => setPasting(true)}>
+              {t('paste.button')}
+            </Button>
+          </div>
+          {pasting && (
+            <PasteLines
+              kind={kind}
+              customerId={customerId}
+              room={200 - lines.filter((l) => l?.productId).length}
+              onClose={() => setPasting(false)}
+              onAdd={(added, products) => {
+                products.forEach(onKnown);
+                // 还没选产品的空行去掉
+                const next = [...(form.getFieldValue('lines') ?? []).filter((l: Row) => l?.productId), ...added];
+                form.setFieldValue('lines', next);
+                onTouched({ lines: next });
+              }}
+            />
+          )}
         </>
       )}
     </Form.List>
@@ -461,12 +549,7 @@ function Money({ kind, fixedRate }: { kind: SalesKind; fixedRate?: Row }) {
   const currency: string | undefined = Form.useWatch('currencyCode');
   const date: string | undefined = Form.useWatch('date');
   const decimalsOf = useDecimals();
-  const found = useQuery({
-    queryKey: ['options', 'rate', kind, currency, date],
-    queryFn: () =>
-      api<{ rate: string | null; rateDate: string | null }>('GET', `/sales/${kind}/options/rate?currencyCode=${currency}&date=${date}`),
-    enabled: !fixedRate && Boolean(currency && date),
-  }).data;
+  const found = useRate(kind, currency, date, !fixedRate);
   const rate = fixedRate ? { rate: fixedRate.rate, rateDate: fixedRate.rateDate } : found;
 
   const totals = salesTotals(

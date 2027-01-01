@@ -444,3 +444,56 @@ describe('证书和合同', () => {
     expect(log.slice(0, 2).map((e) => e.action)).toEqual(['CERT_REMOVE', 'CERT_ADD']);
   });
 });
+
+it('填单时给出起订量和每箱数量;没填的产品不给;起订量可以清空', async () => {
+  const p = await ctx.boss.make('products', product({ minOrder: '500', qtyPerCarton: '24' }));
+  const bare = await ctx.boss.make('products', product({ qtyPerCarton: null }));
+  const c = await buyer();
+  const ask = async () => (await ok(sales.post('/sales/orders/options/prices', { customerId: c.id, currencyCode: 'USD', productIds: [p.id, bare.id] }))).packing;
+  expect(await ask()).toEqual([{ productId: p.id, minOrder: '500', qtyPerCarton: '24' }]);
+  await ok(ctx.boss.patch(`/master/products/${p.id}`, { version: p.version, minOrder: null }));
+  expect(await ask()).toEqual([{ productId: p.id, minOrder: null, qtyPerCarton: '24' }]);
+});
+
+it('填单价时的成本只给能看利润的人', async () => {
+  const p = await ctx.boss.make('products', product());
+  await ok(ctx.boss.patch(`/sales-costs/${p.id}`, { version: 0, cost: '12.345678' }));
+  const c = await buyer();
+  const ask = (who: Client) => ok(who.post('/sales/quotations/options/prices', { customerId: c.id, currencyCode: 'USD', productIds: [p.id] }));
+  expect((await ask(ctx.boss)).costs.products).toEqual([{ productId: p.id, cost: '12.345678' }]);
+  expect(await ask(sales)).not.toHaveProperty('costs');
+});
+
+it('产品分类:筛选、目录、汇总和对比;没分类的归到一组;停用的不能新选', async () => {
+  const kind = await ctx.boss.make('product-categories', { nameZh: '水杯', nameEn: 'Cups' });
+  const [a, b] = [await ctx.boss.make('products', product({ categoryId: kind.id })), await ctx.boss.make('products', product())];
+  const c = await buyer();
+  await order(c.id, [{ productId: a.id, quantity: '10' }, { productId: b.id, quantity: '5' }]);
+  expect((await ok(sales.get(`/master/products?categoryId=${kind.id}`))).items.map((x: Json) => x.id)).toEqual([a.id]);
+  expect((await ok(sales.get(`/product-prices/catalog?categoryId=${kind.id}`))).items.map((x: Json) => x.id)).toEqual([a.id]);
+  const stats = await ok(ctx.boss.get(`/sales-stats?customerId=${c.id}&today=${today}`));
+  expect(stats.categories).toMatchObject([{ id: kind.id, nameZh: '水杯', nameEn: 'Cups', count: 1 }, { id: '', nameZh: '', count: 1 }]);
+  expect(Number(stats.categories[0].amount)).toBe(Number(stats.categories[1].amount) * 2);
+  const compared = await ok(ctx.boss.get(`/sales-stats/compare?by=category&from=${dayFrom(-90)}&to=${today}&q=${kind.code}`));
+  expect(compared.items).toMatchObject([{ id: kind.id, nameZh: '水杯', count: 1, previousCount: 0, quantity: null }]);
+  await ok(ctx.boss.post(`/master/product-categories/${kind.id}/active`, { version: kind.version, active: false }));
+  expect((await ctx.boss.patch(`/master/products/${a.id}`, { version: a.version, nameEn: 'Cup' })).status).toBe(200);
+  expect(await failed(ctx.boss.patch(`/master/products/${b.id}`, { version: b.version, categoryId: kind.id }))).toMatchObject({ path: 'categoryId' });
+});
+
+it('粘贴明细:先找编号,再找这个客户用过的货号和条码;别的客户的货号、停用的和重复的条码不算', async () => {
+  const [, b, d, off] = [
+    await ctx.boss.make('products', product({ code: 'PASTE-A', barcode: '690111' })),
+    await ctx.boss.make('products', product({ code: 'PASTE-B', barcode: '690222' })),
+    await ctx.boss.make('products', product({ code: 'PASTE-D', barcode: '690222' })),
+    await ctx.boss.make('products', product({ code: 'PASTE-OFF' })),
+  ];
+  await ok(ctx.boss.post(`/master/products/${off.id}/active`, { version: 1, active: false }));
+  const [c, other] = [await buyer(), await buyer()];
+  await draft(c.id, [{ productId: b.id, quantity: '1', customerItemNo: 'Their-1' }, { productId: d.id, quantity: '1', customerItemNo: 'paste-a' }]);
+  const ask = async (customerId: string, keys: string[], who: Client = sales) =>
+    ((await ok(who.post('/sales/quotations/options/match', { customerId, keys }))) as unknown as Json[]).map((r) => r.product?.code ?? null);
+  expect(await ask(c.id, ['paste-a', 'THEIR-1', '690111', '690222', 'PASTE-OFF', 'nothing'])).toEqual(['PASTE-A', 'PASTE-B', 'PASTE-A', null, null, null]);
+  expect(await ask(other.id, ['their-1'])).toEqual([null]);
+  expect(await ask(c.id, ['their-1'], await ctx.as('SALES'))).toEqual([null]);
+});

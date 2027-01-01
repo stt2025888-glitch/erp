@@ -32,6 +32,7 @@ const EMPTY_LOOKUPS = {
   warehouses: [],
   departments: [],
   defectTypes: [],
+  productCategories: [],
   workCenters: [],
   users: [],
   roles: [],
@@ -93,7 +94,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
     <>
       <PageHead title={t(resource)} note={list.data && t('ui.total', { n: list.data.total })}>
         {resource === 'products' && allowed('quotation.view') && (
-          <Button icon={<PictureOutlined />} href={`/print/catalog?${new URLSearchParams({ q: params.get('q') ?? '' })}`} target="_blank">
+          <Button icon={<PictureOutlined />} href={`/print/catalog?${new URLSearchParams({ q: params.get('q') ?? '', categoryId: params.get('categoryId') ?? '' })}`} target="_blank">
             {t('catalog.open')}
           </Button>
         )}
