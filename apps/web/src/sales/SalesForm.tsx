@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, SnippetsOutlined } from '@ant-design/icons';
 import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -11,6 +11,7 @@ import { SourceSelect } from '../master/fields';
 import { grouped } from '../ui';
 import { Balance } from '../master/Balance';
 import { CustomerSelect, DateItem, OldRate, type CustomerOption } from './common';
+import { PasteLines } from './PasteLines';
 import { TotalsBox } from './SalesView';
 
 const isNumber = (v: unknown): v is string => typeof v === 'string' && /^\d{1,14}(\.\d{1,6})?$/.test(v);
@@ -399,7 +400,7 @@ function Lines({
   docId?: string;
   known: Record<string, BomProduct>;
   onKnown: (p: BomProduct) => void;
-  onTouched: () => void;
+  onTouched: (changed?: Row) => void;
   /** 变更时保留的行用当时的成本,这里算不准,不显示利润率 */
   fixed: boolean;
 }) {
@@ -408,6 +409,7 @@ function Lines({
   const customerId: string | undefined = Form.useWatch('customerId');
   const currencyCode: string | undefined = Form.useWatch('currencyCode');
   const lines: Row[] = Form.useWatch('lines') ?? [];
+  const [pasting, setPasting] = useState(false);
   const productIds = [...new Set(lines.map((l) => l?.productId).filter(Boolean))].sort();
   const hints = useQuery({
     queryKey: ['options', 'prices', kind, customerId, currencyCode, docId, productIds],
@@ -508,9 +510,29 @@ function Lines({
             ]}
           />
           <Form.ErrorList errors={errors} />
-          <Button icon={<PlusOutlined />} onClick={() => add({ id: newId() })} style={{ marginBottom: 18 }}>
-            {t('sales.addLine')}
-          </Button>
+          <div className="tags" style={{ marginBottom: 18 }}>
+            <Button icon={<PlusOutlined />} onClick={() => add({ id: newId() })}>
+              {t('sales.addLine')}
+            </Button>
+            <Button icon={<SnippetsOutlined />} onClick={() => setPasting(true)}>
+              {t('paste.button')}
+            </Button>
+          </div>
+          {pasting && (
+            <PasteLines
+              kind={kind}
+              customerId={customerId}
+              room={200 - lines.filter((l) => l?.productId).length}
+              onClose={() => setPasting(false)}
+              onAdd={(added, products) => {
+                products.forEach(onKnown);
+                // 还没选产品的空行去掉
+                const next = [...(form.getFieldValue('lines') ?? []).filter((l: Row) => l?.productId), ...added];
+                form.setFieldValue('lines', next);
+                onTouched({ lines: next });
+              }}
+            />
+          )}
         </>
       )}
     </Form.List>

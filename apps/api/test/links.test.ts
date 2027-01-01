@@ -480,3 +480,20 @@ it('产品分类:筛选、目录、汇总和对比;没分类的归到一组;停�
   expect((await ctx.boss.patch(`/master/products/${a.id}`, { version: a.version, nameEn: 'Cup' })).status).toBe(200);
   expect(await failed(ctx.boss.patch(`/master/products/${b.id}`, { version: b.version, categoryId: kind.id }))).toMatchObject({ path: 'categoryId' });
 });
+
+it('粘贴明细:先找编号,再找这个客户用过的货号和条码;别的客户的货号、停用的和重复的条码不算', async () => {
+  const [, b, d, off] = [
+    await ctx.boss.make('products', product({ code: 'PASTE-A', barcode: '690111' })),
+    await ctx.boss.make('products', product({ code: 'PASTE-B', barcode: '690222' })),
+    await ctx.boss.make('products', product({ code: 'PASTE-D', barcode: '690222' })),
+    await ctx.boss.make('products', product({ code: 'PASTE-OFF' })),
+  ];
+  await ok(ctx.boss.post(`/master/products/${off.id}/active`, { version: 1, active: false }));
+  const [c, other] = [await buyer(), await buyer()];
+  await draft(c.id, [{ productId: b.id, quantity: '1', customerItemNo: 'Their-1' }, { productId: d.id, quantity: '1', customerItemNo: 'paste-a' }]);
+  const ask = async (customerId: string, keys: string[], who: Client = sales) =>
+    ((await ok(who.post('/sales/quotations/options/match', { customerId, keys }))) as unknown as Json[]).map((r) => r.product?.code ?? null);
+  expect(await ask(c.id, ['paste-a', 'THEIR-1', '690111', '690222', 'PASTE-OFF', 'nothing'])).toEqual(['PASTE-A', 'PASTE-B', 'PASTE-A', null, null, null]);
+  expect(await ask(other.id, ['their-1'])).toEqual([null]);
+  expect(await ask(c.id, ['their-1'], await ctx.as('SALES'))).toEqual([null]);
+});
