@@ -29,6 +29,7 @@ import { orderDemand } from '../sales/follow.js';
 import { lockStock, postStock, reverseStock, stockTotals } from '../stock/ledger.js';
 import { auditStock, productOption } from '../stock/stock.js';
 import { countOperations, finishedByOrder, issuedByMaterial } from './progress.js';
+import { hourlyRates, laborPerUnit, timesOf } from './times.js';
 
 // 生产单。规则见 docs/production.md。报工、领料和完工在 floor.ts
 
@@ -354,8 +355,18 @@ export class ProductionService {
       if (order.materials.length === 0 && order.operations.length === 0) throw new AppError(422, 'productionEmpty');
       const company = await tx.company.findUniqueOrThrow({ where: { id: 1 } });
       const fees = await tx.bomOperation.findMany({ where: { bomId: order.bomId ?? undefined, id: { in: order.operations.flatMap((o) => o.bomOperationId ?? []) } } });
+      const time = await tx.productTime.findUnique({ where: { productId: order.productId } });
+      const own = await tx.productionSchedule.findUnique({ where: { orderId: order.id } });
+      const times = timesOf(order, own?.operations, time?.operations);
+      const rates = await hourlyRates(tx);
       for (const o of order.operations) {
         const fee = order.bomId ? fees.find((f) => f.id === o.bomOperationId) : undefined;
+        // 自己做的工序没有写加工费,就按工时和工作中心每小时的成本算
+        const labor = o.type === 'INHOUSE' && !fee?.unitFee ? laborPerUnit(times.get(o.id), rates, new D(order.quantity)) : null;
+        if (labor) {
+          await tx.productionOperation.update({ where: { id: o.id }, data: { unitFee: labor, currencyCode: company.baseCurrencyCode, rate: '1' } });
+          continue;
+        }
         const rate = fee?.currencyCode ? (await findRate(tx, fee.currencyCode, company.baseCurrencyCode, dayOf(order.date)!)).rate : null;
         if (fee?.unitFee && !fee.unitFee.isZero() && rate === null) throw new AppError(422, 'rateMissing');
         await tx.productionOperation.update({ where: { id: o.id }, data: { unitFee: fee?.unitFee ?? null, currencyCode: fee?.currencyCode ?? null, rate } });
@@ -558,6 +569,7 @@ export class ProductionService {
           quantity: r.quantity.toFixed(),
           scrap: r.scrap.toFixed(),
           worker: r.worker,
+          hours: r.hours?.toFixed() ?? null,
           remark: r.remark,
           status: r.status,
           createdByName: r.createdByName,

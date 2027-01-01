@@ -52,6 +52,7 @@ export class FloorService {
           goodQuantity: [null, `${input.quantity} ${order.unitCode}`],
           ...(input.scrap !== '0' && { scrapQuantity: [null, input.scrap] }),
           ...(input.worker && { worker: [null, input.worker] }),
+          ...(input.hours && { hours: [null, input.hours] }),
           ...(input.remark && { remark: [null, input.remark] }),
         });
       });

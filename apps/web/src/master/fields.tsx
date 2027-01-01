@@ -25,6 +25,7 @@ export function SourceSelect({
   placeholder?: string;
   style?: React.CSSProperties;
   id?: string;
+  'aria-label'?: string;
 }) {
   const { t, locale } = useI18n();
   const lookups = useLookups();

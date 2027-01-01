@@ -19,7 +19,9 @@ import { can, CASH_PERMISSIONS, RESOURCE_KEYS, RESOURCES, type Permission } from
 import { api, ApiFailure, useMe, type Row } from './api';
 import { errorText, localName, useI18n, type Key } from './i18n';
 import { ExpensesPage } from './finance/ExpensesPage';
+import { BankEntriesPage, BankPage } from './finance/BankPage';
 import { CashPage } from './finance/CashPage';
+import { ReconcilePage } from './finance/ReconcilePage';
 import { OVERVIEW_PERMISSIONS, OverviewPage } from './finance/OverviewPage';
 import { AgingPage } from './finance/AgingPage';
 import { PlanPage } from './finance/PlanPage';
@@ -28,7 +30,9 @@ import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
 import { ProductionPage } from './production/ProductionPage';
 import { ProductionPrint } from './production/ProductionPrint';
+import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
+import { WorkPage } from './production/WorkPage';
 import { BomPage } from './bom/BomPage';
 import { FollowUpsPage } from './master/FollowUpsPage';
 import { MasterPage } from './master/MasterPage';
@@ -146,8 +150,12 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <ApartmentOutlined />,
     pages: [
       { key: 'production-orders', permission: 'production.view', element: <ProductionPage /> },
+      { key: 'production-schedule', permission: 'production.view', element: <SchedulePage /> },
       { key: 'production-needs', permission: 'production.edit', element: <NeedsPage key="making" making /> },
       { key: 'boms', permission: 'bom.view', element: <BomPage /> },
+      { key: 'production-work', permission: 'production.view', element: <WorkPage /> },
+      master('work-centers'),
+      master('calendar-days'),
     ],
   },
   {
@@ -160,6 +168,9 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
+      { key: 'bank', permission: CASH_PERMISSIONS, element: <BankPage /> },
+      { key: 'bank-entries', permission: CASH_PERMISSIONS, element: <BankEntriesPage />, inside: 'bank' },
+      { key: 'bank-reconcile', permission: CASH_PERMISSIONS, element: <ReconcilePage />, inside: 'bank' },
       { key: 'cash-flow', permission: CASH_PERMISSIONS, element: <CashPage /> },
       { key: 'order-profit', permission: 'sales.margin', element: <ProfitPage /> },
     ],

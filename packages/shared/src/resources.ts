@@ -68,6 +68,11 @@ const list = <T extends z.ZodType>(item: T) => z.array(item).max(50, 'range').de
  * 所有基础资料的唯一定义:字段和校验规则(前后端共用)、所需权限、自动编号前缀。
  * 后端的特殊规则在 apps/api/src/master/registry.ts,页面在 apps/web/src/master/pages.tsx。
  */
+/** 工作中心平时哪天休息:不休息、星期天、周末 */
+export const REST_RULES = ['NONE', 'SUN', 'WEEKEND'] as const;
+/** 生产日历:放假、上班 */
+export const CALENDAR_KINDS = ['REST', 'WORK'] as const;
+
 export const RESOURCES = {
   customers: {
     permission: 'customer',
@@ -243,6 +248,23 @@ export const RESOURCES = {
     permission: 'basic',
     codePrefix: null,
     schema: z.object({ code: code(), nameZh: text(50), nameEn: text(50), remark: optionalText(200) }),
+  },
+  'work-centers': {
+    permission: 'production',
+    codePrefix: null,
+    schema: z.object({
+      code: code(),
+      nameZh: text(50),
+      nameEn: optionalText(50),
+      dailyHours: decimal(8, 2).refine((v) => !isZero(v), 'positive'),
+      rest: z.enum(REST_RULES, { error: 'required' }),
+      remark: optionalText(500),
+    }),
+  },
+  'calendar-days': {
+    permission: 'production',
+    codePrefix: null,
+    schema: z.object({ date: day(), kind: z.enum(CALENDAR_KINDS, { error: 'required' }), remark: optionalText(200) }),
   },
   departments: {
     permission: 'user',

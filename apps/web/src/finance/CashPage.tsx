@@ -2,10 +2,10 @@ import { Fragment } from 'react';
 import { Select } from 'antd';
 import { Link } from 'react-router';
 import type { Row } from '../api';
-import { useI18n, type Key } from '../i18n';
+import { useI18n } from '../i18n';
 import { ListPage } from '../ListPage';
 import { grouped, TitleCell } from '../ui';
-import { DateRange, Money } from './common';
+import { DateRange, Money, moveLink, moveName } from './common';
 
 /** 资金流水:收款、退款和付款按日期排在一起,和银行对账用 */
 export function CashPage() {
@@ -55,11 +55,11 @@ export function CashPage() {
       }
       columns={() => [
         { title: t('f.date'), width: 120, render: (_, r) => <span className="num nowrap">{r.date}</span> },
-        { title: t('f.partner'), render: (_, r) => <TitleCell mark title={r.party} sub={t(`cash.kind.${r.kind}` as Key)} /> },
+        { title: t('f.partner'), render: (_, r) => <TitleCell mark title={r.party || moveName(t, r)} sub={moveName(t, r)} /> },
         {
           title: t('f.documentCode'),
           width: 150,
-          render: (_, r) => <Link to={r.kind === 'PAYMENT' ? `/payments?open=${r.targetId}` : `/orders?open=${r.targetId}&tab=receipts`}>{r.code}</Link>,
+          render: (_, r) => <Link to={moveLink(r)}>{r.code}</Link>,
         },
         { title: t('f.bankAccount'), render: (_, r) => (r.bank || r.reference) && <TitleCell title={r.bank || t('cash.noAccount')} sub={r.reference} /> },
         { title: t('cash.fee'), align: 'right', width: 120, render: (_, r) => <Money value={r.bankFee} /> },

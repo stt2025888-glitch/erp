@@ -179,6 +179,7 @@ export function Reports({ doc }: { doc: Row }) {
             { title: t('f.stockQuantity'), align: 'right', render: (_, r) => <Quantity value={r.quantity} strong /> },
             { title: t('f.scrapQuantity'), align: 'right', render: (_, r) => <Quantity value={r.scrap} /> },
             { title: t('f.worker'), dataIndex: 'worker' },
+            ...(doc.reports.some((r: Row) => r.hours) ? [{ title: t('f.hours'), align: 'right' as const, render: (_: unknown, r: Row) => r.hours && <Quantity value={r.hours} /> }] : []),
             { title: t('f.remark'), render: (_, r) => (r.status === 'VOID' ? <span className="muted">{t('finance.voidNote', { reason: r.voidReason, name: r.voidedByName })}</span> : r.remark) },
             { title: t('f.user'), width: 90, dataIndex: 'createdByName' },
             ...(editable

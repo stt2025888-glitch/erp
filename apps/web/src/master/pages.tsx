@@ -1,10 +1,12 @@
 import { Tag } from 'antd';
 import {
   BALANCE_TRIGGERS,
+  CALENDAR_KINDS,
   CUSTOMER_LEVELS,
   CUSTOMER_SOURCES,
   INCOTERMS,
   PRODUCT_TYPES,
+  REST_RULES,
   can,
   type Locale,
   type Me,
@@ -20,7 +22,7 @@ import { Person, ProductMark, TitleCell } from '../ui';
 
 export type Source =
   | { lookup: LookupName; by: 'id' | 'code'; filter?: (o: Option, me: Me) => boolean }
-  | { enum: readonly string[]; prefix?: 'type' | 'trigger' | 'source' }
+  | { enum: readonly string[]; prefix?: 'type' | 'trigger' | 'source' | 'rest' | 'calendar' }
   | 'countries';
 
 export interface Field {
@@ -498,6 +500,51 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
     title: (r) => `${r.code} ${r.nameZh}`,
     columns: [title('local'), { name: 'remark' }],
     sections: [{ title: 'sec.basic', fields: [codeField(false), ...names, remark] }],
+  },
+  'work-centers': {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [
+      title('local'),
+      { name: 'dailyHours', width: 150, align: 'right' },
+      { name: 'rest', width: 150, render: (r, { t }) => t(`rest.${r.rest}` as Key) },
+      { name: 'remark' },
+    ],
+    defaults: { dailyHours: '8', rest: 'SUN' },
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          codeField(false),
+          { name: 'dailyHours', kind: 'decimal', required: true, hint: 'hint.dailyHours' },
+          { name: 'nameZh', required: true },
+          { name: 'nameEn' },
+          { name: 'rest', kind: 'select', source: { enum: REST_RULES, prefix: 'rest' }, required: true },
+          remark,
+        ],
+      },
+    ],
+  },
+  'calendar-days': {
+    title: (r) => r.date,
+    searchHint: 'f.remark',
+    voidable: true,
+    columns: [
+      { name: 'date', width: 150, render: (r) => <span className="num">{r.date}</span> },
+      { name: 'kind', label: 'f.calendarKind', width: 180, render: (r, { t }) => <span className={`code-chip kind-${r.kind === 'REST' ? 'out' : 'in'}`}>{t(`calendar.${r.kind}` as Key)}</span> },
+      { name: 'remark' },
+    ],
+    defaults: { kind: 'REST' },
+    filters: [{ name: 'kind', label: 'f.calendarKind', kind: 'select', source: { enum: CALENDAR_KINDS, prefix: 'calendar' } }],
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          { name: 'date', kind: 'date', required: true },
+          { name: 'kind', label: 'f.calendarKind', kind: 'select', source: { enum: CALENDAR_KINDS, prefix: 'calendar' }, required: true, hint: 'hint.calendarKind' },
+          remark,
+        ],
+      },
+    ],
   },
   departments: {
     title: (r) => `${r.code} ${r.nameZh}`,

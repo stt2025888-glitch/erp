@@ -65,6 +65,13 @@ export function ReportModal({ doc, operation, kind, onClose }: { doc: Row; opera
               <Input maxLength={100} />
             </Form.Item>
           </Col>
+          {kind === 'REPORT' && (
+            <Col span={12}>
+              <Form.Item name="hours" label={t('f.hours')}>
+                <InputNumber stringMode controls={false} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          )}
           <Col span={24}>
             <Form.Item name="remark" label={t('f.remark')}>
               <Input maxLength={500} />

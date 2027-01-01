@@ -8,6 +8,7 @@ import { addDays, D, sum } from '../decimal.js';
 import { parse } from '../errors.js';
 import { ReceiptsService, type PlannedMoney } from '../sales/receipts.js';
 import { agingOf, ratesToday } from './aging.js';
+import { BankService } from './bank.js';
 import { payableExpenses, payableOrders } from './payables.js';
 
 // 收付款计划:接下来每个星期要收多少、要付多少。规则见 docs/finance.md
@@ -29,6 +30,7 @@ export class PlanService {
   constructor(
     private readonly db: Db,
     private readonly receipts: ReceiptsService,
+    private readonly bank: BankService,
   ) {}
 
   /** 要付的:现在该付的和还没到货的。没有看费用的权限就不含费用 */
@@ -54,7 +56,7 @@ export class PlanService {
       const week = Math.floor((Date.parse(r.date) - Date.parse(monday)) / (7 * 86_400_000));
       return week < WEEKS ? String(week) : 'MORE';
     };
-    const [receivable, payable] = await Promise.all([this.receipts.planned(actor, today), this.payable(actor)]);
+    const [receivable, payable, cash] = await Promise.all([this.receipts.planned(actor, today), this.payable(actor), this.bank.accounts()]);
     const all: Row[] = [
       ...receivable.map((r) => ({ ...r, side: 'IN' as const, slot: place(r) })),
       ...payable.map((r) => ({ ...r, side: 'OUT' as const, slot: place(r) })),
@@ -65,7 +67,8 @@ export class PlanService {
       const codes = [...new Set(rows.map((r) => r.currencyCode))].sort();
       return codes.map((currencyCode) => ({ currencyCode, amount: sum(rows.filter((r) => r.currencyCode === currencyCode).map((r) => r.amount)).toFixed() }));
     };
-    let running = new D(0);
+    // 录了期初余额的账户,从现在有的钱开始算
+    let running = new D(cash.total);
     const slots = ['LATE', ...Array.from({ length: WEEKS }, (_, i) => String(i)), 'MORE'].map((key) => {
       const rows = all.filter((r) => r.slot === key);
       const [income, spend] = (['IN', 'OUT'] as const).map((side) => rows.filter((r) => r.side === side)) as [Row[], Row[]];
@@ -94,6 +97,8 @@ export class PlanService {
     return {
       baseCurrencyCode,
       noRate: [...rates].filter(([, r]) => r === null).map(([c]) => c),
+      /** 现在账上有多少,折成本位币。没有一个账户录过期初余额时是空的 */
+      cash: cash.opened ? cash.total : null,
       slots,
       items: matched.slice((page - 1) * pageSize, page * pageSize).map(({ amount, ...r }) => ({ ...r, key: `${r.id}|${r.kind}|${r.date}`, amount: amount.toFixed() })),
       total: matched.length,

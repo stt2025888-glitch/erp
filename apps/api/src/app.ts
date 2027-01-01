@@ -13,7 +13,9 @@ import { config } from './config.js';
 import { Db } from './db.js';
 import { ErrorFilter } from './errors.js';
 import { ExpensesController, ExpensesService } from './finance/expenses.js';
+import { BankController, BankService } from './finance/bank.js';
 import { CashController, CashService } from './finance/cash.js';
+import { ReconcileService } from './finance/reconcile.js';
 import { OverviewController, OverviewService } from './finance/overview.js';
 import { PlanController, PlanService } from './finance/plan.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
@@ -34,6 +36,7 @@ import { MasterController } from './master/master.controller.js';
 import { MasterService } from './master/master.service.js';
 import { FloorController, FloorService } from './production/floor.js';
 import { ProductionController, ProductionNeedsController, ProductionService } from './production/orders.js';
+import { ScheduleController, ScheduleService } from './production/schedule.js';
 import { TraceController, TraceService } from './production/trace.js';
 import { NeedsService } from './purchase/needs.js';
 import { PurchasePricesController, PurchasePricesService } from './purchase/prices.js';
@@ -92,6 +95,7 @@ import { QueriesController } from './system/queries.js';
     PurchasePricesController,
     ShippingController,
     TraceController,
+    ScheduleController,
     ProductionController,
     ProductionNeedsController,
     FloorController,
@@ -103,6 +107,7 @@ import { QueriesController } from './system/queries.js';
     ProfitController,
     OverviewController,
     CashController,
+    BankController,
     PlanController,
   ],
   providers: [
@@ -140,6 +145,7 @@ import { QueriesController } from './system/queries.js';
     ShippingService,
     TraceService,
     ProductionService,
+    ScheduleService,
     FloorService,
     DeliveryService,
     ReturnsService,
@@ -148,6 +154,8 @@ import { QueriesController } from './system/queries.js';
     ProfitService,
     OverviewService,
     CashService,
+    BankService,
+    ReconcileService,
     PlanService,
     ExportsService,
     { provide: APP_GUARD, useClass: AuthGuard },

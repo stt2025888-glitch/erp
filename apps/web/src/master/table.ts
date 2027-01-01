@@ -7,8 +7,8 @@ import { PAGES, type Field } from './pages';
 
 // 从 Excel 粘贴的表格变成要保存的资料,以及反过来导出。只做转换,不发请求,所以单独一个文件方便测试。
 
-/** 从 Excel 复制出来的文字:Tab 分列,换行分行;格子里有换行、Tab 或引号时外面包一层引号 */
-export function parseTable(text: string): string[][] {
+/** 从 Excel 复制出来的文字:Tab 分列,换行分行;格子里有换行、Tab 或引号时外面包一层引号。CSV 文件换一个分隔符 */
+export function parseTable(text: string, separator = '\t'): string[][] {
   const rows: string[][] = [[]];
   let cell = '';
   let quoted = false;
@@ -25,7 +25,7 @@ export function parseTable(text: string): string[][] {
         i++;
       } else quoted = false;
     } else if (c === '"' && cell === '') quoted = true;
-    else if (c === '\t') endCell();
+    else if (c === separator) endCell();
     else if (c === '\n') {
       endCell();
       rows.push([]);
