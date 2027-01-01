@@ -147,6 +147,11 @@ export interface BomNode {
 export interface BomTotal {
   product: BomProduct;
   required: string;
+  /** 仓库里没有留给订单的合格品和采购在途。没有查看库存的权限时没有 */
+  available?: string;
+  incoming?: string;
+  /** 减去库存还差多少,够用是 0 */
+  short?: string;
   unitCode: string;
   missingBom: boolean;
 }

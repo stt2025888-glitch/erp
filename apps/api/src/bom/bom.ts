@@ -22,6 +22,9 @@ import {
 import { z } from 'zod';
 import { diff, toAuditEntry, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { incomingByProduct } from '../purchase/progress.js';
+import { stockTotals } from '../stock/ledger.js';
+import { D } from '../decimal.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -421,7 +424,7 @@ export class BomService {
   }
 
   /** 做 quantity 个要用多少料,一层一层往下算。顶层用指定的版本,下面各层用生效的版本 */
-  async explode(id: string, query: unknown): Promise<BomExplosion> {
+  async explode(actor: Actor, id: string, query: unknown): Promise<BomExplosion> {
     const { quantity } = parse(quantityQuery, query);
     const root = await this.find(this.db, id);
     const active = await this.loadActive(this.db, root.lines.map((l) => l.productId));
@@ -464,6 +467,17 @@ export class BomService {
         };
       });
     const tree = expand(root, quantity, [root.productId], '');
+    if (can(actor.permissions, 'stock.view')) {
+      const ids = [...totals.keys()];
+      const [stock, incoming] = await Promise.all([stockTotals(this.db, ids), incomingByProduct(this.db, ids)]);
+      for (const [productId, total] of totals) {
+        const s = stock.get(productId);
+        const available = s ? D.max(new D(s.usable).minus(s.reserved), 0) : new D(0);
+        total.available = available.toFixed();
+        total.incoming = (incoming.get(productId) ?? new D(0)).toFixed();
+        total.short = D.max(new D(total.required).minus(available), 0).toFixed();
+      }
+    }
     return { tree, totals: [...totals.values()].sort((a, b) => (a.product.code < b.product.code ? -1 : 1)) };
   }
 
@@ -765,8 +779,8 @@ export class BomController {
 
   @Need('bom.view')
   @Get(':id/explosion')
-  explode(@Param('id') id: string, @Query() query: unknown) {
-    return this.boms.explode(id, query);
+  explode(@CurrentActor() actor: Actor, @Param('id') id: string, @Query() query: unknown) {
+    return this.boms.explode(actor, id, query);
   }
 
   @Need('bom.edit')

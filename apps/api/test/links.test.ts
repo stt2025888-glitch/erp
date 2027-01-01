@@ -151,6 +151,23 @@ describe('从仓库领样品', () => {
   });
 });
 
+describe('物料清单对照库存', () => {
+  it('合计里有还能用的、在途和还差多少,没有库存权限的人看不到', async () => {
+    const [cup, part] = [await ctx.boss.make('products', product({ type: 'FINISHED' })), await ctx.boss.make('products', product({ type: 'MATERIAL' }))];
+    await stockIn(part.id, '30');
+    const po = randomUUID();
+    await ok(ctx.boss.post('/purchase/orders', { id: po, date: today, supplierId: vendor.id, currencyCode: 'CNY', paymentTermId: net30, deliveryDate: today, lines: [{ id: randomUUID(), productId: part.id, quantity: '40', unitPrice: '2' }] }));
+    await ok(ctx.boss.post(`/purchase/orders/${po}/status`, { version: 1, action: 'SUBMIT' }));
+    const bom = await ok(ctx.boss.post('/boms', { id: randomUUID(), productId: cup.id, outputQty: '1', remark: '', lines: [{ id: randomUUID(), productId: part.id, quantity: '2', scrapPercent: '0', operationId: null, remark: '' }], operations: [] }));
+    const totals = async (client: Client, n: string) => (await ok(client.get(`/boms/${bom.id}/explosion?quantity=${n}`))).totals[0];
+    expect(await totals(ctx.boss, '20')).toMatchObject({ required: '40', available: '30', incoming: '40', short: '10' });
+    expect(await totals(ctx.boss, '15')).toMatchObject({ required: '30', short: '0' });
+    const role = { code: 'BOMONLY' };
+    await ok(ctx.boss.post('/roles', { id: randomUUID(), ...role, nameZh: '只看 BOM', nameEn: 'BOM only', permissions: ['bom.view', 'product.view'] }));
+    expect(await totals(await ctx.as(role.code), '20')).not.toHaveProperty('available');
+  });
+});
+
 describe('销售汇总里的出货', () => {
   it('按时出货率和已出货金额', async () => {
     const p = await ctx.boss.make('products', product());
