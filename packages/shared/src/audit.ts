@@ -52,6 +52,7 @@ export const AUDIT_ACCESS = {
   'exchange-rates': ['rate.view'],
   currencies: ['basic.view'],
   units: ['basic.view'],
+  'product-categories': ['product.view'],
   'defect-types': ['basic.view'],
   ports: ['basic.view'],
   'payment-terms': ['basic.view'],

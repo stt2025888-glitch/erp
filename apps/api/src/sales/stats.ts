@@ -52,7 +52,7 @@ export class SalesStatsService {
       WITH o AS (${orders})
       SELECT ${id} AS id, ${name} AS "nameZh", ${name} AS "nameEn", count(*)::int AS count, round(sum("baseTotal"), 0)::text AS amount
       FROM o GROUP BY 1 ORDER BY sum("baseTotal") DESC, 1 LIMIT 10`;
-    const [[total], months, customers, owners, countries, sources, products, quotations, inquiries, margin, delivery, shipped, company] = await Promise.all([
+    const [[total], months, customers, owners, countries, sources, products, categories, quotations, inquiries, margin, delivery, shipped, company] = await Promise.all([
       this.db.$queryRaw<{ count: number; amount: string; customerCount: number; open: number; openAmount: string }[]>`
         WITH o AS (${orders})
         SELECT count(*)::int AS count, round(coalesce(sum("baseTotal"), 0), 0)::text AS amount,
@@ -81,6 +81,13 @@ export class SalesStatsService {
         FROM o JOIN "SalesLine" l ON l."documentId" = o.id
         GROUP BY 1 ORDER BY sum(CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END) DESC, 1
         LIMIT 10`,
+      // 按产品现在的分类
+      this.db.$queryRaw<Group[]>`
+        WITH o AS (${orders})
+        SELECT coalesce(c.id::text, '') AS id, coalesce(c."nameZh", '') AS "nameZh", coalesce(nullif(c."nameEn", ''), c."nameZh", '') AS "nameEn", count(DISTINCT o.id)::int AS count,
+               round(sum(CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END), 0)::text AS amount
+        FROM o JOIN "SalesLine" l ON l."documentId" = o.id JOIN "Product" p ON p.id = l."productId" LEFT JOIN "ProductCategory" c ON c.id = p."categoryId"
+        GROUP BY c.id ORDER BY sum(CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END) DESC, 1 LIMIT 10`,
       can(actor.permissions, 'quotation.view') ? this.quotations(actor, filter) : null,
       can(actor.permissions, 'inquiry.view') ? this.inquiries(actor, filter) : null,
       can(actor.permissions, 'sales.margin') ? this.margin(orders) : null,
@@ -98,6 +105,7 @@ export class SalesStatsService {
       countries,
       sources,
       products,
+      categories,
       ...(quotations && { quotations }),
       ...(inquiries?.length && { inquiries }),
       ...(margin && { margin }),
@@ -133,6 +141,9 @@ export class SalesStatsService {
       product: Prisma.sql`SELECT o.id AS doc, o.date, o.code AS "docCode", l."productId"::text AS id, l."productCode" AS code, l."nameZh", l."nameEn", l."unitCode", l.quantity,
         CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END AS amount
         FROM (${orders}) o JOIN "SalesLine" l ON l."documentId" = o.id`,
+      category: Prisma.sql`SELECT o.id AS doc, o.date, o.code AS "docCode", coalesce(c.id::text, '') AS id, coalesce(c.code, '') AS code, coalesce(c."nameZh", '') AS "nameZh", coalesce(c."nameEn", '') AS "nameEn", NULL::text AS "unitCode", NULL::numeric AS quantity,
+        CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END AS amount
+        FROM (${orders}) o JOIN "SalesLine" l ON l."documentId" = o.id JOIN "Product" p ON p.id = l."productId" LEFT JOIN "ProductCategory" c ON c.id = p."categoryId"`,
     }[by];
     const filter = {
       ALL: Prisma.sql`true`,

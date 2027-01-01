@@ -26,6 +26,7 @@ interface Stats {
   months: { month: string; count: number; amount: string }[];
   customers: Group[];
   products: Group[];
+  categories: Group[];
   owners: Group[];
   countries: Group[];
   sources: Group[];
@@ -192,6 +193,7 @@ export function SalesStatsPage() {
           <div className="chart-grid">
             {bars('sales.stat.byCustomer', s.customers, undefined, (g) => orders({ customerId: g.id }))}
             {bars('sales.stat.byProduct', s.products, undefined, (g) => `/products?open=${g.id}`)}
+            {s.categories.some((g) => g.id) && bars('sales.stat.byCategory', s.categories, (g) => (g.id ? localName(locale, g) : t('category.none')))}
             {bars('sales.stat.byCountry', s.countries, (g) => countryName(locale, g.id))}
             {s.sources.some((g) => g.id) && bars('sales.stat.bySource', s.sources, (g) => t(g.id ? (`source.${g.id}` as Key) : 'source.none'))}
             {s.quotations && s.quotations.losses.length > 0 && (

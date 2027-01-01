@@ -132,6 +132,7 @@ export const RESOURCES = {
         spec: optionalText(500),
         specEn: optionalText(500),
         unitCode: code(),
+        categoryId: optionalRef(),
         hsCode: z
           .string()
           .trim()
@@ -243,6 +244,11 @@ export const RESOURCES = {
       swift: optionalText(20),
       remark: optionalText(1000),
     }),
+  },
+  'product-categories': {
+    permission: 'product',
+    codePrefix: 'PC',
+    schema: z.object({ code: autoCode(), nameZh: text(100), nameEn: optionalText(100), remark: optionalText(1000) }),
   },
   'defect-types': {
     permission: 'basic',

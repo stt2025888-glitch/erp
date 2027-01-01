@@ -123,11 +123,11 @@ describe('通用流程', () => {
 
 describe('权限', () => {
   const allowed: Record<string, string[]> = {
-    SALES: ['customers', 'products', 'exchange-rates', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types'],
-    PURCHASE: ['suppliers', 'products', 'exchange-rates', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'work-centers', 'calendar-days'],
-    PRODUCTION: ['products', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'work-centers', 'calendar-days'],
-    WAREHOUSE: ['products', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'work-centers', 'calendar-days'],
-    SHIPPING: ['customers', 'products', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'bank-accounts'],
+    SALES: ['customers', 'products', 'product-categories', 'exchange-rates', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types'],
+    PURCHASE: ['suppliers', 'products', 'product-categories', 'exchange-rates', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'work-centers', 'calendar-days'],
+    PRODUCTION: ['products', 'product-categories', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'work-centers', 'calendar-days'],
+    WAREHOUSE: ['products', 'product-categories', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'work-centers', 'calendar-days'],
+    SHIPPING: ['customers', 'products', 'product-categories', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'bank-accounts'],
     FINANCE: RESOURCE_KEYS.filter((k) => k !== 'departments'),
     ADMIN: ['departments', 'warehouses', 'locations', 'currencies', 'units', 'ports', 'payment-terms', 'defect-types', 'bank-accounts'],
   };

@@ -158,7 +158,7 @@ export const refundSchema = z.object({
 export const RECEIVABLE_FILTERS = ['OPEN', 'OVERDUE', 'DEPOSIT', 'PAID', 'ALL'] as const;
 
 /** 和去年同期比较:按什么分,看哪些 */
-export const COMPARE_BY = ['customer', 'product', 'owner'] as const;
+export const COMPARE_BY = ['customer', 'product', 'category', 'owner'] as const;
 export const COMPARE_FILTERS = ['ALL', 'DOWN', 'UP', 'LOST', 'NEW'] as const;
 
 /** 跟单的筛选:还没出够的、过了交期的、可能赶不上的、有货没安排的、随时能出的、定金没收的 */

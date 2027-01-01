@@ -55,8 +55,8 @@ export function SalesComparePage() {
         {
           title: t(`compare.by.${by as 'customer'}`),
           render: (_, r) => {
-            const cell = <TitleCell mark={by !== 'product' || undefined} title={localName(locale, r)} sub={r.code} />;
-            return by === 'owner' ? cell : <Link to={orders(r)}>{cell}</Link>;
+            const cell = <TitleCell mark={by !== 'product' || undefined} title={localName(locale, r) || t('category.none')} sub={r.code} />;
+            return by === 'owner' || by === 'category' ? cell : <Link to={orders(r)}>{cell}</Link>;
           },
         },
         { title: t('compare.now'), align: 'right', render: (_, r) => <Period amount={r.amount} count={r.count} quantity={r.quantity} unit={r.unitCode} strong /> },
