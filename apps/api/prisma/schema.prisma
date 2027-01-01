@@ -171,21 +171,24 @@ model CompanyImage {
 }
 
 model CompanyBankAccount {
-  id           String   @id @db.Uuid
-  code         String   @unique
+  id           String       @id @db.Uuid
+  code         String       @unique
   currencyCode String
   accountName  String
   accountNo    String
   bankName     String
-  bankAddress  String   @default("")
-  swift        String   @default("")
-  remark       String   @default("")
-  active       Boolean  @default(true)
-  version      Int      @default(1)
-  createdById  String?  @db.Uuid
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
-  currency     Currency @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  bankAddress  String       @default("")
+  swift        String       @default("")
+  remark       String       @default("")
+  active       Boolean      @default(true)
+  version      Int          @default(1)
+  createdById  String?      @db.Uuid
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+  currency     Currency     @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+  entries      BankEntry[]  @relation("from")
+  entriesIn    BankEntry[]  @relation("to")
+  imports      BankImport[]
 }
 
 model Currency {
@@ -1793,4 +1796,116 @@ model OperationFile {
   @@index([customerReturnId, createdAt])
   @@index([paymentId, createdAt])
   @@index([expenseId, createdAt])
+}
+
+// ───────────── 银行 ─────────────
+
+// 收款、付款以外的银行进出:期初余额、账户之间转账、其他收支。录好只能作废,由触发器保护
+model BankEntry {
+  id               String              @id @db.Uuid
+  code             String              @unique
+  status           String              @default("VALID")
+  // OPENING 期初;TRANSFER 转账和结汇;IN 其他收入;OUT 其他支出
+  kind             String
+  // IN 和 OUT 的类型,见 shared/bank.ts
+  type             String              @default("")
+  date             DateTime            @db.Date
+  accountId        String              @db.Uuid
+  // 当时抄下来的账户编号和银行名称
+  bank             String
+  currencyCode     String
+  // 转出或进出的钱,不含手续费
+  amount           Decimal             @db.Decimal(18, 4)
+  bankFee          Decimal             @default(0) @db.Decimal(18, 4)
+  toAccountId      String?             @db.Uuid
+  toBank           String              @default("")
+  toCurrencyCode   String              @default("")
+  // 对方账户实际收到的钱
+  toAmount         Decimal?            @db.Decimal(18, 4)
+  baseCurrencyCode String
+  // 期初和不带手续费的转账用不到汇率,可以是空的
+  rate             Decimal?            @db.Decimal(18, 8)
+  baseAmount       Decimal?            @db.Decimal(18, 4)
+  party            String              @default("")
+  reference        String              @default("")
+  remark           String              @default("")
+  version          Int                 @default(1)
+  createdById      String?             @db.Uuid
+  createdByName    String
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+  voidReason       String              @default("")
+  voidedByName     String              @default("")
+  voidedAt         DateTime?           @db.Timestamptz(3)
+  account          CompanyBankAccount  @relation("from", fields: [accountId], references: [id], onDelete: Restrict)
+  toAccount        CompanyBankAccount? @relation("to", fields: [toAccountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, date])
+  @@index([toAccountId, date])
+  @@index([date])
+}
+
+// 一次导入的银行流水。导错了整批作废
+model BankImport {
+  id            String             @id @db.Uuid
+  accountId     String             @db.Uuid
+  fileName      String             @default("")
+  added         Int
+  // 以前已经导入过,跳过的
+  skipped       Int
+  status        String             @default("VALID")
+  createdById   String?            @db.Uuid
+  createdByName String
+  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
+  voidedByName  String             @default("")
+  voidedAt      DateTime?          @db.Timestamptz(3)
+  account       CompanyBankAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lines         BankLine[]
+
+  @@index([accountId])
+}
+
+// 银行流水的一行,内容不能改,由触发器保护
+model BankLine {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId      String      @db.Uuid
+  accountId     String      @db.Uuid
+  position      Int
+  date          DateTime    @db.Date
+  // 正数进账,负数出账
+  amount        Decimal     @db.Decimal(18, 4)
+  balance       Decimal?    @db.Decimal(18, 4)
+  party         String      @default("")
+  reference     String      @default("")
+  remark        String      @default("")
+  // 内容的指纹加上同一天第几次出现,同一段时间重复导入时用来跳过
+  fingerprint   String
+  // 所在的批次作废后是 false
+  active        Boolean     @default(true)
+  // 不用对账的写原因
+  ignoredReason String      @default("")
+  ignoredByName String      @default("")
+  import        BankImport  @relation(fields: [importId], references: [id], onDelete: Restrict)
+  matches       BankMatch[]
+
+  @@index([accountId, date])
+  @@index([importId])
+}
+
+// 银行流水的一行对上账里的哪几笔。取消时 active 变成 false,不删除
+model BankMatch {
+  id            BigInt    @id @default(autoincrement())
+  lineId        String    @db.Uuid
+  // RECEIPT、REFUND、PAYMENT、ENTRY、TRANSFER_IN(转账收到的那一边)
+  moveKind      String
+  moveId        String    @db.Uuid
+  active        Boolean   @default(true)
+  // 系统自动对上的
+  auto          Boolean   @default(false)
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  undoneByName  String    @default("")
+  undoneAt      DateTime? @db.Timestamptz(3)
+  line          BankLine  @relation(fields: [lineId], references: [id], onDelete: Restrict)
+
+  @@index([lineId])
 }

@@ -38,6 +38,7 @@ export const isUniqueViolation = (e: unknown): e is Prisma.PrismaClientKnownRequ
 const UNIQUE_FIELDS: [string, string][] = [
   ['ExchangeRate_active_day', 'date'],
   ['CalendarDay_active_day', 'date'],
+  ['BankEntry_opening', 'accountId'],
   ['Customer_name_country', 'name'],
   ['Supplier_name_country', 'name'],
   ['username', 'username'],

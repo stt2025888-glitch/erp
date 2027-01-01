@@ -36,6 +36,8 @@ export const AUDIT_ACCESS = {
   payables: ['payment.view'],
   'order-profit': ['sales.margin'],
   'cash-flow': CASH_PERMISSIONS,
+  'bank-entries': CASH_PERMISSIONS,
+  'bank-lines': CASH_PERMISSIONS,
   expenses: ['expense.view'],
   'period-lock': ['stock.view'],
   'production-orders': ['production.view'],

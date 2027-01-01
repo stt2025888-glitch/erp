@@ -1,5 +1,5 @@
 import { Controller, Get, Injectable, Query } from '@nestjs/common';
-import { CASH_PERMISSIONS, day, id as idField } from '@erp/shared';
+import { CASH_PERMISSIONS, day, id as idField, type MoveKind } from '@erp/shared';
 import { z } from 'zod';
 import { Need } from '../auth/auth.guard.js';
 import { Db } from '../db.js';
@@ -20,9 +20,11 @@ const listQuery = z.object({
   to: day().optional(),
 });
 
-interface Move {
+export interface Move {
   id: string;
-  kind: 'RECEIPT' | 'REFUND' | 'PAYMENT';
+  kind: MoveKind;
+  /** 其他收支的类型;转账是 TRANSFER;收款付款是空的 */
+  type: string;
   date: Date;
   code: string;
   targetId: string;
@@ -34,6 +36,26 @@ interface Move {
   bankFee: D;
 }
 
+/** 每个账户实际进出的钱:收款、退款、付款、转账的两边和其他收支。收款减手续费,付款、退款和转出加手续费。期初余额不算进出 */
+export const MOVES = Prisma.sql`
+  SELECT r.id, 'RECEIPT' AS kind, '' AS type, r.date, r."createdAt", d.code, d.id AS "targetId", d."customerName" AS party, r."bankAccountId", r.bank, r.reference,
+    r."currencyCode", r.amount - r."bankFee" AS amount, r."bankFee"
+  FROM "SalesReceipt" r JOIN "SalesDocument" d ON d.id = r."documentId" WHERE r.status = 'VALID'
+  UNION ALL
+  SELECT r.id, 'REFUND', '', r.date, r."createdAt", d.code, d.id, d."customerName", r."bankAccountId", r.bank, r.reference, r."currencyCode", -(r.amount + r."bankFee"), r."bankFee"
+  FROM "SalesRefund" r JOIN "SalesDocument" d ON d.id = r."documentId" WHERE r.status = 'VALID'
+  UNION ALL
+  SELECT p.id, 'PAYMENT', '', p.date, p."createdAt", p.code, p.id, p."payeeName", p."bankAccountId", p.bank, p.reference, p."currencyCode", -(p.amount + p."bankFee"), p."bankFee"
+  FROM "Payment" p WHERE p.status = 'VALID'
+  UNION ALL
+  SELECT e.id, 'ENTRY', CASE WHEN e.kind = 'TRANSFER' THEN 'TRANSFER' ELSE e.type END, e.date, e."createdAt", e.code, e.id,
+    CASE WHEN e.kind = 'TRANSFER' THEN e."toBank" ELSE e.party END, e."accountId", e.bank, e.reference, e."currencyCode",
+    CASE WHEN e.kind = 'IN' THEN e.amount ELSE -(e.amount + e."bankFee") END, e."bankFee"
+  FROM "BankEntry" e WHERE e.status = 'VALID' AND e.kind <> 'OPENING'
+  UNION ALL
+  SELECT e.id, 'TRANSFER_IN', 'TRANSFER', e.date, e."createdAt", e.code, e.id, e.bank, e."toAccountId", e."toBank", e.reference, e."toCurrencyCode", e."toAmount", 0
+  FROM "BankEntry" e WHERE e.status = 'VALID' AND e.kind = 'TRANSFER'`;
+
 @Injectable()
 export class CashService {
   constructor(private readonly db: Db) {}
@@ -42,19 +64,7 @@ export class CashService {
   async list(query: unknown, take?: number) {
     const { page, pageSize, q, accountId, status, from, to } = parse(listQuery, query);
     const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-    const moves = Prisma.sql`(
-      SELECT r.id, 'RECEIPT' AS kind, r.date, r."createdAt", d.code, d.id AS "targetId", d."customerName" AS party, r."bankAccountId", r.bank, r.reference,
-        r."currencyCode", r.amount - r."bankFee" AS amount, r."bankFee"
-      FROM "SalesReceipt" r JOIN "SalesDocument" d ON d.id = r."documentId"
-      WHERE r.status = 'VALID'
-      UNION ALL
-      SELECT r.id, 'REFUND', r.date, r."createdAt", d.code, d.id, d."customerName", r."bankAccountId", r.bank, r.reference, r."currencyCode", -(r.amount + r."bankFee"), r."bankFee"
-      FROM "SalesRefund" r JOIN "SalesDocument" d ON d.id = r."documentId"
-      WHERE r.status = 'VALID'
-      UNION ALL
-      SELECT p.id, 'PAYMENT', p.date, p."createdAt", p.code, p.id, p."payeeName", p."bankAccountId", p.bank, p.reference, p."currencyCode", -(p.amount + p."bankFee"), p."bankFee"
-      FROM "Payment" p WHERE p.status = 'VALID'
-    ) m WHERE true
+    const moves = Prisma.sql`(${MOVES}) m WHERE true
       ${from ? Prisma.sql`AND m.date >= ${from}::date` : Prisma.empty}
       ${to ? Prisma.sql`AND m.date <= ${to}::date` : Prisma.empty}
       ${accountId === 'NONE' ? Prisma.sql`AND m."bankAccountId" IS NULL` : accountId ? Prisma.sql`AND m."bankAccountId" = ${accountId}::uuid` : Prisma.empty}
@@ -62,7 +72,7 @@ export class CashService {
       ${q ? Prisma.sql`AND (m.code ILIKE ${like} OR m.party ILIKE ${like} OR m.reference ILIKE ${like})` : Prisma.empty}`;
     const [rows, totals, accounts] = await Promise.all([
       this.db.$queryRaw<Move[]>`
-        SELECT id, kind, date, code, "targetId", party, bank, reference, "currencyCode", amount, "bankFee" FROM ${moves}
+        SELECT id, kind, type, date, code, "targetId", party, bank, reference, "currencyCode", amount, "bankFee" FROM ${moves}
         ORDER BY date DESC, "createdAt" DESC, id LIMIT ${take ?? pageSize} OFFSET ${take ? 0 : (page - 1) * pageSize}`,
       this.db.$queryRaw<{ currencyCode: string; count: number; income: D; spent: D }[]>`
         SELECT "currencyCode", count(*)::int AS count, COALESCE(sum(amount) FILTER (WHERE amount > 0), 0) AS income, COALESCE(-sum(amount) FILTER (WHERE amount < 0), 0) AS spent
