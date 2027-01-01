@@ -286,7 +286,7 @@ const zh = {
   'hint.temporaryPassword': '至少 10 个字符。请转告对方，首次登录时系统会要求修改。',
   'hint.password': '至少 10 个字符',
   'hint.outputQty': '下面的用量是做多少个的。例：24 个装 1 箱，这里填 24，纸箱用量填 1。',
-  'hint.required': '损耗已算在内，每一层都按单位向上取整。只算需求，不看库存。',
+  'hint.required': '损耗已算在内，每一层都按单位向上取整。下面的合计会对照仓库里还能用的。',
   'hint.fees': '每做 1 个单位的产品，这道工序多少钱。改加工费不用换版本。',
 
   'setup.title': '首次设置',
@@ -1519,7 +1519,7 @@ const en: Record<keyof typeof zh, string> = {
   'hint.password': 'At least 10 characters',
   'hint.outputQty':
     'How many units the quantities below make. Example: 24 pieces per carton: enter 24 here and 1 for the carton.',
-  'hint.required': 'Includes scrap and rounds up at every level. Requirements only; stock is not considered.',
+  'hint.required': 'Includes scrap and rounds up at every level. The totals below are compared with available stock.',
   'hint.fees': 'Cost of this operation per unit of product. Fees can change without a new version.',
 
   'setup.title': 'First-time setup',

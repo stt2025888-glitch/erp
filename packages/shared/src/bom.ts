@@ -116,6 +116,11 @@ export function requiredQuantity(p: {
   return fromInteger((numerator + denominator - 1n) / denominator, p.decimals);
 }
 
+/** 结果可以是负数,前面带负号 */
+export const subtractDecimal = (a: string, b: string) => {
+  const difference = toInteger(a, SCALE) - toInteger(b, SCALE);
+  return difference < 0n ? `-${fromInteger(-difference, SCALE)}` : fromInteger(difference, SCALE);
+};
 export const addDecimal = (a: string, b: string) => fromInteger(toInteger(a, SCALE) + toInteger(b, SCALE), SCALE);
 
 export interface BomProduct {

@@ -151,6 +151,51 @@ describe('从仓库领样品', () => {
   });
 });
 
+describe('跟单', () => {
+  it('每行货走到哪一步、风险、定金;只列没出够的和自己的客户', async () => {
+    const list = [];
+    for (let i = 0; i < 5; i++) list.push(await ctx.boss.make('products', product()));
+    const [done, kept, free, coming, none] = list as [Json, Json, Json, Json, Json];
+    const c = await buyer();
+    for (const p of [done, kept, free]) await stockIn(p.id, '10');
+    const o = await order(c.id, list.map((p) => ({ productId: p.id, quantity: '10' })));
+    await ok(sales.post(`/sales/orders/${o.id}/change`, { id: randomUUID(), version: o.version, reason: '改交期', deliveryDate: dayFrom(5) }));
+    await ship(o, '10', today);
+    await ok(sales.post('/stock/reservations', { salesLineId: o.lines[1].id, quantity: '10' }));
+    const buyFor = async (productId: string, salesLineId: string, quantity: string, deliveryDate: string) => {
+      const id = randomUUID();
+      await ok(ctx.boss.post('/purchase/orders', { id, date: today, supplierId: vendor.id, currencyCode: 'CNY', paymentTermId: net30, deliveryDate, lines: [{ id: randomUUID(), productId, salesLineId, quantity, unitPrice: '2' }] }));
+      await ok(ctx.boss.post(`/purchase/orders/${id}/status`, { version: 1, action: 'SUBMIT' }));
+    };
+    await buyFor(coming.id, o.lines[3].id, '10', dayFrom(9));
+    await buyFor(none.id, o.lines[4].id, '9', dayFrom(1));
+    const get = async (q = '', client: Client = sales) => ok(client.get(`/sales-tracking?customerId=${c.id}${q}`));
+    const { items, total } = await get();
+    expect(total).toBe(1);
+    expect(items[0]).toMatchObject({ id: o.id, lines: 5, shipped: 1, ready: 1, free: 1, arranged: 1, none: 1, comingDate: dayFrom(9), risk: 'COMING_LATE', needsDeposit: false, overdue: false });
+    expect((await get('&status=NONE')).total).toBe(1);
+    expect((await get('&status=READY')).total).toBe(0);
+    await buyFor(none.id, o.lines[4].id, '1', dayFrom(2));
+    expect((await get('&status=NONE')).total).toBe(0);
+    expect((await get(`&today=${dayFrom(6)}`)).items[0].risk).toBe('LATE');
+    await ok(ctx.boss.post(`/sales/orders/${o.id}/change`, { id: randomUUID(), version: (await ctx.boss.get(`/sales/orders/${o.id}`)).body.version, reason: '改交期', deliveryDate: dayFrom(40) }));
+    expect((await get()).items[0].risk).toBeNull();
+    expect((await get(`&today=${dayFrom(12)}`)).items[0].risk).toBe('OVERDUE_IN');
+    expect((await get('', await ctx.as('SALES'))).total).toBe(0);
+    expect((await ctx.boss.get('/sales-tracking?q=%25')).body.total).toBe(0);
+  });
+
+  it('全部出够以后不再列出', async () => {
+    const p = await ctx.boss.make('products', product());
+    await stockIn(p.id, '10');
+    const c = await buyer();
+    const o = await order(c.id, [{ productId: p.id, quantity: '10' }]);
+    expect((await ok(sales.get(`/sales-tracking?customerId=${c.id}&status=READY`))).total).toBe(1);
+    await ship(o, '10', today);
+    expect((await ok(sales.get(`/sales-tracking?customerId=${c.id}`))).total).toBe(0);
+  });
+});
+
 describe('物料清单对照库存', () => {
   it('合计里有还能用的、在途和还差多少,没有库存权限的人看不到', async () => {
     const [cup, part] = [await ctx.boss.make('products', product({ type: 'FINISHED' })), await ctx.boss.make('products', product({ type: 'MATERIAL' }))];

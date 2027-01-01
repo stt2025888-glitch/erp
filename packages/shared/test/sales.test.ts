@@ -50,3 +50,12 @@ it('英文大写金额', () => {
   expect(amountInWords('0.05', 'Euro', 2)).toBe('SAY EURO ZERO AND 05/100 ONLY');
   expect(amountInWords('110', 'Euro', 2)).toBe('SAY EURO ONE HUNDRED AND TEN ONLY');
 });
+
+describe('一笔付款分给几张订单', () => {
+  it('按顺序分,最多分到没收的,剩下的还给出来', () => {
+    expect(splitPayment('250.5', ['100', '200', '30'])).toEqual({ shares: ['100', '150.5', '0'], left: '0' });
+    expect(splitPayment('400', ['100', '200'])).toEqual({ shares: ['100', '200'], left: '100' });
+    expect(subtractDecimal('0.05', '0.1')).toBe('-0.05');
+    expect(subtractDecimal('3', '3')).toBe('0');
+  });
+});

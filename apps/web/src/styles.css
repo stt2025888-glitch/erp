@@ -683,3 +683,12 @@ small.late { color: #b0452f; }
 .two-legend { font-weight: 400; white-space: nowrap; }
 .two-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
 .two-legend i.out { margin-left: 12px; }
+
+/* 跟单里的备货进度条 */
+.goods-steps .track { display: flex; gap: 2px; height: 8px; margin-bottom: 4px; border-radius: 4px; overflow: hidden; background: #e8edf3; }
+.goods-steps .track i { min-width: 6px; }
+.goods-steps .shipped { background: var(--blue); }
+.goods-steps .ready { background: color-mix(in srgb, var(--blue) 60%, #fff); }
+.goods-steps .free { background: color-mix(in srgb, var(--blue) 30%, #fff); }
+.goods-steps .arranged { background: var(--brass); }
+.goods-steps .none { background: #d9e1ea; }

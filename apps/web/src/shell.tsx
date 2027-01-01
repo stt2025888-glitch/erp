@@ -48,6 +48,7 @@ import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
 import { InquiriesPage } from './sales/InquiriesPage';
+import { TrackingPage } from './sales/TrackingPage';
 import { SampleStockPage } from './sales/SampleStockPage';
 import { SamplesPage } from './sales/SamplesPage';
 import { TargetsPage } from './sales/TargetsPage';
@@ -92,6 +93,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'inquiries', permission: 'inquiry.view', element: <InquiriesPage /> },
       { key: 'quotations', permission: 'quotation.view', element: <SalesPage key="quotations" kind="quotations" /> },
       { key: 'orders', permission: 'order.view', element: <SalesPage key="orders" kind="orders" /> },
+      { key: 'order-tracking', permission: ['order.view', 'stock.view'], element: <TrackingPage />, inside: 'orders' },
       { key: 'samples', permission: 'sample.view', element: <SamplesPage /> },
       { key: 'shipments', permission: 'shipment.view', element: <ShipmentPage /> },
       { key: 'customer-returns', permission: 'shipment.view', element: <ReturnPage /> },

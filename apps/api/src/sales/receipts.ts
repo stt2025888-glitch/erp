@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Post, Query } from '@nestjs/common';
-import { day, hasScale, id as idField, RECEIVABLE_FILTERS, receiptSchema, refundSchema, text } from '@erp/shared';
+import { day, hasScale, id as idField, RECEIVABLE_FILTERS, receiptBatchSchema, receiptSchema, refundSchema, text } from '@erp/shared';
 import { z } from 'zod';
 import { diff, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
@@ -101,19 +101,26 @@ export class ReceiptsService {
             OR: references.map((v) => ({ reference: { equals: v, mode: 'insensitive' as const } })),
             document: { customer: ownerScope(actor, 'customer') },
           },
-          select: { id: true, reference: true, document: { select: { code: true } } },
+          select: { id: true, reference: true, createdAt: true, document: { select: { code: true } } },
           orderBy: { createdAt: 'asc' },
         })
       : [];
-    const sameReference = (r: (typeof items)[number]) =>
+    // 一笔钱分给几张订单时是同一刻登记的,那不是重复
+    const sameReference = (r: (typeof items)[number], split: boolean) =>
       r.status === 'VALID' && r.reference
-        ? [...new Set(same.filter((x) => x.id !== r.id && x.reference.toLowerCase() === r.reference.toLowerCase()).map((x) => x.document.code))]
+        ? [
+            ...new Set(
+              same
+                .filter((x) => x.id !== r.id && x.reference.toLowerCase() === r.reference.toLowerCase() && (x.createdAt.getTime() === r.createdAt.getTime()) === split)
+                .map((x) => x.document.code),
+            ),
+          ]
         : [];
     return {
       currencyCode: order.currencyCode,
       depositPercent: (order.paymentTerm as { depositPercent?: string } | null)?.depositPercent ?? '0',
       total, payable, deposit, received, refunded, credited, outstanding, dueDate, overdue,
-      items: items.map((r) => ({ ...serialize(r), sameReference: sameReference(r) })),
+      items: items.map((r) => ({ ...serialize(r), sameReference: sameReference(r, false), splitWith: sameReference(r, true) })),
       refunds: refunds.map((r) => serialize(r)),
     };
   }
@@ -143,59 +150,119 @@ export class ReceiptsService {
         const created = await alreadyCreated(tx);
         if (created) return created;
         await checkOpenDate(tx, input.date);
-        const order = await this.sales.find(tx, actor, 'orders', documentId);
-        if (!['EFFECTIVE', 'DONE'].includes(order.status)) throw new AppError(422, 'salesStatus');
-        for (const field of ['amount', 'bankFee'] as const) {
-          if (!hasScale(input[field], order.currencyDecimals)) throw fieldError(field, 'scale');
-        }
-        const received = (await receivedByOrder(tx, [documentId])).get(documentId) ?? new D(0);
-        if (type === 'refund') {
-          if (received.lessThan(input.amount)) throw fieldError('amount', 'refundTooMuch');
-        } else {
-          // 溢短装以内允许多收,再多就是录错了
-          const most = order.total.times(order.tolerancePercent.div(100).plus(1));
-          if (received.plus(input.amount).greaterThan(most)) throw fieldError('amount', 'receiptTooMuch');
-        }
-        const bank = input.bankAccountId ? await tx.companyBankAccount.findUnique({ where: { id: input.bankAccountId } }) : null;
-        if (input.bankAccountId && !bank) throw fieldError('bankAccountId', 'reference');
-        if (bank && !bank.active) throw fieldError('bankAccountId', 'referenceInactive');
-        const { rate } = await this.sales.findRate(tx, order.currencyCode, order.baseCurrencyCode, input.date);
-        if (rate === null) throw fieldError('date', 'rateMissing');
-        const base = await tx.currency.findUniqueOrThrow({ where: { code: order.baseCurrencyCode } });
-        const data = {
-          id,
-          documentId,
-          date: new Date(`${input.date}T00:00:00Z`),
-          currencyCode: order.currencyCode,
-          amount: input.amount,
-          bankFee: input.bankFee,
-          baseCurrencyCode: order.baseCurrencyCode,
-          rate,
-          baseAmount: new D(input.amount).times(rate).toDecimalPlaces(base.decimals),
-          bankAccountId: input.bankAccountId,
-          bank: bank ? `${bank.code} ${bank.bankName}` : '',
-          reference: input.reference,
-          createdById: actor.id,
-          createdByName: actor.name,
-        };
-        const row =
-          type === 'receipt'
-            ? await tx.salesReceipt.create({ data: { ...data, remark: input.remark } })
-            : await tx.salesRefund.create({ data: { ...data, reason: input.reason } });
-        await writeAudit(tx, actor, {
-          entity: 'orders',
-          entityId: documentId,
-          label: `${order.code} ${order.customerName}`,
-          action: type === 'receipt' ? 'RECEIPT' : 'REFUND',
-          changes: diff(null, this.describe(row)),
-        });
-        return serialize(row);
+        return this.write(tx, actor, type, id, documentId, input);
       });
     } catch (e) {
       const row = isUniqueViolation(e) ? await alreadyCreated(this.db) : null;
       if (row) return row;
       throw e;
     }
+  }
+
+  /** 客户一笔钱付几张订单:每张各登记一笔收款,要么全部成功,要么都不登记 */
+  async split(actor: Actor, body: unknown) {
+    const { lines, customerId, amount, bankFee, ...input } = parse(receiptBatchSchema, body);
+    const ids = lines.map((l) => l.id);
+    const alreadyCreated = async (client: Db | Tx) => {
+      const rows = await client.salesReceipt.findMany({ where: { id: { in: ids } } });
+      if (rows.some((r) => r.createdById !== actor.id || r.documentId !== lines.find((l) => l.id === r.id)!.documentId)) throw conflict();
+      if (rows.length > 0 && rows.length < ids.length) throw conflict();
+      return rows.length > 0 && rows.map((r) => serialize(r));
+    };
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const orders: Awaited<ReturnType<SalesService['find']>>[] = [];
+        for (const l of lines) orders.push(await this.sales.find(tx, actor, 'orders', l.documentId));
+        const wrong = orders.findIndex((o) => o.customerId !== customerId || o.currencyCode !== orders[0]!.currencyCode);
+        if (wrong >= 0) throw fieldError(`lines.${wrong}.documentId`, 'receiptMixed');
+        await this.sales.lockCustomer(tx, customerId);
+        const created = await alreadyCreated(tx);
+        if (created) return created;
+        await checkOpenDate(tx, input.date);
+        if (!hasScale(bankFee, orders[0]!.currencyDecimals)) throw fieldError('bankFee', 'scale');
+        const createdAt = new Date();
+        // 手续费按金额分摊。算累计再相减,加起来正好等于总数,也不会出现负数
+        const feeUpTo = (sum: D) => new D(bankFee).times(sum).div(amount).toDecimalPlaces(orders[0]!.currencyDecimals);
+        let sum = new D(0);
+        const rows = [];
+        for (const [i, l] of lines.entries()) {
+          const before = feeUpTo(sum);
+          sum = sum.plus(l.amount);
+          const fee = feeUpTo(sum).minus(before).toFixed();
+          try {
+            rows.push(await this.write(tx, actor, 'receipt', l.id, l.documentId, { ...input, amount: l.amount, bankFee: fee, reason: '' }, createdAt));
+          } catch (e) {
+            if (e instanceof AppError && e.fields?.[0]?.path === 'amount') throw fieldError(`lines.${i}.amount`, e.fields[0].code);
+            throw e;
+          }
+        }
+        return rows;
+      });
+    } catch (e) {
+      const rows = isUniqueViolation(e) ? await alreadyCreated(this.db) : false;
+      if (rows) return rows;
+      throw e;
+    }
+  }
+
+  /** 登记一笔。调用前要先锁住客户、检查锁账日期 */
+  private async write(
+    tx: Tx,
+    actor: Actor,
+    type: 'receipt' | 'refund',
+    id: string,
+    documentId: string,
+    input: { date: string; amount: string; bankFee: string; bankAccountId: string | null; reference: string; remark: string; reason: string },
+    createdAt = new Date(),
+  ) {
+    const order = await this.sales.find(tx, actor, 'orders', documentId);
+    if (!['EFFECTIVE', 'DONE'].includes(order.status)) throw new AppError(422, 'salesStatus');
+    for (const field of ['amount', 'bankFee'] as const) {
+      if (!hasScale(input[field], order.currencyDecimals)) throw fieldError(field, 'scale');
+    }
+    const received = (await receivedByOrder(tx, [documentId])).get(documentId) ?? new D(0);
+    if (type === 'refund') {
+      if (received.lessThan(input.amount)) throw fieldError('amount', 'refundTooMuch');
+    } else {
+      // 溢短装以内允许多收,再多就是录错了
+      const most = order.total.times(order.tolerancePercent.div(100).plus(1));
+      if (received.plus(input.amount).greaterThan(most)) throw fieldError('amount', 'receiptTooMuch');
+    }
+    const bank = input.bankAccountId ? await tx.companyBankAccount.findUnique({ where: { id: input.bankAccountId } }) : null;
+    if (input.bankAccountId && !bank) throw fieldError('bankAccountId', 'reference');
+    if (bank && !bank.active) throw fieldError('bankAccountId', 'referenceInactive');
+    const { rate } = await this.sales.findRate(tx, order.currencyCode, order.baseCurrencyCode, input.date);
+    if (rate === null) throw fieldError('date', 'rateMissing');
+    const base = await tx.currency.findUniqueOrThrow({ where: { code: order.baseCurrencyCode } });
+    const data = {
+      id,
+      documentId,
+      date: new Date(`${input.date}T00:00:00Z`),
+      currencyCode: order.currencyCode,
+      amount: input.amount,
+      bankFee: input.bankFee,
+      baseCurrencyCode: order.baseCurrencyCode,
+      rate,
+      baseAmount: new D(input.amount).times(rate).toDecimalPlaces(base.decimals),
+      bankAccountId: input.bankAccountId,
+      bank: bank ? `${bank.code} ${bank.bankName}` : '',
+      reference: input.reference,
+      createdAt,
+      createdById: actor.id,
+      createdByName: actor.name,
+    };
+    const row =
+      type === 'receipt'
+        ? await tx.salesReceipt.create({ data: { ...data, remark: input.remark } })
+        : await tx.salesRefund.create({ data: { ...data, reason: input.reason } });
+    await writeAudit(tx, actor, {
+      entity: 'orders',
+      entityId: documentId,
+      label: `${order.code} ${order.customerName}`,
+      action: type === 'receipt' ? 'RECEIPT' : 'REFUND',
+      changes: diff(null, this.describe(row)),
+    });
+    return serialize(row);
   }
 
   async void(actor: Actor, type: 'receipt' | 'refund', id: string, body: unknown) {
@@ -473,6 +540,12 @@ export class ReceiptsController {
   @Post()
   create(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.receipts.create(actor, body);
+  }
+
+  @Need('order.receipt')
+  @Post('split')
+  split(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    return this.receipts.split(actor, body);
   }
 
   @Need('order.receipt')

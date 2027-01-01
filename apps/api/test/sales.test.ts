@@ -431,6 +431,31 @@ describe('收款', () => {
     await expect(app.db.salesReceipt.delete({ where: { id } })).rejects.toThrow(/locked/);
   });
 
+  it('一笔钱付几张订单:手续费按金额分摊,要么全部登记要么都不登记;重复提交不会多登', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId, { currencyCode: 'USD' }));
+    const [a, b] = [await effective('orders', { customerId: c.id, lines: [line('10', '10')] }), await effective('orders', { customerId: c.id, lines: [line('20', '10')] })];
+    const split = (lines: Json[], extra: Json = {}, client: Client = finance) =>
+      client.post('/sales-receipts/split', { customerId: c.id, date: today, amount: '250', bankFee: '10.01', reference: 'TT-SPLIT', lines, ...extra });
+    const row = (o: Json, amount: string) => ({ id: randomUUID(), documentId: o.id, amount });
+    expect((await split([row(a, '100'), row(b, '150')], {}, sales)).status).toBe(403);
+    expect(fieldCode(await split([row(a, '100'), row(b, '149')]), 'amount')).toBe('receiptSplit');
+    expect(fieldCode(await split([row(a, '150'), row(b, '100')]), 'lines.0.amount')).toBe('receiptTooMuch');
+    expect(fieldCode(await split([row(b, '149'), row(a, '101')]), 'lines.1.amount')).toBe('receiptTooMuch');
+    expect((await state(b)).received).toBe('0');
+    const foreign = await effective('orders', { lines: [line('100', '10')] });
+    expect(fieldCode(await split([row(a, '100'), row(foreign, '150')]), 'lines.1.documentId')).toBe('receiptMixed');
+
+    const lines = [row(a, '100'), row(b, '150')];
+    const sent = await Promise.all([1, 2, 3].map(() => split(lines)));
+    expect(sent.map((r) => r.status)).toEqual([201, 201, 201]);
+    const [x, y] = [await state(a), await state(b)];
+    expect([x.received, x.items.length, y.received, y.items.length]).toEqual(['100', 1, '150', 1]);
+    expect([x.items[0].bankFee, y.items[0].bankFee]).toEqual(['4', '6.01']);
+    expect(x.items[0]).toMatchObject({ splitWith: [b.code], sameReference: [], reference: 'TT-SPLIT' });
+    const both = await Promise.all([1, 2].map(() => split([row(b, '50')], { amount: '50', bankFee: null })));
+    expect(both.map((r) => r.status).sort()).toEqual([201, 422]);
+  });
+
   it('退款:不能退得比收到的多,重复提交只退一笔;退清以后订单可以作废;占用的额度和对账单跟着变', async () => {
     const back = (o: Json, amount: string, extra: Json = {}, client: Client = finance) =>
       client.post('/sales-receipts/refunds', { id: randomUUID(), documentId: o.id, date: today, amount, reason: '客户多付', ...extra });

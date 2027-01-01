@@ -122,6 +122,7 @@ export function Receipts({ order }: { order: Row }) {
                 render: (_, r) => (
                   <>
                     {[r.reference, r.remark ?? r.reason].filter(Boolean).join(' · ')}
+                    {r.splitWith?.length > 0 && <small className="muted block">{t('receipt.splitWith', { codes: r.splitWith.join(t('ui.comma')) })}</small>}
                     {r.sameReference?.length > 0 && <small className="late block">{t('receipt.sameReference', { codes: r.sameReference.join(t('ui.comma')) })}</small>}
                   </>
                 ),

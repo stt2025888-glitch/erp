@@ -15,6 +15,7 @@ import {
   text,
   toInteger,
 } from './fields.js';
+import { addDecimal, subtractDecimal } from './bom.js';
 import { INCOTERMS } from './resources.js';
 
 // 报价单和销售订单的字段和算法,规则见 docs/sales.md
@@ -114,6 +115,36 @@ export const receiptSchema = z
     remark: optionalText(500),
   })
   .refine((v) => compareDecimal(v.bankFee, v.amount) <= 0, { path: ['bankFee'], error: 'receiptFee' });
+/** 客户一笔钱付几张订单:每张分多少,加起来要等于这笔钱 */
+export const receiptBatchSchema = z
+  .object({
+    customerId: ref(),
+    date: day(),
+    amount: decimal(18, 4).refine((v) => !isZero(v), 'positive'),
+    bankFee: zeroIfBlank(18, 4),
+    bankAccountId: optionalRef(),
+    reference: optionalText(100),
+    remark: optionalText(500),
+    lines: z
+      .array(z.object({ id: id(), documentId: ref(), amount: decimal(18, 4).refine((v) => !isZero(v), 'positive') }))
+      .min(1, 'receiptSplit')
+      .max(50)
+      .refine((v) => new Set(v.map((l) => l.documentId)).size === v.length, 'duplicate'),
+  })
+  .refine((v) => compareDecimal(v.bankFee, v.amount) <= 0, { path: ['bankFee'], error: 'receiptFee' })
+  .refine((v) => compareDecimal(v.lines.reduce((sum, l) => addDecimal(sum, l.amount), '0'), v.amount) === 0, { path: ['amount'], error: 'receiptSplit' });
+
+/** 把一笔钱按顺序分给几张订单,每张最多分到还没收的。left 是分剩下的 */
+export function splitPayment(amount: string, owed: string[]): { shares: string[]; left: string } {
+  let left = amount;
+  const shares = owed.map((o) => {
+    const share = compareDecimal(left, o) < 0 ? left : o;
+    left = subtractDecimal(left, share);
+    return share;
+  });
+  return { shares, left };
+}
+
 /** 退钱给客户:多收的,或者订单取消后退定金 */
 export const refundSchema = z.object({
   date: day(),
@@ -125,6 +156,9 @@ export const refundSchema = z.object({
 });
 /** 应收款的筛选:还没收齐、过了付款期、定金没到、已收齐、全部 */
 export const RECEIVABLE_FILTERS = ['OPEN', 'OVERDUE', 'DEPOSIT', 'PAID', 'ALL'] as const;
+
+/** 跟单的筛选:还没出够的、有风险的、有货没安排的、随时能出的、定金没收的 */
+export const TRACKING_FILTERS = ['OPEN', 'RISK', 'NONE', 'READY', 'DEPOSIT'] as const;
 
 /** 标准售价的一档:数量达到 minQuantity 时的单价 */
 export interface PriceTier {
