@@ -411,12 +411,13 @@ test('老板设提成比例,业务员只看到自己的', async () => {
   await boss.getByRole('button', { name: '业务提成' }).click();
   await boss.getByLabel('比例（%） 陈晓').fill('2');
   await button(boss, '保存').click();
-  await expect(boss.getByRole('row', { name: /陈晓.*51,972.*1,039\.44/ })).toBeVisible(); // 7320 × 7.1 × 2%
+  // 7320 × 7.1 × 2%;和别的文件一起跑时,今天的汇率已经录成 7.1234
+  await expect(boss.getByRole('row', { name: /陈晓.*(51,972.*1,039\.44|52,143\.29.*1,042\.87)/ })).toBeVisible();
   await boss.getByRole('row', { name: /陈晓/ }).getByRole('button', { name: /展开/ }).click();
   await expect(boss.getByText('Nordwind Handels GmbH')).toBeVisible();
   await shot(boss, '业务提成');
   await sales.goto('/sales-commission');
-  await expect(sales.getByRole('row', { name: /陈晓.*1,039\.44/ })).toBeVisible();
+  await expect(sales.getByRole('row', { name: /陈晓.*(1,039\.44|1,042\.87)/ })).toBeVisible();
   await expect(sales.locator('tbody tr.ant-table-row')).toHaveCount(1);
 });
 

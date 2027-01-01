@@ -107,8 +107,9 @@ test('用料展开', async () => {
   await boss.getByRole('tab', { name: '用料展开' }).click();
   await boss.getByLabel('要做的数量').fill('1000');
   // 钢板 1000 × 0.35 × 1.03 = 360.5,外箱 1000/24 → 42
-  await expect(drawer().getByText('360.5')).toHaveCount(2);
-  await expect(drawer().getByText('42', { exact: true })).toHaveCount(2);
+  // 逐层、合计里的需要数量,和没有库存时还差的数量
+  await expect(drawer().getByText('360.5')).toHaveCount(3);
+  await expect(drawer().getByText('42', { exact: true })).toHaveCount(3);
   await boss.getByLabel('要做的数量').fill('0');
   await expect(drawer().getByText('必须大于 0')).toBeVisible();
 });

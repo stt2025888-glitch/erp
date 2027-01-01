@@ -108,7 +108,8 @@ test('从发货单做报关单,放行后固定离岸价', async () => {
   await modal(page).getByLabel('报关单号').fill(DECLARATION_NO);
   await confirm(page, '登记放行');
   await expect(head(clerk).getByText('已放行')).toBeVisible();
-  await expect(drawer(page).getByText('131,350 CNY')).toBeVisible(); // 18500 × 7.1
+  // 18500 × 7.1;和别的文件一起跑时,今天的汇率已经录成 7.1234
+  await expect(drawer(page).getByText(/^(131,350|131,782\.9) CNY$/)).toBeVisible();
   await shot(page, '报关单');
   const href = await drawer(page).getByRole('link', { name: /报关资料$/ }).getAttribute('href');
   await page.goto(href!);
