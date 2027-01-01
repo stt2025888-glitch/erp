@@ -144,6 +144,7 @@ export const RESOURCES = {
         cartonNetWeight: optionalDecimal(18, 4),
         cartonVolume: optionalDecimal(18, 6),
         minStock: optionalDecimal(18, 6),
+        minOrder: optionalDecimal(18, 4),
         trackBatch: flag().default(false),
         trackSerial: flag().default(false),
         remark: optionalText(1000),

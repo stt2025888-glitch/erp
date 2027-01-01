@@ -47,7 +47,7 @@ export function SalesStatsPage() {
   const yearStart = day(dayjs().startOf('year'));
   const twelve = day(dayjs().subtract(11, 'month').startOf('month'));
   const all = params.get('range') === 'all';
-  const from = params.get('from') ?? yearStart;
+  const from = params.get('from') ?? twelve;
   const to = params.get('to') ?? today;
   const customerId = params.get('customerId');
   const filter: Record<string, string> = { ...(!all && { from, to }), ...(customerId && { customerId }) };
@@ -115,7 +115,7 @@ export function SalesStatsPage() {
         <div className="panel-tools stat-filters" style={{ paddingBottom: 16 }}>
           <Segmented
             value={preset}
-            onChange={(v) => change(v === 'months' ? { from: twelve, to: today, range: null } : { from: null, to: null, range: v === 'all' ? 'all' : null })}
+            onChange={(v) => change(v === 'year' ? { from: yearStart, to: today, range: null } : { from: null, to: null, range: v === 'all' ? 'all' : null })}
             options={(['year', 'months', 'all'] as const).map((v) => ({ value: v as string, label: t(`quality.range.${v}`) }))}
           />
           <DatePicker.RangePicker
@@ -243,7 +243,7 @@ function Quiet({ base }: { base: string }) {
       {list.data.items.map((r) => (
         <Link className="news" key={r.id} to={`/customers?open=${r.id}&tab=follow`}>
           <TitleCell mark title={r.name} sub={t('sales.stat.quietText', { n: r.count, amount: `${grouped(r.amount)} ${base}`, owner: r.ownerName })} />
-          <span className="push num nowrap muted" title={r.last}>{t('sales.stat.quietDays', { n: r.days })}</span>
+          <span className="push num nowrap muted" title={r.last}>{t('sales.stat.quietDays', { n: r.days })}{r.usual !== null && <small className="block">{t('sales.stat.usual', { n: r.usual })}</small>}</span>
         </Link>
       ))}
     </section>

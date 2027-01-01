@@ -609,7 +609,23 @@ export class SalesService {
           return { productId, available: t ? Prisma.Decimal.max(new Prisma.Decimal(t.usable).minus(t.reserved), 0).toFixed() : '0' };
         })
       : [];
-    return { last, itemNos, standard, stock };
+    // 成本只给能看利润的人
+    const costs = can(actor.permissions, 'sales.margin') ? await this.costHints(productIds) : undefined;
+    const packing = await this.db.product.findMany({
+      where: { id: { in: productIds }, OR: [{ minOrder: { gt: 0 } }, { qtyPerCarton: { gt: 0 } }] },
+      select: { id: true, minOrder: true, qtyPerCarton: true },
+    });
+    return { last, itemNos, standard, stock, packing: packing.map((p) => ({ productId: p.id, minOrder: p.minOrder, qtyPerCarton: p.qtyPerCarton })), ...(costs && { costs }) };
+  }
+
+  /** 填单价时看利润率用的参考成本和最低利润率 */
+  private async costHints(productIds: string[]) {
+    const [{ baseCurrencyCode }, { minMarginPercent }] = await Promise.all([
+      this.db.company.findUniqueOrThrow({ where: { id: 1 } }),
+      this.db.salesSetting.findUniqueOrThrow({ where: { id: 1 } }),
+    ]);
+    const rows = await this.db.productCost.findMany({ where: { productId: { in: productIds }, baseCurrencyCode, cost: { not: null } }, select: { productId: true, cost: true } });
+    return { minMarginPercent: minMarginPercent?.toFixed() ?? null, products: rows.map((r) => ({ productId: r.productId, cost: r.cost!.toFixed() })) };
   }
 
   // ───────────── 草稿 ─────────────

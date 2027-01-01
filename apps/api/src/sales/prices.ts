@@ -39,7 +39,7 @@ export class PricesService {
       this.db.product.findMany({
         where,
         select: {
-          id: true, code: true, nameZh: true, nameEn: true, spec: true, specEn: true, unitCode: true, imageId: true, qtyPerCarton: true, cartonVolume: true, cartonGrossWeight: true,
+          id: true, code: true, nameZh: true, nameEn: true, spec: true, specEn: true, unitCode: true, imageId: true, minOrder: true, qtyPerCarton: true, cartonVolume: true, cartonGrossWeight: true,
           prices: { where: { currencyCode: currencyCode ?? '' }, select: { tiers: true } },
         },
         orderBy: { code: 'asc' },

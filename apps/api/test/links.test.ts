@@ -444,3 +444,22 @@ describe('证书和合同', () => {
     expect(log.slice(0, 2).map((e) => e.action)).toEqual(['CERT_REMOVE', 'CERT_ADD']);
   });
 });
+
+it('填单时给出起订量和每箱数量;没填的产品不给;起订量可以清空', async () => {
+  const p = await ctx.boss.make('products', product({ minOrder: '500', qtyPerCarton: '24' }));
+  const bare = await ctx.boss.make('products', product({ qtyPerCarton: null }));
+  const c = await buyer();
+  const ask = async () => (await ok(sales.post('/sales/orders/options/prices', { customerId: c.id, currencyCode: 'USD', productIds: [p.id, bare.id] }))).packing;
+  expect(await ask()).toEqual([{ productId: p.id, minOrder: '500', qtyPerCarton: '24' }]);
+  await ok(ctx.boss.patch(`/master/products/${p.id}`, { version: p.version, minOrder: null }));
+  expect(await ask()).toEqual([{ productId: p.id, minOrder: null, qtyPerCarton: '24' }]);
+});
+
+it('填单价时的成本只给能看利润的人', async () => {
+  const p = await ctx.boss.make('products', product());
+  await ok(ctx.boss.patch(`/sales-costs/${p.id}`, { version: 0, cost: '12.345678' }));
+  const c = await buyer();
+  const ask = (who: Client) => ok(who.post('/sales/quotations/options/prices', { customerId: c.id, currencyCode: 'USD', productIds: [p.id] }));
+  expect((await ask(ctx.boss)).costs.products).toEqual([{ productId: p.id, cost: '12.345678' }]);
+  expect(await ask(sales)).not.toHaveProperty('costs');
+});

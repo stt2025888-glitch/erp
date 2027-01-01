@@ -167,21 +167,25 @@ export class SalesStatsService {
     return { items, ...sum!, ...company, previousFrom: year!.from, previousTo: year!.to };
   }
 
-  /** 下过单、但 90 天以上没再下单的客户。已经约好下次联系的不列,那边会提醒 */
+  /**
+   * 该返单了却没下单的客户。下过 3 天以上单的按他自己的习惯:超过平均间隔的 1.5 倍(最少 30 天,最多 180 天);
+   * 下得少的按 90 天。已经约好下次联系的不列,那边会提醒
+   */
   async quiet(actor: Actor, query: unknown) {
     const { today } = parse(quietQuery, query);
+    const usual = Prisma.sql`CASE WHEN count(DISTINCT d.date) >= 3 THEN round((max(d.date) - min(d.date))::numeric / (count(DISTINCT d.date) - 1))::int END`;
     const rows = Prisma.sql`
-      SELECT c.id, c.code, c.name, u.name AS "ownerName", max(d.date) AS last, count(*)::int AS count, sum(d."baseTotal") AS amount
+      SELECT c.id, c.code, c.name, u.name AS "ownerName", max(d.date) AS last, count(*)::int AS count, sum(d."baseTotal") AS amount, ${usual} AS usual
       FROM "Customer" c
       JOIN "User" u ON u.id = c."ownerId"
       JOIN "SalesDocument" d ON d."customerId" = c.id AND d.kind = 'ORDER' AND d.status IN ('EFFECTIVE', 'DONE')
       WHERE c.active AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
         AND NOT EXISTS (SELECT 1 FROM "CustomerFollowUp" f WHERE f."customerId" = c.id AND f.status = 'VALID' AND f."nextDate" >= ${today}::date)
       GROUP BY c.id, u.name
-      HAVING max(d.date) < ${today}::date - ${QUIET_DAYS}::int`;
+      HAVING ${today}::date - max(d.date) > CASE WHEN count(DISTINCT d.date) >= 3 THEN greatest(30, least(180, ${usual} * 1.5)) ELSE ${QUIET_DAYS}::int END`;
     const [items, [count]] = await Promise.all([
       this.db.$queryRaw`
-        SELECT id, code, name, "ownerName", last::text, (${today}::date - last)::int AS days, count, round(amount, 0)::text AS amount
+        SELECT id, code, name, "ownerName", last::text, (${today}::date - last)::int AS days, usual, count, round(amount, 0)::text AS amount
         FROM (${rows}) q ORDER BY q.amount DESC, code LIMIT 10`,
       this.db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM (${rows}) q`,
     ]);

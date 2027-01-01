@@ -437,6 +437,42 @@ test('跟单和同期对比', async () => {
   await shot(boss, '同期对比');
 });
 
+test('跟单事项:加一件今天到期的,首页提醒,做好后不再提醒', async () => {
+  await sales.goto('/orders?q=Nordwind');
+  await sales.getByRole('row', { name: /Nordwind/ }).first().click();
+  await sales.getByRole('tab', { name: '跟单事项' }).click();
+  await button(sales, '验货').click();
+  await expect(drawer(sales).getByLabel('要做的事')).toHaveValue('验货');
+  const today = await sales.evaluate(() => new Date().toLocaleDateString('sv'));
+  await date(sales, '期限', today);
+  await drawer(sales).getByRole('button', { name: /^加\s?上$/ }).click();
+  await expect(drawer(sales).getByText('今天到期')).toBeVisible();
+  await shot(sales, '跟单事项');
+  await sales.goto('/');
+  const block = sales.locator('section', { hasText: '跟单事项到日期了' });
+  await block.getByText('验货').click();
+  await button(sales, '做好了').click();
+  await expect(drawer(sales).getByText(/在 .* 做好/)).toBeVisible();
+  await sales.goto('/');
+  await expect(sales.getByRole('link', { name: /^新建|新建$/ }).first()).toBeVisible();
+  await expect(block).toHaveCount(0);
+});
+
+test('客户的合同:登记到期日,快到期时首页提醒', async () => {
+  await sales.goto('/customers');
+  await sales.getByText('Nordwind Handels GmbH').first().click();
+  await sales.getByRole('tab', { name: '证书和合同' }).click();
+  await drawer(sales).getByLabel('名称').fill('框架合同');
+  await date(sales, '到期日', await sales.evaluate(() => new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('sv')));
+  await drawer(sales).locator('input[type=file]').setInputFiles({ name: '合同.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
+  await drawer(sales).getByRole('button', { name: /^加\s?上$/ }).click();
+  await expect(drawer(sales).getByRole('link', { name: '合同.pdf' })).toBeVisible();
+  await shot(sales, '证书和合同');
+  await sales.goto('/');
+  await expect(sales.locator('section', { hasText: '证书和合同快到期了' }).getByText('框架合同')).toBeVisible();
+  await shot(sales, '首页提醒');
+});
+
 test('客户一笔付款,系统先分给最早到期的订单', async () => {
   await boss.goto('/receivables');
   await button(boss, '登记收款').click();

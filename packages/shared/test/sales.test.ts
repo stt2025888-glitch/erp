@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { amountInWords, belowMargin, multiply, salesTotals, splitPayment, subtractDecimal } from '../src/index.js';
+import { amountInWords, belowMargin, multiply, salesTotals, splitPayment, subtractDecimal, wholeCartons } from '../src/index.js';
 
 describe('金额', () => {
+  it('凑整箱:已经是整箱的不变,小数也准', () => {
+    expect(wholeCartons('30', '12')).toBe('36');
+    expect(wholeCartons('36', '12')).toBe('36');
+    expect(wholeCartons('0.5001', '0.25')).toBe('0.75');
+    expect(wholeCartons('5', '0')).toBe('5');
+    expect(wholeCartons('30.123456', '12')).toBe('36'); // 位数太多也不会变大
+  });
   it('按币种小数位四舍五入,没有浮点误差', () => {
     expect(multiply('3', '1.005', 2)).toBe('3.02'); // 3.015
     expect(multiply('1', '1.005', 2)).toBe('1.01'); // 浮点数会得到 1.00
