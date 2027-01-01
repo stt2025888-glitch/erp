@@ -48,6 +48,8 @@ describe('权限清单', () => {
       'stock.cost',
       'purchase.approve',
       'return.approve',
+      'refund.view',
+      'refund.edit',
       'payment.edit',
       'period.lock',
       'bom.cost',

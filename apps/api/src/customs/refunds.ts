@@ -77,20 +77,44 @@ interface Pool {
   left: D;
 }
 
-/** 给报关单明细配发票:同一个产品、同一个单位,先配为同一行订单买的,再配日期早的。会从 pools 里扣掉 */
-function match(line: OpenLine, pools: Pool[]) {
-  const mine = pools.filter((p) => p.productId === line.productId && p.unitCode === line.unitCode && p.left.gt(0));
-  mine.sort((a, b) => Number(b.salesLineId === line.salesLineId) - Number(a.salesLineId === line.salesLineId) || a.date.getTime() - b.date.getTime() || a.invoiceNo.localeCompare(b.invoiceNo));
-  let need = line.left;
-  const picks: { pool: Pool; quantity: D }[] = [];
-  for (const pool of mine) {
-    if (need.lte(0)) break;
-    const quantity = D.min(need, pool.left);
-    pool.left = pool.left.minus(quantity);
-    need = need.minus(quantity);
-    picks.push({ pool, quantity });
-  }
-  return { picks, missing: need };
+/**
+ * 给报关单明细配发票:同一个产品、同一个单位,先配为同一行订单买的,再配日期早的。会从 pools 里扣掉。
+ * 先按产品和订单分好组,几万行也不用每次从头找
+ */
+function matcher(pools: Pool[]) {
+  const sorted = [...pools].sort((a, b) => a.date.getTime() - b.date.getTime() || a.invoiceNo.localeCompare(b.invoiceNo));
+  const groups = (keyOf: (p: Pool) => string) => {
+    const map = new Map<string, { list: Pool[]; head: number }>();
+    for (const p of sorted) {
+      const key = keyOf(p);
+      const group = map.get(key);
+      if (group) group.list.push(p);
+      else map.set(key, { list: [p], head: 0 });
+    }
+    return map;
+  };
+  const goods = (p: { productId: string; unitCode: string }) => `${p.productId}|${p.unitCode}`;
+  const byOrder = groups((p) => `${goods(p)}|${p.salesLineId}`);
+  const byGoods = groups(goods);
+  return (line: OpenLine) => {
+    let need = line.left;
+    const picks: { pool: Pool; quantity: D }[] = [];
+    for (const group of [byOrder.get(`${goods(line)}|${line.salesLineId}`), byGoods.get(goods(line))]) {
+      if (!group) continue;
+      for (let i = group.head; i < group.list.length && need.gt(0); i++) {
+        const pool = group.list[i]!;
+        if (pool.left.gt(0)) {
+          const quantity = D.min(need, pool.left);
+          pool.left = pool.left.minus(quantity);
+          need = need.minus(quantity);
+          picks.push({ pool, quantity });
+        }
+        // 前面用完的下次不再看
+        if (i === group.head && pool.left.lte(0)) group.head++;
+      }
+    }
+    return { picks, missing: need };
+  };
 }
 const refundRateOf = (rate: RateFound, taxRate: D) => D.min(rate.refundRate, taxRate);
 
@@ -127,19 +151,20 @@ export class RefundsService {
     const rows = await this.db.$queryRaw<
       { id: string; code: string; status: string; refundable: boolean; refundNote: string; declarationNo: string; shipmentId: string; shipmentCode: string; customerName: string; currencyCode: string; baseCurrencyCode: string; exportedOn: Date | null; fob: D; fobBase: D | null; open: boolean; waiting: boolean; claimed: D; refunded: D; claims: string[] | null }[]
     >`
+      WITH used AS (
+        SELECT x."declarationId", x."declarationLineId", x.quantity, x.amount, y.status, y.code FROM "RefundClaimLine" x JOIN "RefundClaim" y ON y.id = x."claimId" AND y.status <> 'VOID'
+      )
       SELECT d.id, d.code, d.status, d.refundable, d."refundNote", d."declarationNo", d."shipmentId", d."shipmentCode", d."customerName", d."currencyCode", d."baseCurrencyCode",
-        d."exportedOn", d.fob, d."fobBase", c.claimed, c.refunded, c.claims, COALESCE(c.waiting, false) AS waiting,
-        EXISTS (
-          SELECT 1 FROM "DeclarationLine" l LEFT JOIN LATERAL (
-            SELECT sum(x.quantity) AS quantity FROM "RefundClaimLine" x JOIN "RefundClaim" y ON y.id = x."claimId" AND y.status <> 'VOID' WHERE x."declarationLineId" = l.id
-          ) u ON true WHERE l."declarationId" = d.id AND l.quantity > COALESCE(u.quantity, 0)
-        ) AS open
+        d."exportedOn", d.fob, d."fobBase", COALESCE(c.claimed, 0) AS claimed, COALESCE(c.refunded, 0) AS refunded, c.claims, COALESCE(c.waiting, false) AS waiting, o.open
       FROM "CustomsDeclaration" d
-      LEFT JOIN LATERAL (
-        SELECT COALESCE(sum(x.amount), 0) AS claimed, COALESCE(sum(x.amount) FILTER (WHERE y.status = 'REFUNDED'), 0) AS refunded,
-          bool_or(y.status <> 'REFUNDED') AS waiting, array_agg(DISTINCT y.code) AS claims
-        FROM "RefundClaimLine" x JOIN "RefundClaim" y ON y.id = x."claimId" AND y.status <> 'VOID' WHERE x."declarationId" = d.id
-      ) c ON true
+      JOIN (
+        SELECT l."declarationId", bool_or(l.quantity > COALESCE(u.quantity, 0)) AS open
+        FROM "DeclarationLine" l LEFT JOIN (SELECT "declarationLineId", sum(quantity) AS quantity FROM used GROUP BY 1) u ON u."declarationLineId" = l.id GROUP BY 1
+      ) o ON o."declarationId" = d.id
+      LEFT JOIN (
+        SELECT "declarationId", sum(amount) AS claimed, sum(amount) FILTER (WHERE status = 'REFUNDED') AS refunded, bool_or(status <> 'REFUNDED') AS waiting, array_agg(DISTINCT code) AS claims
+        FROM used GROUP BY 1
+      ) c ON c."declarationId" = d.id
       WHERE d.status <> 'VOID'
         ${from ? Prisma.sql`AND d."exportedOn" >= ${from}::date` : Prisma.empty}
         ${to ? Prisma.sql`AND d."exportedOn" <= ${to}::date` : Prisma.empty}
@@ -148,12 +173,13 @@ export class RefundsService {
 
     // 只有还没申报完的要配发票、算预计能退多少
     const { lines, rates, pools } = await this.open(this.db, method, {});
+    const match = matcher(pools);
     const estimate = new Map<string, { amount: D; missing: boolean; noRate: boolean }>();
     lines.forEach((l, i) => {
       const sumUp = estimate.get(l.declarationId) ?? { amount: new D(0), missing: false, noRate: false };
       estimate.set(l.declarationId, sumUp);
       const rate = rates[i];
-      const { picks, missing } = method === 'TRADER' ? match(l, pools) : { picks: [], missing: new D(0) };
+      const { picks, missing } = method === 'TRADER' ? match(l) : { picks: [], missing: new D(0) };
       if (missing.gt(0)) sumUp.missing = true;
       if (!rate) {
         sumUp.noRate = true;
@@ -279,6 +305,7 @@ export class RefundsService {
     const { method } = await this.setting();
     const { lines, rates, pools } = await this.open(this.db, method, { ...filters, except: claimId });
     const all = pools.map((p) => ({ ...p }));
+    const match = matcher(pools);
     const shown = lines.slice(0, 500);
     const details = await this.db.declarationLine.findMany({
       where: { id: { in: shown.map((l) => l.id) } },
@@ -289,7 +316,7 @@ export class RefundsService {
       more: lines.length > shown.length,
       lines: shown.map((l, i) => {
         const d = details.find((x) => x.id === l.id)!;
-        const { picks, missing } = match(l, pools);
+        const { picks, missing } = match(l);
         return {
           declarationLineId: l.id,
           declarationId: l.declarationId,

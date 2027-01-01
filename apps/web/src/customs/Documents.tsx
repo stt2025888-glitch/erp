@@ -74,7 +74,7 @@ function DocumentsDrawer({ shipmentId, onClose }: { shipmentId: string; onClose:
       className="record-drawer"
       onClose={onClose}
       title={list.data && t('doc.of', { name: list.data.shipmentCode })}
-      extra={list.data && <Link to={`/shipments?open=${shipmentId}`}>{t('shipping.name')}</Link>}
+      extra={list.data && <Link to={`/shipments?open=${shipmentId}`}>{t('f.shipment')}</Link>}
       footer={
         <div className="drawer-foot">
           <div className="first" />

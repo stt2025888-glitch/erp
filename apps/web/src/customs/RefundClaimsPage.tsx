@@ -51,7 +51,7 @@ export function RefundClaimsPage() {
       )}
       columns={() => [
         {
-          title: t('claim.name'),
+          title: t('f.claim'),
           render: (_, r) => (
             <OpenLink id={r.id}>
               <TitleCell title={r.code} sub={r.remark} />

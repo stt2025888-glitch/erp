@@ -21,7 +21,7 @@ test.beforeAll(async ({ browser }) => {
   bin = (await makeWarehouse(boss, 'CB1', '报关测试仓', ['B-01']))['B-01']!;
   await boss.make('exchange-rates', { currencyCode: 'USD', date: today(), rate: '7.1' }).catch(() => undefined);
   const term = await boss.make('payment-terms', { code: 'BL30', nameZh: '提单后 30 天', nameEn: '30 days after B/L', depositPercent: '0', balanceTrigger: 'DELIVERY', balanceDays: 30 });
-  await boss.make('bank-accounts', { code: 'CNY-01', bankName: '示例银行', accountName: '远航进出口有限公司', accountNo: '0000000001', currencyCode: 'CNY' });
+  await boss.make('bank-accounts', { code: 'TAX-CNY', bankName: '示例银行', accountName: '远航进出口有限公司', accountNo: '0000000001', currencyCode: 'CNY' });
   const maker = await boss.make('suppliers', { code: 'SUP-KET', name: '永康示例水壶厂', country: 'CN', currencyCode: 'CNY', paymentTermId: term.id });
   await boss.make('suppliers', { code: 'FWD-07', name: '蓝海示例货代', country: 'CN', currencyCode: 'CNY' });
   const kettle = await boss.make('products', {
@@ -192,10 +192,10 @@ test('退税跟踪 → 申报 → 审核 → 到账', async () => {
   await confirm(page, '保存');
   await expect(modal(page).getByText('到账金额不能超过应退税额')).toBeVisible();
   await modal(page).getByLabel('到账金额').fill('12480');
-  await pick(page, '账户', 'CNY-01', 0, modal(page)); // 同时记进银行账户
+  await pick(page, '账户', 'TAX-CNY', 0, modal(page)); // 同时记进银行账户
   await confirm(page, '保存');
   await expect(head(finance).getByText('已到账')).toBeVisible();
-  await expect(drawer(page).getByText('CNY-01 示例银行')).toBeVisible();
+  await expect(drawer(page).getByText('TAX-CNY 示例银行')).toBeVisible();
   await shot(page, '退税申报单');
   const href = await drawer(page).getByRole('link', { name: /备案单证目录$/ }).getAttribute('href');
   await drawer(page).getByRole('link', { name: /^BK/ }).click();

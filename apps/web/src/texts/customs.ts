@@ -231,6 +231,7 @@ export const customsTexts = {
   'refund.method.MANUFACTURERHint': ['按离岸价乘退税率，不超过当期期末留抵税额', 'FOB × refund rate, up to the closing credit balance'],
 
   'claim.name': ['退税申报单', 'refund claim'],
+  'f.claim': ['退税申报单', 'Refund claim'],
   'claim.new': ['新建申报', 'New claim'],
   'claim.search': ['搜索单号、报关单号、发票号、品名', 'Search claim, declaration, invoice, product'],
   'claim.empty': ['把放行的报关单和发票配好，算出退税额；之后跟进审核和到账。', 'Match released declarations with invoices, then follow approval and payment.'],

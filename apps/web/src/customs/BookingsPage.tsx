@@ -178,7 +178,7 @@ function BookingForm({ row }: { row?: Row }) {
         <h2>{t('sec.basic')}</h2>
         <GridRow gutter={16}>
           <Col xs={24} md={12}>
-            <Form.Item name="shipmentId" label={t('shipping.name')} required extra={row ? undefined : t('booking.shipmentHint')}>
+            <Form.Item name="shipmentId" label={t('f.shipment')} required extra={row ? undefined : t('booking.shipmentHint')}>
               <ShipmentSelect of="bookings" disabled={Boolean(row)} onPick={pick} />
             </Form.Item>
           </Col>
@@ -457,7 +457,7 @@ function BookingView({ row: r }: { row: Row }) {
       <section className="form-card">
         <h2>{t('booking.details')}</h2>
         <dl className="infos">
-          <Info label={t('shipping.name')}>{r.shipment.code}</Info>
+          <Info label={t('f.shipment')}>{r.shipment.code}</Info>
           <Info label={t('f.mode')}>{[t(`booking.mode.${r.mode}` as Key), containersText(r.containers)].filter(Boolean).join(' · ')}</Info>
           <Info label={t('f.freightTerm')}>{t(`booking.freight.${r.freightTerm}` as Key)}</Info>
           <Info label={t('f.forwarder')}>{r.forwarder}</Info>

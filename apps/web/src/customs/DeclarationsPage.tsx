@@ -177,7 +177,7 @@ function DeclarationForm({ row, touch }: { row?: Row; touch: () => void }) {
         <h2>{t('sec.basic')}</h2>
         <GridRow gutter={16}>
           <Col xs={24} md={12}>
-            <Form.Item name="shipmentId" label={t('shipping.name')} required extra={row ? undefined : t('declaration.shipmentHint')}>
+            <Form.Item name="shipmentId" label={t('f.shipment')} required extra={row ? undefined : t('declaration.shipmentHint')}>
               <ShipmentSelect of="declarations" disabled={Boolean(row)} />
             </Form.Item>
           </Col>
@@ -348,7 +348,7 @@ function DeclarationView({ row: r }: { row: Row }) {
       <section className="form-card">
         <h2>{t('sec.basic')}</h2>
         <dl className="infos">
-          <Info label={t('shipping.name')}>{can('shipment.view') ? <Link to={`/shipments?open=${r.shipmentId}`}>{r.shipmentCode}</Link> : r.shipmentCode}</Info>
+          <Info label={t('f.shipment')}>{can('shipment.view') ? <Link to={`/shipments?open=${r.shipmentId}`}>{r.shipmentCode}</Link> : r.shipmentCode}</Info>
           <Info label={t('f.declarationNo')}>{r.declarationNo}</Info>
           <Info label={t('f.declaredOn')}>{r.declaredOn}</Info>
           <Info label={t('f.exportedOn')}>{r.exportedOn}</Info>
