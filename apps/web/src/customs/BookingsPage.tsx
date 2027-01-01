@@ -500,6 +500,7 @@ function BookingView({ row: r }: { row: Row }) {
             className="read-table"
             pagination={false}
             dataSource={r.quotes}
+            scroll={{ x: 'max-content' }}
             columns={[
               { title: t('f.forwarder'), render: (_, q) => <TitleCell title={q.name} sub={q.carrier} /> },
               { title: t('f.transitDays'), align: 'right', render: (_, q) => q.transitDays !== null && <span className="num">{q.transitDays}</span> },

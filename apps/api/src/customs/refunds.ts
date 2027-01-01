@@ -51,6 +51,7 @@ interface OpenLine {
   declarationId: string;
   salesLineId: string;
   productId: string;
+  unitCode: string;
   hsCode: string;
   exportedOn: string;
   left: D;
@@ -73,9 +74,9 @@ interface Pool {
   left: D;
 }
 
-/** 给报关单明细配发票:同一个产品,先配为同一行订单买的,再配日期早的。会从 pools 里扣掉 */
+/** 给报关单明细配发票:同一个产品、同一个单位,先配为同一行订单买的,再配日期早的。会从 pools 里扣掉 */
 function match(line: OpenLine, pools: Pool[]) {
-  const mine = pools.filter((p) => p.productId === line.productId && p.left.gt(0));
+  const mine = pools.filter((p) => p.productId === line.productId && p.unitCode === line.unitCode && p.left.gt(0));
   mine.sort((a, b) => Number(b.salesLineId === line.salesLineId) - Number(a.salesLineId === line.salesLineId) || a.date.getTime() - b.date.getTime() || a.invoiceNo.localeCompare(b.invoiceNo));
   let need = line.left;
   const picks: { pool: Pool; quantity: D }[] = [];
@@ -241,7 +242,7 @@ export class RefundsService {
   private async open(client: Db | Tx, method: RefundMethod, { except, from, to, declarationId }: { except?: string; from?: string; to?: string; declarationId?: string }) {
     const live = except ? Prisma.sql`AND y.id <> ${except}::uuid` : Prisma.empty;
     const rows = await client.$queryRaw<(Omit<OpenLine, 'exportedOn'> & { exportedOn: Date })[]>`
-      SELECT l.id, l."declarationId", l."salesLineId", l."productId", l."hsCode", d."exportedOn", l.quantity, l."fobBase", l.quantity - COALESCE(u.quantity, 0) AS left
+      SELECT l.id, l."declarationId", l."salesLineId", l."productId", l."unitCode", l."hsCode", d."exportedOn", l.quantity, l."fobBase", l.quantity - COALESCE(u.quantity, 0) AS left
       FROM "DeclarationLine" l
       JOIN "CustomsDeclaration" d ON d.id = l."declarationId" AND d.status = 'RELEASED' AND d.refundable
       LEFT JOIN LATERAL (
@@ -519,7 +520,7 @@ export class RefundsService {
     const invoiceLeft = new Map(invoices.map((i) => [i.id, pool(i, usedInvoices.find((u) => u.invoiceLineId === i.id)?._sum)]));
     /** 用掉一部分,最后一次拿余数,几次加起来刚好等于整行 */
     const take = (p: ReturnType<typeof pool>, quantity: string) => {
-      const base = p.quantity.equals(quantity) ? p.base : cents(p.all.amount.times(quantity).div(p.all.quantity));
+      const base = p.quantity.equals(quantity) ? p.base : D.min(cents(p.all.amount.times(quantity).div(p.all.quantity)), p.base);
       p.quantity = p.quantity.minus(quantity);
       p.base = p.base.minus(base);
       return base;

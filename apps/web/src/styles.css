@@ -103,7 +103,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 
 /* ── 表单 ── */
 .record-drawer .ant-drawer-body { background: var(--canvas); padding: 20px 24px; }
-.record-drawer .ant-drawer-title { font-size: 18px; }
+.record-drawer .ant-drawer-title { font-size: 18px; overflow-wrap: anywhere; }
 .record-drawer .ant-drawer-footer { padding: 12px 24px; }
 /* 标签页紧接在标题下面,往下滚时留在原处 */
 .record-drawer .ant-drawer-header:has(+ .ant-drawer-body > .ant-tabs) { border-bottom: 0; }

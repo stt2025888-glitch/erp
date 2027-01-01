@@ -406,7 +406,7 @@ function ClaimView({ row: r }: { row: Row }) {
             {
               title: t('claim.documents'),
               render: (_, d) => (
-                <span className="tags">
+                <span className="tags" style={{ width: 300 }}>
                   {FILING.map((type) => {
                     const doc = d.documents.find((x: Row) => x.type === type);
                     const got = doc && ['GOT', 'SENT'].includes(doc.status);

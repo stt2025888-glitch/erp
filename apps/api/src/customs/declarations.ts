@@ -386,7 +386,8 @@ export class DeclarationsService {
       // 分几次报的,最后一次拿余数,加起来和发货单一样
       const all = net.get(source.id)!;
       const ratio = new D(l.quantity).div(source.quantity);
-      const amount = left.equals(l.quantity) ? D.max(all.minus(other.amount), 0) : all.times(ratio).toDecimalPlaces(shipment.currencyDecimals);
+      const rest = D.max(all.minus(other.amount), 0);
+      const amount = left.equals(l.quantity) ? rest : D.min(all.times(ratio).toDecimalPlaces(shipment.currencyDecimals), rest);
       const part = (v: D | null) => (v === null ? null : new D(v).times(ratio).toDecimalPlaces(4));
       return {
         ...l,

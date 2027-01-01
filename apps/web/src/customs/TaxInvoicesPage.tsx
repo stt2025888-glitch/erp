@@ -117,6 +117,7 @@ export function MissingInvoicesPage() {
       name={t('taxInvoice.missingName')}
       url="/tax-invoices/pending"
       search={t('taxInvoice.missingSearch')}
+      emptyTitle={t('taxInvoice.missingNone')}
       emptyText={t('taxInvoice.missingEmpty')}
       tools={() => (
         <Link to="/tax-invoices">

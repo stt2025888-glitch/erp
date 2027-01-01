@@ -359,6 +359,19 @@ describe('出口退税', () => {
     expect(await failed(ctx.boss.patch(`/master/refund-rates/${rate.id}`, { version: rate.version, refundRate: '14' }))).toEqual({ path: 'refundRate', code: 'refundAboveVat' });
   });
 
+  it('金额小到要四舍五入时,分几次报关、分几次退税也不会超过总数', async () => {
+    const p = await goods();
+    const s = await shipmentOf(await buyerOf(), [[p.id, '4', '0.005']]); // 一共 0.02 美元
+    const one = (l: Json) => [{ id: randomUUID(), shipmentLineId: l.id, hsCode: HS, nameZh: '不锈钢水杯', quantity: '1' }];
+    const parts: Json[] = [];
+    for (let i = 0; i < 4; i++) parts.push(await ok(release(await ok(declare(s, one(s.lines[0]))))));
+    expect(parts.map((d) => d.total)).toEqual(['0.01', '0.01', '0', '0']);
+    const i = await ok(invoice(await ctx.boss.make('suppliers', supplier()), [{ productId: p.id, quantity: '4', amount: '0.02' }]));
+    const bases: string[] = [];
+    for (const d of parts) bases.push((await ok(claim([{ declarationLineId: d.lines[0].id, invoiceLineId: i.lines[0].id, quantity: '1' }]))).base);
+    expect(bases).toEqual(['0.01', '0.01', '0', '0']);
+  });
+
   it('不配错产品、抵扣过的发票;没有退税率的不能申报', async () => {
     const [vendor, p, other] = [await ctx.boss.make('suppliers', supplier()), await goods(), await goods({ hsCode: '12345678' })];
     const s = await shipmentOf(await buyerOf(), [[p.id, '10', '10'], [other.id, '10', '10']]);

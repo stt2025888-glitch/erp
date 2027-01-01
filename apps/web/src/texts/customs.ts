@@ -194,7 +194,8 @@ export const customsTexts = {
   'taxInvoice.claimedQuantity': ['已申报退税', 'Claimed'],
   'taxInvoice.missingName': ['缺发票的采购单', 'order missing invoices'],
   'taxInvoice.missingSearch': ['搜索采购单号、供应商', 'Search order or supplier'],
-  'taxInvoice.missingEmpty': ['收了货的采购单，发票都齐了。', 'All received purchases are invoiced.'],
+  'taxInvoice.missingNone': ['发票都收齐了', 'No invoices missing'],
+  'taxInvoice.missingEmpty': ['采购单收货以后，还没开齐发票的会列在这里。', 'Purchase orders that are received but not fully invoiced show up here.'],
   'taxInvoice.missingHint': ['按已收货的含税金额减去已开票的算', 'Received value including tax, less invoiced'],
   'taxInvoice.missing': ['还差发票', 'Missing'],
   'taxInvoice.received': ['已收货', 'Received'],
@@ -202,6 +203,7 @@ export const customsTexts = {
   'taxInvoice.register': ['录入发票', 'Enter invoice'],
 
   'refund.trackName': ['报关单', 'declaration'],
+  'refund.trackNone': ['没有等着申报的报关单', 'Nothing waiting to be claimed'],
   'refund.trackEmpty': ['报关单放行以后，这里会列出每张能退多少税、还差什么、哪天到期。', 'Once released, each declaration shows its expected refund, what is missing and the deadline.'],
   'refund.search': ['搜索报关单号、发货单号、客户', 'Search declaration, shipment, customer'],
   'refund.OPEN': ['还没申报完', 'Not fully claimed'],

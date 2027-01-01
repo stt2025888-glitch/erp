@@ -28,6 +28,7 @@ export function ListPage({
   filters,
   tools,
   columns,
+  emptyTitle,
   emptyText,
   newLabel,
   onNew,
@@ -48,6 +49,7 @@ export function ListPage({
   /** 标题右边的按钮;不传就是“新建” */
   tools?: (tools: ListTools) => React.ReactNode;
   columns: (tools: ListTools) => TableProps<Row>['columns'];
+  emptyTitle?: string;
   emptyText?: string;
   newLabel?: string;
   /** 没有新建权限时不传 newLabel */
@@ -155,6 +157,7 @@ export function ListPage({
               emptyText: list.data && (
                 <EmptyList
                   name={name}
+                  title={emptyTitle}
                   text={emptyText}
                   filtered={filtered}
                   onNew={create}

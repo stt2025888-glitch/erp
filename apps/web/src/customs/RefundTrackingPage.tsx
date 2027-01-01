@@ -30,6 +30,7 @@ export function RefundTrackingPage() {
         name={t('refund.trackName')}
         url="/refund-claims/tracking"
         search={t('refund.search')}
+        emptyTitle={t('refund.trackNone')}
         emptyText={t('refund.trackEmpty')}
         tools={() => canEdit && <Button onClick={() => setSetting(true)}>{t('refund.method')}</Button>}
         status={{ label: t('refund.OPEN'), options: [...REFUND_STATES.map((s) => ({ value: s, label: t(`refund.status.${s}`) })), { value: 'all', label: t('ui.all') }] }}

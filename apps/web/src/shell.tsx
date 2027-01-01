@@ -281,6 +281,8 @@ function Shell() {
   const current = group?.pages.find(isCurrent);
   useEffect(() => {
     document.title = `${t(current?.key ?? 'nav.home')} · ${t('app.name')}`;
+    // 手机上页面多、放不下时,把当前这一页移到看得见的地方
+    document.querySelector('.topbar-pages [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [current, t]);
 
   const changeLocale = async () => {
