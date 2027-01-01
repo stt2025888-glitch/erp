@@ -240,7 +240,10 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 @media (max-width: 760px) { .sample-row { grid-template-columns: 1fr 1fr; } }
 .plain-list { margin: 0; padding: 0; list-style: none; }
 .balance { display: flex; flex-wrap: wrap; gap: 4px 24px; padding-bottom: 18px; }
-.balance .late { color: #b0452f; }
+.balance .late, .balance-brief .late { color: #b0452f; }
+.balance-brief { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: -14px 0 16px; font-size: 13px; }
+.balance-brief b { font-weight: 600; }
+.setting-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 32px; }
 .due.soon { color: #96660f; font-weight: 600; }
 
 /* 列表:分类、严重程度 */
@@ -744,3 +747,27 @@ small.late { color: #b0452f; }
 .bank-actions { display: inline-flex; gap: 6px; }
 .bank-source { padding-bottom: 18px; }
 .bank-source > p { margin-top: 0; }
+
+/* 跟单里的备货进度条 */
+.goods-steps .track { display: flex; gap: 2px; height: 8px; margin-bottom: 4px; border-radius: 4px; overflow: hidden; background: #e8edf3; }
+.goods-steps .track i { min-width: 6px; }
+.goods-steps .shipped { background: var(--blue); }
+.goods-steps .ready { background: color-mix(in srgb, var(--blue) 60%, #fff); }
+.goods-steps .free { background: color-mix(in srgb, var(--blue) 30%, #fff); }
+.goods-steps .arranged { background: var(--brass); }
+.goods-steps .none { background: #d9e1ea; }
+
+/* 跟单事项 */
+.tasks { margin: 0 0 16px; padding: 0; list-style: none; }
+.tasks li { display: flex; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid #edf1f5; }
+.tasks li > div:first-child { flex: 1; min-width: 0; }
+.tasks li > form { flex: 1; }
+.tasks li.done b { color: var(--soft); font-weight: 500; text-decoration: line-through; }
+.task-row { display: grid; grid-template-columns: 2fr 1fr 2fr auto; gap: 0 12px; margin-top: 12px; }
+@media (max-width: 700px) {
+  .tasks li { flex-wrap: wrap; gap: 6px 12px; }
+  .tasks li > div:first-child { flex-basis: 100%; }
+  .task-row { grid-template-columns: 1fr; }
+}
+.cert-file { max-width: 220px; }
+.cert-file > span:last-child { overflow: hidden; text-overflow: ellipsis; }

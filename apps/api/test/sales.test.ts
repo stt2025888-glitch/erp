@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { marginPercentOf, priceForMargin, standardPrice } from '@erp/shared';
+import { D } from '../src/decimal.js';
 import { customer, product, useApp, type Client, type Json } from './helpers.js';
 
 const app = useApp();
@@ -429,6 +430,59 @@ describe('收款', () => {
     expect((await pay(await create('orders'), '1')).body.code).toBe('salesStatus');
     await expect(app.db.salesReceipt.update({ where: { id }, data: { amount: '1' } })).rejects.toThrow(/locked/);
     await expect(app.db.salesReceipt.delete({ where: { id } })).rejects.toThrow(/locked/);
+  });
+
+  it('一笔钱付几张订单:手续费按金额分摊,要么全部登记要么都不登记;重复提交不会多登', async () => {
+    const c = await app.boss.make('customers', customer(sales.userId, { currencyCode: 'USD' }));
+    const [a, b] = [await effective('orders', { customerId: c.id, lines: [line('10', '10')] }), await effective('orders', { customerId: c.id, lines: [line('20', '10')] })];
+    const split = (lines: Json[], extra: Json = {}, client: Client = finance) =>
+      client.post('/sales-receipts/split', { customerId: c.id, date: today, amount: '250', bankFee: '10.01', reference: 'TT-SPLIT', lines, ...extra });
+    const row = (o: Json, amount: string) => ({ id: randomUUID(), documentId: o.id, amount });
+    expect((await split([row(a, '100'), row(b, '150')], {}, sales)).status).toBe(403);
+    expect(fieldCode(await split([row(a, '100'), row(b, '149')]), 'amount')).toBe('receiptSplit');
+    expect(fieldCode(await split([row(a, '150'), row(b, '100')]), 'lines.0.amount')).toBe('receiptTooMuch');
+    expect(fieldCode(await split([row(b, '149'), row(a, '101')]), 'lines.1.amount')).toBe('receiptTooMuch');
+    expect((await state(b)).received).toBe('0');
+    const foreign = await effective('orders', { lines: [line('100', '10')] });
+    expect(fieldCode(await split([row(a, '100'), row(foreign, '150')]), 'lines.1.documentId')).toBe('receiptMixed');
+
+    const lines = [row(a, '100'), row(b, '150')];
+    const sent = await Promise.all([1, 2, 3].map(() => split(lines)));
+    expect(sent.map((r) => r.status)).toEqual([201, 201, 201]);
+    const [x, y] = [await state(a), await state(b)];
+    expect([x.received, x.items.length, y.received, y.items.length]).toEqual(['100', 1, '150', 1]);
+    expect([x.items[0].bankFee, y.items[0].bankFee]).toEqual(['4', '6.01']);
+    expect(x.items[0]).toMatchObject({ splitWith: [b.code], sameReference: [], reference: 'TT-SPLIT' });
+    const both = await Promise.all([1, 2].map(() => split([row(b, '50')], { amount: '50', bankFee: null })));
+    expect(both.map((r) => r.status).sort()).toEqual([201, 422]);
+  });
+
+  it('业务提成:按当月收款扣掉退款乘比例;比例从设的那个月起用;业务员只看到自己的', async () => {
+    const seller = await app.as('SALES');
+    const c = await app.boss.make('customers', customer(seller.userId, { currencyCode: 'USD' }));
+    const o = await effective('orders', { customerId: c.id, lines: [line('100', '10')] }, app.boss);
+    const first = ok(await pay(o, '400', { date: '2026-02-10' }));
+    ok(await pay(o, '200', { date: '2026-02-28' }));
+    ok(await pay(o, '100', { date: '2026-03-01' }));
+    const refund = ok(await finance.post('/sales-receipts/refunds', { id: randomUUID(), documentId: o.id, date: '2026-02-20', amount: '100', reason: '多付' }));
+    const of = async (month: string, client: Client = app.boss) => ok(await client.get(`/sales-commission?month=${month}`)).rows.find((r: Json) => r.id === seller.userId);
+    const set = (month: string, percent: unknown, version = 0, client: Client = app.boss) => client.patch(`/sales-commission/${month}/${seller.userId}`, { percent, version });
+    const base = new D(first.baseAmount).plus(new D(first.rate).times('200')).minus(refund.baseAmount);
+    expect(await of('2026-02')).toMatchObject({ percent: null, commission: null, received: base.toFixed(), items: [{}, { amount: `-${refund.baseAmount}` }, {}] });
+    expect((await set('2026-01', '3', 0, seller)).status).toBe(403);
+    expect((await set('2026-01', '3', 0, finance)).status).toBe(403);
+    expect(fieldCode(await set('2026-01', '101'), 'percent')).toBe('range');
+    const twice = await Promise.all([set('2026-01', '3'), set('2026-01', '3')]);
+    expect(twice.map((r) => r.status).sort()).toEqual([200, 409]);
+    ok(await set('2026-03', '5'));
+    expect(await of('2026-02')).toMatchObject({ percent: '3', since: '2026-01', version: 0, commission: base.times('0.03').toDecimalPlaces(2).toFixed() });
+    expect((await of('2026-03')).percent).toBe('5');
+    expect((await of('2025-12')).percent).toBeNull();
+    const own = ok(await seller.get('/sales-commission?month=2026-02'));
+    expect(own).toMatchObject({ canSet: false, rows: [{ id: seller.userId, percent: '3' }] });
+    expect(ok(await finance.get('/sales-commission?month=2026-02')).rows.some((r: Json) => r.id === seller.userId)).toBe(false);
+    ok(await finance.post(`/sales-receipts/${first.id}/void`, { version: 1, reason: '录错' }));
+    expect((await of('2026-02')).items).toHaveLength(2);
   });
 
   it('退款:不能退得比收到的多,重复提交只退一笔;退清以后订单可以作废;占用的额度和对账单跟着变', async () => {

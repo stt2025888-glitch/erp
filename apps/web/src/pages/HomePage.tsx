@@ -51,7 +51,10 @@ export function HomePage() {
         <div className="home-side">
           <Approvals />
           <ReturnApprovals />
+          <OrderTodo />
+          <AtRisk />
           <SalesDue />
+          <Expiring />
           <Inquiries />
           <ToContact />
           <WaitingSamples />
@@ -188,6 +191,7 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'stock-batches') return `/stock?open=${e.entityId.split('|')[0]}`;
   if (e.entity === 'quotations' || e.entity === 'samples' || e.entity === 'inquiries' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
+  if (e.entity === 'commission-rates') return '/sales-commission';
   if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
   return `/${e.entity}`;
@@ -445,6 +449,84 @@ function Deposits() {
   );
 }
 
+/** 到日期的跟单事项 */
+function OrderTodo() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['order-tasks', 'due', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/order-tasks/due?today=${today}`),
+    enabled: can('order.view') && (can('order.edit') || can('shipment.edit')),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('task.home')} (${list.data.total})`} to="/order-tracking" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/orders?open=${r.documentId}&tab=tasks`}>
+          <TitleCell mark title={r.title} sub={`${r.code} · ${r.customerName}`} />
+          <span className="push">
+            <DaysLeft date={r.dueDate} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 快到期和已经到期的证书、合同。能改资料的人才提醒 */
+function Expiring() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['certificates', 'due', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/certificates/due?today=${today}`),
+    enabled: can('customer.edit') || can('supplier.edit') || can('product.edit'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <h2>{`${t('cert.home')} (${list.data.total})`}</h2>
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/${r.kind}?open=${r.ownerId}&tab=certificates`}>
+          <TitleCell mark title={r.title} sub={`${r.code} · ${r.ownerName}`} />
+          <span className="push">
+            <DaysLeft date={r.expiresOn} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 货可能赶不上交期的订单:到货比交期晚、采购过期了、快到交期还没安排。已经过了交期的在下面一块 */
+function AtRisk() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['list', '/sales-tracking', 'home', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales-tracking?status=RISK&pageSize=4&today=${today}`),
+    enabled: can('order.view') && can('stock.view'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('tracking.status.RISK')} (${list.data.total})`} to="/order-tracking?status=RISK" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/order-tracking?open=${r.id}`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${t(`tracking.risk.${r.risk as 'COMING_LATE'}`)}`} />
+          <span className="push">
+            <DaysLeft date={r.deliveryDate} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
 /** 快过有效期还没成交的报价、快到交期还没完成的订单。只有能处理的人和看得到的客户 */
 function SalesDue() {
   const { t } = useI18n();
@@ -606,6 +688,7 @@ function WarehouseTodo() {
   const kinds = [
     ...(can('shipment.ship') ? ([{ key: 'deliveries', path: '/deliveries', title: 'delivery.open' }] as const) : []),
     ...(can('shipment.ship') ? ([{ key: 'return-receiving', path: '/return-receiving', title: 'returnReceiving.open' }] as const) : []),
+    ...(can('stock.edit') ? ([{ key: 'sample-stock', path: '/sample-stock', title: 'sampleStock.open' }] as const) : []),
     ...(can('purchase.receive') ? ([{ key: 'receiving', path: '/purchase/receiving', title: 'receiving.open' }] as const) : []),
   ];
   const lists = useQueries({
@@ -622,7 +705,7 @@ function WarehouseTodo() {
         <Head title={`${t(k.title)} (${data.total})`} to={`/${k.key}`} />
         {data.items.map((r) => (
           <Link className="news" key={r.id} to={`/${k.key}?open=${r.id}`}>
-            <TitleCell mark title={r.customerName ?? r.supplierName} sub={`${r.code} · ${r.date ?? r.deliveryDate}`} />
+            <TitleCell mark title={r.customerName ?? r.supplierName} sub={`${r.code} · ${r.needBy ?? r.date ?? r.deliveryDate}`} />
           </Link>
         ))}
       </section>

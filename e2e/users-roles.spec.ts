@@ -85,6 +85,20 @@ test('复制业务员角色,加上查看本部门客户,连带权限自动勾选
   await shot(boss, '角色列表');
 });
 
+test('自己建的角色比预设角色少了权限时提醒,可以一次勾上', async () => {
+  await boss.getByRole('link', { name: /^业务主管/ }).click();
+  await expect(drawer(boss).getByText('管理本部门的客户,做报价和订单').first()).toBeVisible();
+  await expect(drawer(boss).getByText(/和预设角色/)).toHaveCount(0);
+  await button(boss, '编辑').click();
+  await boss.getByRole('group', { name: '样品单' }).getByLabel('查看', { exact: true }).uncheck();
+  await expect(drawer(boss).getByText(/和预设角色“业务员”比，这个角色少了 2 项权限/)).toBeVisible();
+  await shot(boss, '角色和预设对比');
+  await button(boss, '一起勾上').click();
+  await expect(drawer(boss).getByText(/和预设角色/)).toHaveCount(0);
+  await expect(boss.getByRole('group', { name: '样品单' }).getByLabel(/^新建和修改/)).toBeChecked();
+  await button(boss, '取消').click();
+});
+
 test('给用户换角色和部门,资料卡列出能用的功能', async () => {
   await boss.goto(`/users?open=${ids.bo}`);
   await button(boss, '编辑').click();

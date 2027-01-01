@@ -23,8 +23,13 @@ import { ProfitController, ProfitService } from './finance/profit.js';
 import { PricesController, PricesService } from './sales/prices.js';
 import { InquiriesController, InquiriesService } from './sales/inquiries.js';
 import { SalesFilesController, SalesFilesService } from './sales/files.js';
+import { TrackingController, TrackingService } from './sales/tracking.js';
+import { CommissionController, CommissionService } from './sales/commission.js';
+import { TasksController, TasksService } from './sales/tasks.js';
+import { SampleStockController, SampleStockService } from './sales/sample-stock.js';
 import { SamplesController, SamplesService } from './sales/samples.js';
 import { SimilarCustomersController, SimilarCustomersService } from './master/similar.js';
+import { CertificatesController, CertificatesService } from './master/certificates.js';
 import { ProductImagesController, ProductImagesService } from './master/product-images.js';
 import { FollowUpsController, FollowUpsService } from './master/follow-ups.js';
 import { MasterController } from './master/master.controller.js';
@@ -34,6 +39,7 @@ import { ProductionController, ProductionNeedsController, ProductionService } fr
 import { ScheduleController, ScheduleService } from './production/schedule.js';
 import { TraceController, TraceService } from './production/trace.js';
 import { NeedsService } from './purchase/needs.js';
+import { PurchasePricesController, PurchasePricesService } from './purchase/prices.js';
 import { PurchaseController, PurchaseService } from './purchase/purchase.js';
 import { ReceivingController, ReceivingService } from './purchase/receiving.js';
 import { QualityController, QualityService } from './quality/quality.js';
@@ -63,6 +69,11 @@ import { QueriesController } from './system/queries.js';
     InquiriesController,
     SalesFilesController,
     SamplesController,
+    SampleStockController,
+    TasksController,
+    CertificatesController,
+    CommissionController,
+    TrackingController,
     UsersController,
     RolesController,
     QueriesController,
@@ -81,6 +92,7 @@ import { QueriesController } from './system/queries.js';
     StockController,
     ReceivingController,
     PurchaseController,
+    PurchasePricesController,
     ShippingController,
     TraceController,
     ScheduleController,
@@ -108,6 +120,11 @@ import { QueriesController } from './system/queries.js';
     InquiriesService,
     SalesFilesService,
     SamplesService,
+    SampleStockService,
+    TasksService,
+    CertificatesService,
+    CommissionService,
+    TrackingService,
     AccessService,
     MasterService,
     FollowUpsService,
@@ -122,6 +139,7 @@ import { QueriesController } from './system/queries.js';
     QualityService,
     StockService,
     PurchaseService,
+    PurchasePricesService,
     ReceivingService,
     NeedsService,
     ShippingService,

@@ -406,6 +406,55 @@ test('老板设月目标,业务员在首页看到进度', async () => {
   await expect(sales.locator('.panel', { hasText: '本月销售目标' }).getByText('86%')).toBeVisible();
 });
 
+test('老板设提成比例,业务员只看到自己的', async () => {
+  await boss.goto('/sales-targets');
+  await boss.getByRole('button', { name: '业务提成' }).click();
+  await boss.getByLabel('比例（%） 陈晓').fill('2');
+  await button(boss, '保存').click();
+  await expect(boss.getByRole('row', { name: /陈晓.*51,972.*1,039\.44/ })).toBeVisible(); // 7320 × 7.1 × 2%
+  await boss.getByRole('row', { name: /陈晓/ }).getByRole('button', { name: /展开/ }).click();
+  await expect(boss.getByText('Nordwind Handels GmbH')).toBeVisible();
+  await shot(boss, '业务提成');
+  await sales.goto('/sales-commission');
+  await expect(sales.getByRole('row', { name: /陈晓.*1,039\.44/ })).toBeVisible();
+  await expect(sales.locator('tbody tr.ant-table-row')).toHaveCount(1);
+});
+
+test('跟单和同期对比', async () => {
+  await sales.goto('/orders');
+  await button(sales, '跟单').click();
+  const row = sales.getByRole('row', { name: /Nordwind/ });
+  await expect(row.getByText(/没安排/)).toBeVisible();
+  await expect(row.getByText('已收')).toBeVisible();
+  await shot(sales, '跟单');
+  await row.click();
+  await expect(drawer(sales).getByRole('columnheader', { name: '为它采购的在途' })).toBeVisible();
+  await boss.goto('/sales-stats');
+  await button(boss, '同期对比').click();
+  await expect(boss.getByRole('row', { name: /Nordwind.*173,240.*新增的/ })).toBeVisible();
+  await boss.locator('.ant-segmented').getByText('产品').click();
+  await expect(boss.getByRole('row', { name: /运动水壶/ })).toBeVisible();
+  await shot(boss, '同期对比');
+});
+
+test('客户一笔付款,系统先分给最早到期的订单', async () => {
+  await boss.goto('/receivables');
+  await button(boss, '登记收款').click();
+  const modal = boss.locator('.ant-modal');
+  const box = modal.getByRole('combobox', { name: '客户' });
+  await box.click();
+  await box.fill('Nordwind');
+  await chooseOption(boss, 'Nordwind');
+  await modal.getByLabel('客户付款金额').fill('20000');
+  await expect(modal.getByText('还有 2,920 USD 没分到订单')).toBeVisible(); // 只差 17080
+  await modal.getByLabel('客户付款金额').fill('1000');
+  await expect(modal.getByLabel(/^这次分到/)).toHaveValue('1000');
+  await modal.getByLabel('银行水单号').fill('TT-0002');
+  await shot(boss, '一笔付款分给几张订单');
+  await modal.getByRole('button', { name: '保存' }).click();
+  await expect(boss.getByText(/未收 16,080 USD/)).toBeVisible();
+});
+
 test('客户和产品资料里看到往来', async () => {
   await sales.goto('/customers');
   await sales.getByText('Nordwind Handels GmbH').first().click();

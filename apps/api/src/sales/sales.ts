@@ -31,8 +31,10 @@ import { ownerScope } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { stockTotals } from '../stock/ledger.js';
 import { lockBaseCurrency } from '../system/company.js';
-import { beforeOrderChange, checkNotShipped, receivedByOrder, releaseReservations, shippedInFull } from './follow.js';
+import { receivableRows } from './receivable.js';
+import { beforeOrderChange, checkNotShipped, openWorkOf, receivedByOrder, releaseReservations, shippedInFull } from './follow.js';
 
 // 报价单和销售订单。业务规则见 docs/sales.md,字段和金额算法在 @erp/shared 的 sales.ts
 
@@ -448,10 +450,12 @@ export class SalesService {
           })
         : [];
     const change = doc.changes.find((c) => c.status === 'PENDING');
-    if (doc.status !== 'PENDING' && !change) return { ...serialize(doc, actor), sameRef };
+    // 作废或标为完成前提醒:还有为它开的单据在进行
+    const openWork = doc.status === 'EFFECTIVE' ? await openWorkOf(this.db, doc.lines.map((l) => l.id)) : undefined;
+    if (doc.status !== 'PENDING' && !change) return { ...serialize(doc, actor), sameRef, openWork };
     // 提交之后可能又有别的订单生效,所以给审批人看的是现在的额度占用
     const content = change ? (change.content as unknown as Content) : contentOf(doc);
-    return { ...serialize(doc, actor), sameRef, credit: await this.creditUse(this.db, id, content) };
+    return { ...serialize(doc, actor), sameRef, openWork, credit: await this.creditUse(this.db, id, content), overdue: await this.overdue(this.db, doc.customerId, 0) };
   }
 
   /** 按产品现在的装箱资料估算箱数、体积和重量,每一行不满一箱也算一箱。只是方便订舱询价,不存进单据 */
@@ -597,7 +601,15 @@ export class SalesService {
       code: r.document.code,
       date: dayOf(r.document.date),
     }));
-    return { last, itemNos, standard };
+    const usable = can(actor.permissions, 'stock.view') ? await stockTotals(this.db, productIds) : new Map<string, never>();
+    // 正在改的订单自己留的货不用减
+    const stock = can(actor.permissions, 'stock.view')
+      ? productIds.map((productId) => {
+          const t = usable.get(productId);
+          return { productId, available: t ? Prisma.Decimal.max(new Prisma.Decimal(t.usable).minus(t.reserved), 0).toFixed() : '0' };
+        })
+      : [];
+    return { last, itemNos, standard, stock };
   }
 
   // ───────────── 草稿 ─────────────
@@ -1141,7 +1153,7 @@ export class SalesService {
     const sameCredit =
       before !== null && before.paymentTermId === c.paymentTermId && compareDecimal(c.total, before.total) <= 0;
     const reasons: ApprovalReason[] = [];
-    const { minMarginPercent } = await tx.salesSetting.findUniqueOrThrow({ where: { id: 1 } });
+    const { minMarginPercent, overdueDays } = await tx.salesSetting.findUniqueOrThrow({ where: { id: 1 } });
     if (
       !samePricing &&
       minMarginPercent !== null &&
@@ -1165,7 +1177,16 @@ export class SalesService {
     // 单价很小时,金额四舍五入后也可能是 0
     if (!samePricing && (c.lines.some((l) => isZero(l.amount)) || c.discount === c.goodsAmount)) reasons.push('ZERO_PRICE');
     if (kind === 'orders' && !sameCredit && (await this.creditUse(tx, id, c))?.over) reasons.push('CREDIT');
+    if (kind === 'orders' && !sameCredit && overdueDays !== null && (await this.overdue(tx, c.customerId, overdueDays)).length) reasons.push('OVERDUE');
     return reasons;
+  }
+
+  /** 这个客户已经过期 days 天以上还没付的钱,每种币种一行 */
+  private async overdue(tx: Db | Tx, customerId: string, days: number) {
+    const since = dayOf(new Date(Date.now() - days * 86_400_000))!;
+    return tx.$queryRaw<{ currencyCode: string; amount: string }[]>`
+      SELECT "currencyCode", trim_scale(sum(overdue))::text AS amount
+      FROM (${await receivableRows(tx, Prisma.sql`true`, { customerId }, since)}) r WHERE overdue > 0 GROUP BY 1 ORDER BY 1`;
   }
 
   /** 客户现在占用了多少信用额度。调用前要先确认看得到这个客户 */
@@ -1176,7 +1197,7 @@ export class SalesService {
   }
 
   /**
-   * 这个客户已生效、未完成的订单加上这一张,占用了多少信用额度。没设额度返回 null,缺少汇率时 used 是 null。
+   * 这个客户别的订单还欠的钱加上这一张,占用了多少信用额度。没设额度返回 null,缺少汇率时 used 是 null。
    * 用结果决定能不能生效时,调用前要先锁住客户。
    */
   private async creditUse(
@@ -1187,25 +1208,21 @@ export class SalesService {
     const customer = await tx.customer.findUniqueOrThrow({ where: { id: c.customerId } });
     if (customer.creditLimit === null) return null;
     const credit = { limit: customer.creditLimit.toFixed(), currencyCode: customer.currencyCode };
-    const open = await tx.salesDocument.findMany({
-      where: { kind: 'ORDER', status: 'EFFECTIVE', customerId: c.customerId, id: { not: id } },
-      select: { id: true, currencyCode: true, total: true, baseTotal: true },
-    });
     const D = Prisma.Decimal;
-    const paid = await receivedByOrder(tx, [id, ...open.map((o) => o.id)]);
-    const credits = await tx.customerReturnLine.groupBy({
-      by: ['orderId'],
-      where: { return: { status: 'DONE', replace: false }, orderId: { in: [id, ...open.map((o) => o.id)] } },
+    // 别的订单占用的是客户还欠的钱。已完成的订单只有真的出过货、还没收齐才算,以前没有发货记录的老订单完成后就不占用
+    const open = await tx.$queryRaw<{ currencyCode: string; total: Prisma.Decimal; baseTotal: Prisma.Decimal }[]>`
+      SELECT "currencyCode", outstanding AS total, outstanding * rate AS "baseTotal"
+      FROM (${await receivableRows(tx, Prisma.sql`true`, { customerId: c.customerId }, dayOf(new Date())!)}) r
+      WHERE id <> ${id}::uuid AND outstanding > 0 AND (status = 'EFFECTIVE' OR "shippedOn" IS NOT NULL)`;
+    const own = await tx.customerReturnLine.aggregate({
+      where: { return: { status: 'DONE', replace: false }, orderId: id },
       _sum: { credit: true },
     });
-    // 占用的是还没收到的部分,减掉退货和扣款。本位币金额按没收的比例算
-    const orders = [...open, { id, currencyCode: c.currencyCode, total: c.total, baseTotal: c.baseTotal }].map((o) => {
-      const settled = new D(paid.get(o.id) ?? 0).plus(credits.find((c) => c.orderId === o.id)?._sum.credit ?? 0);
-      const total = new D(o.total);
-      if (settled.isZero()) return { currencyCode: o.currencyCode, total, baseTotal: new D(o.baseTotal!) };
-      const left = D.max(0, total.minus(settled));
-      return { currencyCode: o.currencyCode, total: left, baseTotal: total.isZero() ? left : left.times(o.baseTotal!).div(total) };
-    });
+    // 这一张可能正在变更,按改后的金额减掉已经收到的和退货扣款;本位币金额按没收的比例算
+    const settled = ((await receivedByOrder(tx, [id])).get(id) ?? new D(0)).plus(own._sum.credit ?? 0);
+    const total = new D(c.total);
+    const left = D.max(0, total.minus(settled));
+    const orders = [...open, { currencyCode: c.currencyCode, total: left, baseTotal: total.isZero() ? left : left.times(c.baseTotal!).div(total) }];
     // 和额度同币种的直接加,其他的用本位币换算
     let rate = '1';
     if (orders.some((o) => o.currencyCode !== customer.currencyCode)) {

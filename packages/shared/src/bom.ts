@@ -116,6 +116,11 @@ export function requiredQuantity(p: {
   return fromInteger((numerator + denominator - 1n) / denominator, p.decimals);
 }
 
+/** 结果可以是负数,前面带负号 */
+export const subtractDecimal = (a: string, b: string) => {
+  const difference = toInteger(a, SCALE) - toInteger(b, SCALE);
+  return difference < 0n ? `-${fromInteger(-difference, SCALE)}` : fromInteger(difference, SCALE);
+};
 export const addDecimal = (a: string, b: string) => fromInteger(toInteger(a, SCALE) + toInteger(b, SCALE), SCALE);
 
 export interface BomProduct {
@@ -147,6 +152,11 @@ export interface BomNode {
 export interface BomTotal {
   product: BomProduct;
   required: string;
+  /** 仓库里没有留给订单的合格品和采购在途。没有查看库存的权限时没有 */
+  available?: string;
+  incoming?: string;
+  /** 减去库存还差多少,够用是 0 */
+  short?: string;
   unitCode: string;
   missingBom: boolean;
 }

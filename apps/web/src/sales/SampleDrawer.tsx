@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
-import { App, AutoComplete, Button, Col, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Row as GridRow, Skeleton, Tabs } from 'antd';
+import { Alert, App, AutoComplete, Button, Col, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Row as GridRow, Skeleton, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { SAMPLE_PAYERS, SAMPLE_RESULTS, sampleFeedbackSchema, sampleSchema, sampleSentSchema, type AuditEntry, type BomProduct } from '@erp/shared';
+import { compareDecimal, SAMPLE_PAYERS, SAMPLE_RESULTS, sampleFeedbackSchema, sampleSchema, sampleSentSchema, type AuditEntry, type BomProduct } from '@erp/shared';
 import { api, newId, useCan, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { ProductSelect } from '../bom/ProductSelect';
@@ -365,7 +365,10 @@ function SampleView({ row, onOpen }: { row: Row; onOpen: (id: string) => void })
               <b>{x.name}</b>
               <small>{[x.productCode, x.spec, x.remark].filter(Boolean).join(' · ')}</small>
             </span>
-            <span className="push num">{`${grouped(x.quantity)} ${x.unitCode}`}</span>
+            <span className="push num">
+              {`${grouped(x.quantity)} ${x.unitCode}`}
+              {Number(row.taken[x.id] ?? 0) > 0 && <small className="muted block">{t('sampleStock.taken', { n: grouped(row.taken[x.id]) })}</small>}
+            </span>
           </div>
         ))}
       </section>
@@ -432,6 +435,9 @@ function StepModal({ step, row, onClose }: { step: Step; row: Row; onClose: () =
         {step === 'send' ? (
           <>
             <p className="muted">{t('sample.sendHint')}</p>
+            {row.status === 'PREPARING' && row.items.some((x: Row) => x.productId && compareDecimal(row.taken[x.id] ?? '0', x.quantity) < 0) && (
+              <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('sampleStock.notTaken')} />
+            )}
             <DateItem name="sentDate" label="f.sentDate" required />
             <Form.Item name="courier" label={t('f.courier')} required>
               <AutoComplete options={COURIERS.map((value) => ({ value }))} />

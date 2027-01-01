@@ -3,7 +3,7 @@ import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { Button, DatePicker, Input, Result, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { SALES_PERMISSION, SALES_STATUSES, type SalesKind } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
 import { ExportButton } from '../ExportButton';
@@ -17,7 +17,8 @@ const PAGE_SIZE = 20;
 /** 报价单和销售订单共用的列表。搜索条件和打开的单据都记在网址里 */
 export function SalesPage({ kind }: { kind: SalesKind }) {
   const { t } = useI18n();
-  const canEdit = useCan()(`${SALES_PERMISSION[kind]}.edit`);
+  const can = useCan();
+  const canEdit = can(`${SALES_PERMISSION[kind]}.edit`);
   const [params, setParams] = useSearchParams();
   const query = useMemo(() => {
     const q = new URLSearchParams(params);
@@ -59,6 +60,11 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
   return (
     <>
       <PageHead title={t(kind)} note={list.data && t('ui.total', { n: list.data.total })}>
+        {kind === 'orders' && can('stock.view') && (
+          <Link to="/order-tracking">
+            <Button>{t('order-tracking')}</Button>
+          </Link>
+        )}
         <ExportButton name={kind} query={query} />
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>

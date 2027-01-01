@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Post, Query } from '@nestjs/common';
-import { day, hasScale, id as idField, RECEIVABLE_FILTERS, receiptSchema, refundSchema, text } from '@erp/shared';
+import { day, hasScale, id as idField, RECEIVABLE_FILTERS, receiptBatchSchema, receiptSchema, refundSchema, text } from '@erp/shared';
 import { z } from 'zod';
 import { diff, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
@@ -10,7 +10,8 @@ import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } fr
 import { Prisma, type SalesReceipt, type SalesRefund } from '../generated/prisma/client.js';
 import { checkOpenDate } from '../stock/ledger.js';
 import { agingOf } from '../finance/aging.js';
-import { receivedByOrder, shippedInFull } from './follow.js';
+import { receivedByOrder } from './follow.js';
+import { RECEIVABLE_COLUMNS, receivableRows, shippedOf, type Receivable } from './receivable.js';
 import { SalesService } from './sales.js';
 
 // 订单的收款、退款和应收款。登记后不能改,录错了作废重录。规则见 docs/sales.md
@@ -40,32 +41,6 @@ const serialize = <R extends SalesReceipt | SalesRefund>({ createdById: _, ...r 
   rate: r.rate.toFixed(),
   baseAmount: r.baseAmount.toFixed(),
 });
-
-interface Receivable {
-  id: string;
-  code: string;
-  status: string;
-  date: string;
-  deliveryDate: string | null;
-  customerName: string;
-  ownerName: string;
-  currencyCode: string;
-  /** 订单金额 */
-  total: string;
-  /** 应收:货出够或订单完成以后按实际出货的发票算,之前按订单金额 */
-  payable: string;
-  deposit: string;
-  received: string;
-  refunded: string;
-  /** 退货和扣款 */
-  credited: string;
-  outstanding: string;
-  /** 按付款条件最早一笔还没付的到期日;还没出货就没有 */
-  dueDate: string | null;
-  /** 已经过期的金额 */
-  overdue: string;
-  lastDate: string | null;
-}
 
 /** 一笔将来要收或要付的钱 */
 export interface PlannedMoney {
@@ -98,20 +73,6 @@ interface OpenOrder {
   parts: { due: string; reached: string }[] | null;
 }
 
-const RECEIVABLE_COLUMNS = Prisma.sql`
-  id, code, status, date::text, "deliveryDate"::text, "customerName", "ownerName", "currencyCode", "lastDate"::text, "dueDate"::text,
-  trim_scale(total)::text AS total, trim_scale(payable)::text AS payable, trim_scale(deposit)::text AS deposit,
-  trim_scale(received)::text AS received, trim_scale(refunded)::text AS refunded, trim_scale(credited)::text AS credited,
-  trim_scale(outstanding)::text AS outstanding, trim_scale(overdue)::text AS overdue`;
-
-/** 一张订单每次出货的发票金额和到期日。费用和折扣按货款分摊到每一行;整张都是 0 元时按行数平分 */
-const shippedOf = (o: Prisma.Sql) => Prisma.sql`
-  SELECT s.id, s."shippedOn",
-    CASE ${o}.trigger WHEN 'BL_DATE' THEN coalesce(s.etd, s."shippedOn") WHEN 'DELIVERY' THEN coalesce(s.eta, s."shippedOn") ELSE s."shippedOn" END + ${o}.days AS due,
-    round(sum(l.amount + (s.total - s."goodsAmount") * CASE WHEN s."goodsAmount" = 0
-      THEN 1.0 / (SELECT count(*) FROM "ShipmentLine" z WHERE z."shipmentId" = s.id) ELSE l.amount / s."goodsAmount" END), ${o}.decimals) AS amount
-  FROM "ShipmentLine" l JOIN "Shipment" s ON s.id = l."shipmentId" AND s.status = 'SHIPPED'
-  WHERE l."orderId" = ${o}.id GROUP BY s.id`;
 
 @Injectable()
 export class ReceiptsService {
@@ -126,7 +87,7 @@ export class ReceiptsService {
     const items = await this.db.salesReceipt.findMany({ where: { documentId: orderId }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] });
     const refunds = await this.db.salesRefund.findMany({ where: { documentId: orderId }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] });
     const [r] = await this.db.$queryRaw<Receivable[]>`
-      SELECT ${RECEIVABLE_COLUMNS} FROM (${await this.rows(actor, { orderId }, dayOf(new Date()))}) y`;
+      SELECT ${RECEIVABLE_COLUMNS} FROM (${await receivableRows(this.db, this.scope(actor), { orderId }, dayOf(new Date()))}) y`;
     const { total, payable, deposit, received, refunded, credited, outstanding, dueDate, overdue } = r ?? {
       // 草稿和作废的订单不在应收里
       total: order.total.toFixed(), payable: order.total.toFixed(), deposit: '0', received: '0', refunded: '0', credited: '0', outstanding: '0', dueDate: null, overdue: '0',
@@ -140,19 +101,26 @@ export class ReceiptsService {
             OR: references.map((v) => ({ reference: { equals: v, mode: 'insensitive' as const } })),
             document: { customer: ownerScope(actor, 'customer') },
           },
-          select: { id: true, reference: true, document: { select: { code: true } } },
+          select: { id: true, reference: true, createdAt: true, document: { select: { code: true } } },
           orderBy: { createdAt: 'asc' },
         })
       : [];
-    const sameReference = (r: (typeof items)[number]) =>
+    // 一笔钱分给几张订单时是同一刻登记的,那不是重复
+    const sameReference = (r: (typeof items)[number], split: boolean) =>
       r.status === 'VALID' && r.reference
-        ? [...new Set(same.filter((x) => x.id !== r.id && x.reference.toLowerCase() === r.reference.toLowerCase()).map((x) => x.document.code))]
+        ? [
+            ...new Set(
+              same
+                .filter((x) => x.id !== r.id && x.reference.toLowerCase() === r.reference.toLowerCase() && (x.createdAt.getTime() === r.createdAt.getTime()) === split)
+                .map((x) => x.document.code),
+            ),
+          ]
         : [];
     return {
       currencyCode: order.currencyCode,
       depositPercent: (order.paymentTerm as { depositPercent?: string } | null)?.depositPercent ?? '0',
       total, payable, deposit, received, refunded, credited, outstanding, dueDate, overdue,
-      items: items.map((r) => ({ ...serialize(r), sameReference: sameReference(r) })),
+      items: items.map((r) => ({ ...serialize(r), sameReference: sameReference(r, false), splitWith: sameReference(r, true) })),
       refunds: refunds.map((r) => serialize(r)),
     };
   }
@@ -182,59 +150,119 @@ export class ReceiptsService {
         const created = await alreadyCreated(tx);
         if (created) return created;
         await checkOpenDate(tx, input.date);
-        const order = await this.sales.find(tx, actor, 'orders', documentId);
-        if (!['EFFECTIVE', 'DONE'].includes(order.status)) throw new AppError(422, 'salesStatus');
-        for (const field of ['amount', 'bankFee'] as const) {
-          if (!hasScale(input[field], order.currencyDecimals)) throw fieldError(field, 'scale');
-        }
-        const received = (await receivedByOrder(tx, [documentId])).get(documentId) ?? new D(0);
-        if (type === 'refund') {
-          if (received.lessThan(input.amount)) throw fieldError('amount', 'refundTooMuch');
-        } else {
-          // 溢短装以内允许多收,再多就是录错了
-          const most = order.total.times(order.tolerancePercent.div(100).plus(1));
-          if (received.plus(input.amount).greaterThan(most)) throw fieldError('amount', 'receiptTooMuch');
-        }
-        const bank = input.bankAccountId ? await tx.companyBankAccount.findUnique({ where: { id: input.bankAccountId } }) : null;
-        if (input.bankAccountId && !bank) throw fieldError('bankAccountId', 'reference');
-        if (bank && !bank.active) throw fieldError('bankAccountId', 'referenceInactive');
-        const { rate } = await this.sales.findRate(tx, order.currencyCode, order.baseCurrencyCode, input.date);
-        if (rate === null) throw fieldError('date', 'rateMissing');
-        const base = await tx.currency.findUniqueOrThrow({ where: { code: order.baseCurrencyCode } });
-        const data = {
-          id,
-          documentId,
-          date: new Date(`${input.date}T00:00:00Z`),
-          currencyCode: order.currencyCode,
-          amount: input.amount,
-          bankFee: input.bankFee,
-          baseCurrencyCode: order.baseCurrencyCode,
-          rate,
-          baseAmount: new D(input.amount).times(rate).toDecimalPlaces(base.decimals),
-          bankAccountId: input.bankAccountId,
-          bank: bank ? `${bank.code} ${bank.bankName}` : '',
-          reference: input.reference,
-          createdById: actor.id,
-          createdByName: actor.name,
-        };
-        const row =
-          type === 'receipt'
-            ? await tx.salesReceipt.create({ data: { ...data, remark: input.remark } })
-            : await tx.salesRefund.create({ data: { ...data, reason: input.reason } });
-        await writeAudit(tx, actor, {
-          entity: 'orders',
-          entityId: documentId,
-          label: `${order.code} ${order.customerName}`,
-          action: type === 'receipt' ? 'RECEIPT' : 'REFUND',
-          changes: diff(null, this.describe(row)),
-        });
-        return serialize(row);
+        return this.write(tx, actor, type, id, documentId, input);
       });
     } catch (e) {
       const row = isUniqueViolation(e) ? await alreadyCreated(this.db) : null;
       if (row) return row;
       throw e;
     }
+  }
+
+  /** 客户一笔钱付几张订单:每张各登记一笔收款,要么全部成功,要么都不登记 */
+  async split(actor: Actor, body: unknown) {
+    const { lines, customerId, amount, bankFee, ...input } = parse(receiptBatchSchema, body);
+    const ids = lines.map((l) => l.id);
+    const alreadyCreated = async (client: Db | Tx) => {
+      const rows = await client.salesReceipt.findMany({ where: { id: { in: ids } } });
+      if (rows.some((r) => r.createdById !== actor.id || r.documentId !== lines.find((l) => l.id === r.id)!.documentId)) throw conflict();
+      if (rows.length > 0 && rows.length < ids.length) throw conflict();
+      return rows.length > 0 && rows.map((r) => serialize(r));
+    };
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const orders: Awaited<ReturnType<SalesService['find']>>[] = [];
+        for (const l of lines) orders.push(await this.sales.find(tx, actor, 'orders', l.documentId));
+        const wrong = orders.findIndex((o) => o.customerId !== customerId || o.currencyCode !== orders[0]!.currencyCode);
+        if (wrong >= 0) throw fieldError(`lines.${wrong}.documentId`, 'receiptMixed');
+        await this.sales.lockCustomer(tx, customerId);
+        const created = await alreadyCreated(tx);
+        if (created) return created;
+        await checkOpenDate(tx, input.date);
+        if (!hasScale(bankFee, orders[0]!.currencyDecimals)) throw fieldError('bankFee', 'scale');
+        const createdAt = new Date();
+        // 手续费按金额分摊。算累计再相减,加起来正好等于总数,也不会出现负数
+        const feeUpTo = (sum: D) => new D(bankFee).times(sum).div(amount).toDecimalPlaces(orders[0]!.currencyDecimals);
+        let sum = new D(0);
+        const rows = [];
+        for (const [i, l] of lines.entries()) {
+          const before = feeUpTo(sum);
+          sum = sum.plus(l.amount);
+          const fee = feeUpTo(sum).minus(before).toFixed();
+          try {
+            rows.push(await this.write(tx, actor, 'receipt', l.id, l.documentId, { ...input, amount: l.amount, bankFee: fee, reason: '' }, createdAt));
+          } catch (e) {
+            if (e instanceof AppError && e.fields?.[0]?.path === 'amount') throw fieldError(`lines.${i}.amount`, e.fields[0].code);
+            throw e;
+          }
+        }
+        return rows;
+      });
+    } catch (e) {
+      const rows = isUniqueViolation(e) ? await alreadyCreated(this.db) : false;
+      if (rows) return rows;
+      throw e;
+    }
+  }
+
+  /** 登记一笔。调用前要先锁住客户、检查锁账日期 */
+  private async write(
+    tx: Tx,
+    actor: Actor,
+    type: 'receipt' | 'refund',
+    id: string,
+    documentId: string,
+    input: { date: string; amount: string; bankFee: string; bankAccountId: string | null; reference: string; remark: string; reason: string },
+    createdAt = new Date(),
+  ) {
+    const order = await this.sales.find(tx, actor, 'orders', documentId);
+    if (!['EFFECTIVE', 'DONE'].includes(order.status)) throw new AppError(422, 'salesStatus');
+    for (const field of ['amount', 'bankFee'] as const) {
+      if (!hasScale(input[field], order.currencyDecimals)) throw fieldError(field, 'scale');
+    }
+    const received = (await receivedByOrder(tx, [documentId])).get(documentId) ?? new D(0);
+    if (type === 'refund') {
+      if (received.lessThan(input.amount)) throw fieldError('amount', 'refundTooMuch');
+    } else {
+      // 溢短装以内允许多收,再多就是录错了
+      const most = order.total.times(order.tolerancePercent.div(100).plus(1));
+      if (received.plus(input.amount).greaterThan(most)) throw fieldError('amount', 'receiptTooMuch');
+    }
+    const bank = input.bankAccountId ? await tx.companyBankAccount.findUnique({ where: { id: input.bankAccountId } }) : null;
+    if (input.bankAccountId && !bank) throw fieldError('bankAccountId', 'reference');
+    if (bank && !bank.active) throw fieldError('bankAccountId', 'referenceInactive');
+    const { rate } = await this.sales.findRate(tx, order.currencyCode, order.baseCurrencyCode, input.date);
+    if (rate === null) throw fieldError('date', 'rateMissing');
+    const base = await tx.currency.findUniqueOrThrow({ where: { code: order.baseCurrencyCode } });
+    const data = {
+      id,
+      documentId,
+      date: new Date(`${input.date}T00:00:00Z`),
+      currencyCode: order.currencyCode,
+      amount: input.amount,
+      bankFee: input.bankFee,
+      baseCurrencyCode: order.baseCurrencyCode,
+      rate,
+      baseAmount: new D(input.amount).times(rate).toDecimalPlaces(base.decimals),
+      bankAccountId: input.bankAccountId,
+      bank: bank ? `${bank.code} ${bank.bankName}` : '',
+      reference: input.reference,
+      createdAt,
+      createdById: actor.id,
+      createdByName: actor.name,
+    };
+    const row =
+      type === 'receipt'
+        ? await tx.salesReceipt.create({ data: { ...data, remark: input.remark } })
+        : await tx.salesRefund.create({ data: { ...data, reason: input.reason } });
+    await writeAudit(tx, actor, {
+      entity: 'orders',
+      entityId: documentId,
+      label: `${order.code} ${order.customerName}`,
+      action: type === 'receipt' ? 'RECEIPT' : 'REFUND',
+      changes: diff(null, this.describe(row)),
+    });
+    return serialize(row);
   }
 
   async void(actor: Actor, type: 'receipt' | 'refund', id: string, body: unknown) {
@@ -270,7 +298,7 @@ export class ReceiptsService {
   /** 应收款:每张生效或完成的订单应收、已收、未收,以及各币种合计。take 给导出用:不分页,从头取这么多条 */
   async receivables(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, q, status, customerId, today } = parse(listQuery, query);
-    const rows = Prisma.sql`SELECT * FROM (${await this.rows(actor, { customerId, q }, today)}) x WHERE ${{
+    const rows = Prisma.sql`SELECT * FROM (${await receivableRows(this.db, this.scope(actor), { customerId, q }, today)}) x WHERE ${{
       OPEN: Prisma.sql`outstanding > 0`,
       OVERDUE: Prisma.sql`overdue > 0`,
       DEPOSIT: Prisma.sql`received < deposit`,
@@ -289,6 +317,10 @@ export class ReceiptsService {
     return { items, total: count!.total, totals };
   }
 
+  private scope(actor: Actor) {
+    return ownerScopeSql(actor, 'customer', Prisma.sql`u`);
+  }
+
   /**
    * 还没收的钱,一笔一笔分开:定金(DEPOSIT)、已经出货按付款条件到期的(DUE)、还没出货按交期估计的(EXPECTED)。
    * 加起来等于应收款页面上的未收金额。收付款计划和账龄用它
@@ -297,7 +329,7 @@ export class ReceiptsService {
     const rows = await this.db.$queryRaw<OpenOrder[]>`
       SELECT p.id, p.code, p."customerId", p."customerName", p."ownerName", p."customerRef", p."currencyCode", p.date::text, p."deliveryDate"::text, p.days, p.deposit, p.payable + p.replaced AS reach,
         p.received + p.credited + p.replaced AS covered, t.parts
-      FROM (${await this.rows(actor, { customerId }, today)}) p
+      FROM (${await receivableRows(this.db, this.scope(actor), { customerId }, today)}) p
       LEFT JOIN LATERAL (
         SELECT json_agg(json_build_object('due', due::text, 'reached', reached::text) ORDER BY due, id) AS parts FROM (
           SELECT id, due, least(greatest(sum(amount) OVER w, round(p.deposit + (1 - p.share) * sum(amount) OVER w, p.decimals)), p.payable + p.replaced) AS reached
@@ -323,55 +355,6 @@ export class ReceiptsService {
     });
   }
 
-  /**
-   * 每张订单一行。到期日按付款条件从实际出货算起:先算每次出货后一共该付到多少(定金全额加上已出部分的余款),
-   * 再看收到的钱(加上退货和扣款)付到了哪一次。
-   */
-  private async rows(actor: Actor, filter: { customerId?: string; orderId?: string; q?: string }, today: string) {
-    const like = `%${(filter.q ?? '').replace(/[\\%_]/g, '\\$&')}%`;
-    const full = await shippedInFull(this.db);
-    return Prisma.sql`
-      SELECT p.*, p.payable - p.received - p.credited AS outstanding, t."dueDate", greatest(coalesce(t.overdue, 0), 0) AS overdue
-      FROM (
-        SELECT o.*, CASE
-            WHEN b.billed IS NULL THEN o.total
-            WHEN o.status = 'DONE' OR o.id = ANY(${full}::uuid[]) THEN b.billed - o.replaced
-            ELSE greatest(o.total, b.billed - o.replaced) END AS payable, b."shippedOn"
-        FROM (
-          SELECT d.id, d.code, d.status, d.date, d."deliveryDate", d."customerId", d."customerRef", d."customerName", u.name AS "ownerName", d."currencyCode", d."currencyDecimals" AS decimals,
-                 d.total, d.rate, coalesce(r.received, 0) AS received, coalesce(r.refunded, 0) AS refunded, r."lastDate",
-                 coalesce(k.credited, 0) AS credited, coalesce(k.replaced, 0) AS replaced,
-                 coalesce((d."paymentTerm"->>'depositPercent')::numeric, 0) / 100 AS share,
-                 round(d.total * coalesce((d."paymentTerm"->>'depositPercent')::numeric, 0) / 100, d."currencyDecimals") AS deposit,
-                 d."paymentTerm"->>'balanceTrigger' AS trigger, coalesce((d."paymentTerm"->>'balanceDays')::int, 0) AS days
-          FROM "SalesDocument" d
-          JOIN "Customer" c ON c.id = d."customerId"
-          JOIN "User" u ON u.id = c."ownerId"
-          LEFT JOIN (
-            SELECT "documentId", sum(amount) AS received, -coalesce(sum(amount) FILTER (WHERE amount < 0), 0) AS refunded, max(date) FILTER (WHERE amount > 0) AS "lastDate"
-            FROM (
-              SELECT "documentId", amount, date FROM "SalesReceipt" WHERE status = 'VALID'
-              UNION ALL SELECT "documentId", -amount, date FROM "SalesRefund" WHERE status = 'VALID'
-            ) m GROUP BY 1
-          ) r ON r."documentId" = d.id
-          LEFT JOIN (
-            SELECT l."orderId", sum(l.credit) FILTER (WHERE NOT p.replace) AS credited, sum(l.credit) FILTER (WHERE p.replace) AS replaced
-            FROM "CustomerReturnLine" l JOIN "CustomerReturn" p ON p.id = l."returnId" WHERE p.status = 'DONE' GROUP BY 1
-          ) k ON k."orderId" = d.id
-          WHERE d.kind = 'ORDER' AND d.status IN ('EFFECTIVE', 'DONE') AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
-            ${filter.orderId ? Prisma.sql`AND d.id = ${filter.orderId}::uuid` : Prisma.empty}
-            ${filter.customerId ? Prisma.sql`AND d."customerId" = ${filter.customerId}::uuid` : Prisma.empty}
-            ${filter.q ? Prisma.sql`AND (d.code ILIKE ${like} OR d."customerName" ILIKE ${like} OR d."customerCode" ILIKE ${like} OR d."customerRef" ILIKE ${like})` : Prisma.empty}
-        ) o LEFT JOIN LATERAL (SELECT sum(amount) AS billed, max("shippedOn") AS "shippedOn" FROM (${shippedOf(Prisma.sql`o`)}) z) b ON true
-      ) p LEFT JOIN LATERAL (
-        SELECT min(due) FILTER (WHERE reached > p.received + p.credited + p.replaced) AS "dueDate",
-               max(reached) FILTER (WHERE due < ${today}::date) - p.received - p.credited - p.replaced AS overdue
-        FROM (
-          SELECT due, least(greatest(sum(amount) OVER w, round(p.deposit + (1 - p.share) * sum(amount) OVER w, p.decimals)), p.payable + p.replaced) AS reached
-          FROM (${shippedOf(Prisma.sql`p`)}) z WINDOW w AS (ORDER BY due, id)
-        ) y
-      ) t ON true`;
-  }
 
   /** 一个客户过期没付的每一笔 */
   async overdue(actor: Actor, customerId: string, today: string) {
@@ -392,6 +375,7 @@ export class ReceiptsService {
       })),
     };
   }
+
 
   /** 客户资料上显示的:各币种还没收多少,信用额度占用多少 */
   async balance(actor: Actor, customerId: string) {
@@ -440,7 +424,7 @@ export class ReceiptsService {
       }),
       // 实际出货的发票和订单金额不一样的(溢短装、另加的运费),补一行差额
       this.db.$queryRaw<{ code: string; shippedOn: Date; adjust: D }[]>`
-        SELECT code, "shippedOn", payable - total AS adjust FROM (${await this.rows(actor, { customerId }, to)}) y
+        SELECT code, "shippedOn", payable - total AS adjust FROM (${await receivableRows(this.db, this.scope(actor), { customerId }, to)}) y
         WHERE payable <> total AND "shippedOn" <= ${to}::date AND date <= ${to}::date`,
     ]);
     const turn = (e: { debit: D | null; refund: boolean }) => (e.refund ? 2 : e.debit === null ? 1 : 0);
@@ -539,6 +523,7 @@ export class ReceiptsController {
     return this.receipts.overdue(actor, id, today);
   }
 
+
   @Need('order.view', 'customer.view')
   @Get('balance/:id')
   balance(@CurrentActor() actor: Actor, @Param('id') id: string) {
@@ -555,6 +540,12 @@ export class ReceiptsController {
   @Post()
   create(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.receipts.create(actor, body);
+  }
+
+  @Need('order.receipt')
+  @Post('split')
+  split(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    return this.receipts.split(actor, body);
   }
 
   @Need('order.receipt')

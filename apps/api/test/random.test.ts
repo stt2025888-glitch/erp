@@ -53,7 +53,8 @@ it(`随机操作以后,库存、成本、发货、收付款和利润都对得上
   const orders: Json[] = [];
   const purchases: Json[] = [];
   for (let i = 0; i < 4; i++) {
-    const c = await boss.make('customers', customer(meId, { tradeTerm: 'FOB', paymentTermId: term }));
+    // 最后两张是同一个客户的,可以一笔钱一起付
+    const c = i === 3 ? { id: orders[2]!.customerId } : await boss.make('customers', customer(meId, { tradeTerm: 'FOB', paymentTermId: term }));
     const id = randomUUID();
     await ok(
       boss.post('/sales/orders', {
@@ -71,6 +72,10 @@ it(`随机操作以后,库存、成本、发货、收付款和利润都对得上
     );
     purchases.push(await ok(boss.post(`/purchase/orders/${po}/status`, { version: 1, action: 'SUBMIT' })));
   }
+
+  const sample: Json = { id: randomUUID(), date: today, customerId: orders[0]!.customerId, samplePayer: 'SELLER', freightPayer: 'SELLER' };
+  sample.items = goods.map((p) => ({ id: randomUUID(), productId: p.id, name: '', quantity: '15', unitCode: p.unitCode }));
+  await ok(boss.post('/samples', sample));
 
   const counts: Record<string, [done: number, refused: number]> = {};
   const crashes: string[] = [];
@@ -160,6 +165,18 @@ it(`随机操作以后,库存、成本、发货、收付款和利润都对得上
       collect: async () => {
         const made = await send('收款', '/sales-receipts', { id: randomUUID(), documentId: pick(orders).id, date: today, amount: (random() * 200).toFixed(2), bankFee: '1.1' });
         if (made) receipts.push(made.id);
+      },
+      collectSplit: async () => {
+        const amounts = [Number(upTo(60)), Number(upTo(60))];
+        const lines = amounts.map((amount, i) => ({ id: randomUUID(), documentId: orders[2 + i]!.id, amount: String(amount) }));
+        const body = { customerId: orders[2]!.customerId, date: today, amount: String(amounts[0]! + amounts[1]!), bankFee: '0.07', lines: random() < 0.5 ? lines : lines.reverse() };
+        if (await send('一笔付两张', '/sales-receipts/split', body)) receipts.push(...lines.map((l) => l.id));
+      },
+      takeSample: async () => {
+        const item = pick(sample.items as Json[]);
+        const p = goods.find((g) => g.id === item.productId)!;
+        const id = randomUUID();
+        if (await send('领样品', `/sample-stock/${sample.id}/take`, { id, date: today, lines: [{ lineId: item.id, locationId: pick(shelves), batchNo: batch(p), quantity: upTo(8) }] })) documents.push(id);
       },
       refund: async () => {
         const made = await send('退款', '/sales-receipts/refunds', { id: randomUUID(), documentId: pick(orders).id, date: today, amount: (random() * 60).toFixed(2), reason: '随机' });
@@ -259,6 +276,10 @@ it(`随机操作以后,库存、成本、发货、收付款和利润都对得上
     '退回来的、补发的都不超过出的,扣的钱不超过货款', // 只扣钱的不算退货数量:同一批货可以先打折,后来再退
     `SELECT r."shipmentLineId" FROM "CustomerReturnLine" r JOIN "CustomerReturn" c ON c.id = r."returnId" AND c.status <> 'VOID' JOIN "ShipmentLine" l ON l.id = r."shipmentLineId" GROUP BY 1, l.quantity, l.amount
      HAVING sum(r.quantity) FILTER (WHERE c."goodsBack") > l.quantity OR sum(r.quantity) FILTER (WHERE c.replace) > l.quantity OR sum(r.credit) > l.amount`,
+  );
+  await none(
+    '领的样品不超过样品单上的,冲回以后不是负数',
+    `SELECT * FROM (SELECT (i->>'quantity')::numeric AS asked, COALESCE((SELECT -sum(m.quantity) FROM "StockMove" m WHERE m."refId" = (i->>'id')::uuid), 0) AS taken FROM "Sample" s, jsonb_array_elements(s.items) i) x WHERE taken > asked OR taken < 0`,
   );
   await none(
     '退给客户的钱不超过收到的',

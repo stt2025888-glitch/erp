@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { ClockCircleOutlined, FileTextOutlined, SearchOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, FileTextOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Input, Result, Segmented, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { compareDecimal, RECEIVABLE_FILTERS } from '@erp/shared';
-import { api, type Row } from '../api';
+import { api, useCan, type Row } from '../api';
 import { ExportButton } from '../ExportButton';
 import { errorText, useI18n } from '../i18n';
 import { EmptyList, grouped, PageHead, TitleCell } from '../ui';
 import { CustomerSelect, localToday, SalesStatusTag } from './common';
+import { SplitReceipt } from './SplitReceipt';
 
 const PAGE_SIZE = 20;
 
@@ -41,6 +42,8 @@ export function ReceivablesPage() {
     return () => clearTimeout(timer);
     // 只在输入变化时重新计时
   }, [search]);
+  const canReceive = useCan()('order.receipt');
+  const [paying, setPaying] = useState(false);
   const status = params.get('status') ?? 'OPEN';
   const owed = (list.data?.totals ?? []).filter((x) => x.outstanding !== '0');
   const late = (list.data?.totals ?? []).filter((x) => x.overdue !== '0');
@@ -69,6 +72,11 @@ export function ReceivablesPage() {
           <Button icon={<ClockCircleOutlined />}>{t('aging.button')}</Button>
         </Link>
         <ExportButton name="receivables" query={query} />
+        {canReceive && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setPaying(true)}>
+            {t('receipt.new')}
+          </Button>
+        )}
       </PageHead>
       <div className="panel">
         <div className="panel-tools">
@@ -205,6 +213,7 @@ export function ReceivablesPage() {
           />
         )}
       </div>
+      {paying && <SplitReceipt customerId={params.get('customerId')} onClose={() => setPaying(false)} />}
     </>
   );
 }

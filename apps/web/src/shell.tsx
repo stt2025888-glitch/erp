@@ -52,6 +52,10 @@ import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
 import { InquiriesPage } from './sales/InquiriesPage';
+import { SalesComparePage } from './sales/SalesComparePage';
+import { CommissionPage } from './sales/CommissionPage';
+import { TrackingPage } from './sales/TrackingPage';
+import { SampleStockPage } from './sales/SampleStockPage';
 import { SamplesPage } from './sales/SamplesPage';
 import { TargetsPage } from './sales/TargetsPage';
 import { SalesStatsPage } from './sales/SalesStatsPage';
@@ -95,13 +99,16 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'inquiries', permission: 'inquiry.view', element: <InquiriesPage /> },
       { key: 'quotations', permission: 'quotation.view', element: <SalesPage key="quotations" kind="quotations" /> },
       { key: 'orders', permission: 'order.view', element: <SalesPage key="orders" kind="orders" /> },
+      { key: 'order-tracking', permission: ['order.view', 'stock.view'], element: <TrackingPage />, inside: 'orders' },
       { key: 'samples', permission: 'sample.view', element: <SamplesPage /> },
       { key: 'shipments', permission: 'shipment.view', element: <ShipmentPage /> },
       { key: 'customer-returns', permission: 'shipment.view', element: <ReturnPage /> },
       { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
       { key: 'receivable-aging', permission: 'order.view', element: <AgingPage key="in" side="IN" />, inside: 'receivables' },
       { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
+      { key: 'sales-compare', permission: 'order.view', element: <SalesComparePage />, inside: 'sales-stats' },
       { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },
+      { key: 'sales-commission', permission: 'order.view', element: <CommissionPage />, inside: 'sales-targets' },
       { key: 'sales-costs', permission: 'sales.margin', element: <CostsPage /> },
     ],
   },
@@ -131,6 +138,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
       { key: 'deliveries', permission: 'shipment.ship', element: <DeliveryPage /> },
       { key: 'return-receiving', permission: 'shipment.ship', element: <ReturnReceivingPage /> },
+      { key: 'sample-stock', permission: 'stock.edit', element: <SampleStockPage /> },
       { key: 'trace', permission: 'stock.view', element: <TracePage /> },
       master('products'),
       master('warehouses'),

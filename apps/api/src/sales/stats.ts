@@ -1,5 +1,5 @@
 import { Controller, Get, Injectable, Query } from '@nestjs/common';
-import { can, day, id as idField } from '@erp/shared';
+import { can, COMPARE_BY, COMPARE_FILTERS, day, id as idField } from '@erp/shared';
 import { z } from 'zod';
 import type { Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
@@ -14,9 +14,22 @@ const statsQuery = z.object({
   from: day().optional(),
   to: day().optional(),
   customerId: idField().optional(),
+  /** 使用者那里的今天,用来判断过了交期没有 */
+  today: day().default(() => new Date().toISOString().slice(0, 10)),
 });
 /** 使用者那里的今天 */
 const quietQuery = z.object({ today: day().default(() => new Date().toISOString().slice(0, 10)) });
+const compareQuery = z
+  .object({
+    by: z.enum(COMPARE_BY).default('customer'),
+    status: z.enum(COMPARE_FILTERS).default('ALL'),
+    from: day(),
+    to: day(),
+    q: z.string().trim().max(100).default(''),
+    page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .refine((v) => v.to >= v.from, { path: ['to'], error: 'beforeDate' });
 const QUIET_DAYS = 90;
 type Filter = z.output<typeof statsQuery>;
 
@@ -39,7 +52,7 @@ export class SalesStatsService {
       WITH o AS (${orders})
       SELECT ${id} AS id, ${name} AS "nameZh", ${name} AS "nameEn", count(*)::int AS count, round(sum("baseTotal"), 0)::text AS amount
       FROM o GROUP BY 1 ORDER BY sum("baseTotal") DESC, 1 LIMIT 10`;
-    const [[total], months, customers, owners, countries, sources, products, quotations, inquiries, margin, company] = await Promise.all([
+    const [[total], months, customers, owners, countries, sources, products, quotations, inquiries, margin, delivery, shipped, company] = await Promise.all([
       this.db.$queryRaw<{ count: number; amount: string; customerCount: number; open: number; openAmount: string }[]>`
         WITH o AS (${orders})
         SELECT count(*)::int AS count, round(coalesce(sum("baseTotal"), 0), 0)::text AS amount,
@@ -71,6 +84,8 @@ export class SalesStatsService {
       can(actor.permissions, 'quotation.view') ? this.quotations(actor, filter) : null,
       can(actor.permissions, 'inquiry.view') ? this.inquiries(actor, filter) : null,
       can(actor.permissions, 'sales.margin') ? this.margin(orders) : null,
+      this.delivery(orders, filter.today),
+      can(actor.permissions, 'shipment.view') ? this.shipped(actor, filter) : null,
       this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
     ]);
     return {
@@ -86,6 +101,8 @@ export class SalesStatsService {
       ...(quotations && { quotations }),
       ...(inquiries?.length && { inquiries }),
       ...(margin && { margin }),
+      delivery,
+      ...(shipped && { shipped }),
     };
   }
 
@@ -97,6 +114,57 @@ export class SalesStatsService {
       WITH o AS (${this.documents(actor, 'ORDER', { ...filter, ...year! })})
       SELECT count(*)::int AS count, round(coalesce(sum("baseTotal"), 0), 0)::text AS amount FROM o`;
     return { ...year!, ...row! };
+  }
+
+  /** 每个客户、产品或业务员这段时间和去年同一段时间的订单金额。变化大的排前面 */
+  async compare(actor: Actor, query: unknown, take?: number) {
+    const { by, status, from, to, q, page, pageSize } = parse(compareQuery, query);
+    const [year] = await this.db.$queryRaw<{ from: string; to: string }[]>`
+      SELECT (${from}::date - interval '1 year')::date::text AS from, (${to}::date - interval '1 year')::date::text AS to`;
+    // 先在每行标好金额,now 和 before 可以重叠(选的时间超过一年时)
+    const now = Prisma.sql`r.date BETWEEN ${from}::date AND ${to}::date`;
+    const before = Prisma.sql`r.date BETWEEN ${year!.from}::date AND ${year!.to}::date`;
+    const orders = this.documents(actor, 'ORDER', { from: year!.from, to, today: to });
+    const plain = Prisma.sql`'' AS "nameEn", NULL::text AS "unitCode", NULL::numeric AS quantity, o."baseTotal" AS amount`;
+    const source = {
+      customer: Prisma.sql`SELECT o.id AS doc, o.date, o.code AS "docCode", o."customerId"::text AS id, o."customerCode" AS code, o."customerName" AS "nameZh", ${plain} FROM (${orders}) o`,
+      owner: Prisma.sql`SELECT o.id AS doc, o.date, o.code AS "docCode", o."ownerName" AS id, '' AS code, o."ownerName" AS "nameZh", ${plain} FROM (${orders}) o`,
+      // 产品的金额和汇总页一样,把整单折扣分摊进去
+      product: Prisma.sql`SELECT o.id AS doc, o.date, o.code AS "docCode", l."productId"::text AS id, l."productCode" AS code, l."nameZh", l."nameEn", l."unitCode", l.quantity,
+        CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END AS amount
+        FROM (${orders}) o JOIN "SalesLine" l ON l."documentId" = o.id`,
+    }[by];
+    const filter = {
+      ALL: Prisma.sql`true`,
+      DOWN: Prisma.sql`g.amount < g.previous AND g.count > 0`,
+      UP: Prisma.sql`g.amount > g.previous AND g."previousCount" > 0`,
+      LOST: Prisma.sql`g.count = 0`,
+      NEW: Prisma.sql`g."previousCount" = 0`,
+    }[status];
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    // 名称用最近一张单据上的
+    const latest = (column: string) => Prisma.raw(`(array_agg(r."${column}" ORDER BY r.date DESC, r."docCode" DESC))[1] AS "${column}"`);
+    const rows = Prisma.sql`
+      SELECT * FROM (
+        SELECT r.id, ${latest('code')}, ${latest('nameZh')}, ${latest('nameEn')}, ${latest('unitCode')},
+          sum(r.quantity) FILTER (WHERE ${now}) AS quantity, sum(r.quantity) FILTER (WHERE ${before}) AS "previousQuantity",
+          coalesce(sum(r.amount) FILTER (WHERE ${now}), 0) AS amount, coalesce(sum(r.amount) FILTER (WHERE ${before}), 0) AS previous,
+          (count(DISTINCT r.doc) FILTER (WHERE ${now}))::int AS count, (count(DISTINCT r.doc) FILTER (WHERE ${before}))::int AS "previousCount", max(r.date) AS last
+        FROM (${source}) r GROUP BY r.id
+      ) g WHERE g.count + g."previousCount" > 0 AND ${filter} AND (g.code ILIKE ${like} OR g."nameZh" ILIKE ${like} OR g."nameEn" ILIKE ${like})`;
+    const [items, [sum], company] = await Promise.all([
+      this.db.$queryRaw<Record<string, unknown>[]>`
+        SELECT id, code, "nameZh", "nameEn", "unitCode", count, "previousCount", last::text,
+          CASE WHEN "unitCode" IS NOT NULL THEN trim_scale(coalesce(quantity, 0))::text END AS quantity,
+          CASE WHEN "unitCode" IS NOT NULL THEN trim_scale(coalesce("previousQuantity", 0))::text END AS "previousQuantity",
+          round(amount, 0)::text AS amount, round(previous, 0)::text AS previous, round(amount - previous, 0)::text AS change,
+          round((amount - previous) / nullif(previous, 0) * 100, 0)::text AS percent
+        FROM (${rows}) x ORDER BY abs(amount - previous) DESC, code, id LIMIT ${take ?? pageSize} OFFSET ${take ? 0 : (page - 1) * pageSize}`,
+      this.db.$queryRaw<{ total: number; amount: string; previous: string }[]>`
+        SELECT count(*)::int AS total, round(coalesce(sum(amount), 0), 0)::text AS amount, round(coalesce(sum(previous), 0), 0)::text AS previous FROM (${rows}) x`,
+      this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
+    ]);
+    return { items, ...sum!, ...company, previousFrom: year!.from, previousTo: year!.to };
   }
 
   /** 下过单、但 90 天以上没再下单的客户。已经约好下次联系的不列,那边会提醒 */
@@ -133,6 +201,42 @@ export class SalesStatsService {
       JOIN "Customer" c ON c.id = d."customerId"
       JOIN "User" u ON u.id = c."ownerId"
       WHERE d.kind = ${kind} AND d.status IN ('EFFECTIVE', 'DONE') AND ${Prisma.join(and, ' AND ')}`;
+  }
+
+  /** 这段时间的订单按时出完货没有:全部出完的看最后一次出货,没出完的看过了交期没有。还没到交期的不算 */
+  private async delivery(orders: Prisma.Sql, today: string) {
+    const [row] = await this.db.$queryRaw<{ onTime: number; late: number }[]>`
+      WITH o AS (${orders}), out AS (
+        SELECT l."orderId", l."salesLineId", sum(l.quantity) AS quantity, max(s."shippedOn") AS last
+        FROM "ShipmentLine" l JOIN "Shipment" s ON s.id = l."shipmentId" AND s.status = 'SHIPPED'
+        WHERE l."orderId" IN (SELECT id FROM o) GROUP BY 1, 2
+      ), each AS (
+        SELECT o.id, o.status, o."deliveryDate", max(out.last) AS last,
+               bool_and(coalesce(out.quantity, 0) >= l.quantity * (100 - o."tolerancePercent") / 100) AS complete
+        FROM o JOIN "SalesLine" l ON l."documentId" = o.id LEFT JOIN out ON out."salesLineId" = l.id
+        WHERE o."deliveryDate" IS NOT NULL GROUP BY o.id, o.status, o."deliveryDate"
+      )
+      SELECT (count(*) FILTER (WHERE (complete OR status = 'DONE') AND last <= "deliveryDate"))::int AS "onTime",
+             (count(*) FILTER (WHERE ((complete OR status = 'DONE') AND last > "deliveryDate")
+               OR (NOT complete AND status = 'EFFECTIVE' AND "deliveryDate" < ${today}::date)))::int AS late
+      FROM each`;
+    return row!;
+  }
+
+  /** 这段时间实际出了多少货,按发货单的发票金额和汇率。和上面的订单金额是两回事:上个月的订单可以这个月出 */
+  private async shipped(actor: Actor, { from, to, customerId }: Filter) {
+    const and = [
+      Prisma.sql`s.status = 'SHIPPED'`,
+      from && Prisma.sql`s."shippedOn" >= ${from}::date`,
+      to && Prisma.sql`s."shippedOn" <= ${to}::date`,
+      customerId && Prisma.sql`s."customerId" = ${customerId}::uuid`,
+      ownerScopeSql(actor, 'customer', Prisma.sql`u`),
+    ].filter((x): x is Prisma.Sql => Boolean(x));
+    const [row] = await this.db.$queryRaw<{ count: number; amount: string }[]>`
+      SELECT count(*)::int AS count, round(coalesce(sum(s."baseTotal"), 0), 0)::text AS amount
+      FROM "Shipment" s JOIN "Customer" c ON c.id = s."customerId" JOIN "User" u ON u.id = c."ownerId"
+      WHERE ${Prisma.join(and, ' AND ')}`;
+    return row!;
   }
 
   /** 这段时间生效的报价,有多少张转成了订单(不算作废的) */
@@ -188,6 +292,12 @@ export class SalesStatsService {
 @Controller('sales-stats')
 export class SalesStatsController {
   constructor(private readonly stats: SalesStatsService) {}
+
+  @Need('order.view')
+  @Get('compare')
+  compare(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.stats.compare(actor, query);
+  }
 
   @Need('order.view', 'customer.view')
   @Get('quiet')

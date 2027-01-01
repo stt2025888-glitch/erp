@@ -3,7 +3,7 @@ import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Button, DatePicker, InputNumber, Popconfirm, Result, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { salesTargetSchema } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
 import { useAction } from '../forms';
@@ -68,6 +68,9 @@ export function TargetsPage() {
   return (
     <>
       <PageHead title={t('sales-targets')} note={<span className="hide-small">{t('target.note', { base })}</span>}>
+        <Link to={`/sales-commission?month=${month}`}>
+          <Button>{t('sales-commission')}</Button>
+        </Link>
         {canSet && data?.rows.some((r) => r.target === null) && (
           <Popconfirm title={t('target.copyTitle', { month: previous })} onConfirm={copyLast}>
             <Button>{t('target.copy')}</Button>

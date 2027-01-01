@@ -15,8 +15,10 @@ import { diff, toAuditEntry, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { ownerScope } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
+import { D } from '../decimal.js';
 import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
 import type { Prisma, Sample } from '../generated/prisma/client.js';
+import { takenBySample } from './sample-stock.js';
 
 // 样品单:准备 → 寄出 → 客户反馈。寄出后寄了什么不能再改。规则见 docs/sales.md
 
@@ -35,7 +37,7 @@ const listQuery = z.object({
 });
 const optionQuery = z.object({ q: z.string().trim().max(100).default(''), id: idField().optional() });
 
-interface Item {
+export interface SampleItem {
   id: string;
   productId: string | null;
   productCode: string;
@@ -92,6 +94,8 @@ export function customerOptions(db: Db, actor: Actor, query: unknown) {
     take: 30,
   });
 }
+
+type Item = SampleItem;
 
 @Injectable()
 export class SamplesService {
@@ -152,7 +156,9 @@ export class SamplesService {
         select: { nameZh: true, nameEn: true, addressZh: true, addressEn: true, phone: true, email: true, logoId: true },
       }),
     ]);
-    return { ...serialize(row), previous, next, seller: { ...company, logoId: company.logoId ?? '' } };
+    const sample = serialize(row);
+    const taken = await takenBySample(this.db, sample.items.map((x) => x.id));
+    return { ...sample, taken: Object.fromEntries([...taken].map(([item, n]) => [item, n.toFixed()])), previous, next, seller: { ...company, logoId: company.logoId ?? '' } };
   }
 
   async history(actor: Actor, id: string) {
@@ -198,7 +204,19 @@ export class SamplesService {
   /** 准备中才能改寄什么、寄给谁 */
   async update(actor: Actor, id: string, body: unknown) {
     const input = parse(sampleSchema, body);
-    return this.change(actor, id, body, ['PREPARING'], 'UPDATE', (tx, row) => this.resolve(tx, actor, input, row));
+    return this.change(actor, id, body, ['PREPARING'], 'UPDATE', async (tx, row) => {
+      const next = await this.resolve(tx, actor, input, row);
+      // 仓库已经领出来的行不能去掉、换产品,数量不能比领的少
+      const before = (row.items ?? []) as unknown as Item[];
+      for (const [itemId, taken] of await takenBySample(tx, before.map((x) => x.id))) {
+        if (taken.isZero()) continue;
+        const at = input.items.findIndex((x) => x.id === itemId);
+        const same = input.items[at]?.productId === before.find((x) => x.id === itemId)!.productId;
+        if (!same) throw fieldError(at < 0 ? 'items' : `items.${at}.productId`, 'sampleTaken');
+        if (new D(input.items[at]!.quantity).lessThan(taken)) throw fieldError(`items.${at}.quantity`, 'sampleTaken');
+      }
+      return next;
+    });
   }
 
   /** 登记寄出。寄出后快递单号写错了可以再改 */
@@ -220,7 +238,11 @@ export class SamplesService {
 
   async void(actor: Actor, id: string, body: unknown) {
     const { reason } = parse(voidInput, body);
-    return this.change(actor, id, body, ['PREPARING', 'SENT', 'CLOSED'], 'VOID', async () => ({ status: 'VOID', voidReason: reason }), { note: [null, reason] });
+    return this.change(actor, id, body, ['PREPARING', 'SENT', 'CLOSED'], 'VOID', async (tx, row) => {
+      const taken = await takenBySample(tx, ((row.items ?? []) as unknown as Item[]).map((x) => x.id));
+      if ([...taken.values()].some((n) => !n.isZero())) throw new AppError(422, 'sampleVoidTaken');
+      return { status: 'VOID', voidReason: reason };
+    }, { note: [null, reason] });
   }
 
   customers(actor: Actor, query: unknown) {
@@ -281,6 +303,9 @@ export class SamplesService {
   ) {
     const { version } = parse(versionInput, body);
     return this.db.$transaction(async (tx) => {
+      await this.find(tx, actor, id);
+      // 和仓库领样品互斥
+      await tx.$queryRaw`SELECT id FROM "Sample" WHERE id = ${id}::uuid FOR UPDATE`;
       const row = await this.find(tx, actor, id);
       if (row.version !== version) throw conflict();
       if (!allowed.includes(row.status)) throw new AppError(422, 'salesStatus');

@@ -18,6 +18,7 @@ import { SimilarCustomers } from './SimilarCustomers';
 import { PriceAdjustModal } from '../sales/PriceAdjustModal';
 import { PriceList } from '../sales/PriceList';
 import { ProductPhoto } from './ProductPhoto';
+import { Certificates } from './Certificates';
 import { Related } from './Related';
 import { isImportable } from './table';
 import { PAGES, type PageConfig } from './pages';
@@ -468,8 +469,11 @@ function RecordDrawer({
             ...(resource === 'work-centers' && can(me.permissions, 'bom.cost')
               ? [{ key: 'rate', label: t('rate.title'), children: <HourlyRate id={id!} /> }]
               : []),
-            ...(resource === 'customers' || resource === 'products'
-              ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> }]
+            ...(resource === 'customers' || resource === 'products' || resource === 'suppliers'
+              ? [
+                  { key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> },
+                  { key: 'certificates', label: t('cert.tab'), children: <Certificates kind={resource} id={id!} editable={editable} /> },
+                ]
               : []),
             { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id!} /> },
           ]}
