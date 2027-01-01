@@ -1,5 +1,5 @@
-import { CarOutlined, FallOutlined, RiseOutlined } from '@ant-design/icons';
-import { DatePicker, Result, Segmented, Skeleton } from 'antd';
+import { CarOutlined, FallOutlined, RiseOutlined, SwapOutlined } from '@ant-design/icons';
+import { Button, DatePicker, Result, Segmented, Skeleton } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link, useSearchParams } from 'react-router';
@@ -106,7 +106,11 @@ export function SalesStatsPage() {
 
   return (
     <>
-      <PageHead title={t('sales-stats')} note={<span className="hide-small">{s && t('sales.stat.note', { base })}</span>} />
+      <PageHead title={t('sales-stats')} note={<span className="hide-small">{s && t('sales.stat.note', { base })}</span>}>
+        <Link to="/sales-compare">
+          <Button icon={<SwapOutlined />}>{t('sales-compare')}</Button>
+        </Link>
+      </PageHead>
       <div className="panel" style={{ marginBottom: 18 }}>
         <div className="panel-tools stat-filters" style={{ paddingBottom: 16 }}>
           <Segmented

@@ -48,6 +48,7 @@ import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
 import { InquiriesPage } from './sales/InquiriesPage';
+import { SalesComparePage } from './sales/SalesComparePage';
 import { TrackingPage } from './sales/TrackingPage';
 import { SampleStockPage } from './sales/SampleStockPage';
 import { SamplesPage } from './sales/SamplesPage';
@@ -100,6 +101,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
       { key: 'receivable-aging', permission: 'order.view', element: <AgingPage key="in" side="IN" />, inside: 'receivables' },
       { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
+      { key: 'sales-compare', permission: 'order.view', element: <SalesComparePage />, inside: 'sales-stats' },
       { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },
       { key: 'sales-costs', permission: 'sales.margin', element: <CostsPage /> },
     ],

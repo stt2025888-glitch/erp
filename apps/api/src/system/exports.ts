@@ -9,6 +9,7 @@ import { MasterService } from '../master/master.service.js';
 import { ReceiptsService } from '../sales/receipts.js';
 import { InquiriesService } from '../sales/inquiries.js';
 import { SalesService } from '../sales/sales.js';
+import { SalesStatsService } from '../sales/stats.js';
 import { SamplesService } from '../sales/samples.js';
 import { ExpensesService } from '../finance/expenses.js';
 import { PaymentsService } from '../finance/payments.js';
@@ -38,6 +39,7 @@ export class ExportsService {
     private readonly expenses: ExpensesService,
     private readonly profit: ProfitService,
     private readonly cash: CashService,
+    private readonly stats: SalesStatsService,
   ) {}
 
   async run(actor: Actor, what: string, body: unknown) {
@@ -89,6 +91,9 @@ export class ExportsService {
       case 'samples':
         if (!can(actor.permissions, 'sample.view')) throw forbidden();
         return this.samples.list(actor, filters, take);
+      case 'sales-compare':
+        if (!can(actor.permissions, 'order.view')) throw forbidden();
+        return this.stats.compare(actor, filters, take);
       // 成本由库存自己的列表判断,没有权限的人导出来也没有
       case 'stock':
         if (!can(actor.permissions, 'stock.view')) throw forbidden();

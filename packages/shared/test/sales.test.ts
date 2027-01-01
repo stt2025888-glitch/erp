@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountInWords, belowMargin, multiply, salesTotals } from '../src/index.js';
+import { amountInWords, belowMargin, multiply, salesTotals, splitPayment, subtractDecimal } from '../src/index.js';
 
 describe('金额', () => {
   it('按币种小数位四舍五入,没有浮点误差', () => {

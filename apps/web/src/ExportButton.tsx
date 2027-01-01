@@ -71,6 +71,19 @@ function sampleSheet(items: Row[], locale: Locale): Sheet {
   };
 }
 
+function compareSheet(items: Row[], locale: Locale): Sheet {
+  const t = translator(locale);
+  const keys: Key[] = ['f.code', 'compare.name', 'compare.now', 'compare.before', 'compare.change', 'compare.percent', 'compare.orders', 'compare.ordersBefore', 'compare.quantity', 'compare.quantityBefore', 'f.unitCode', 'compare.last'];
+  return {
+    name: t('sales-compare'),
+    header: keys.map((k) => t(k)),
+    rows: items.map((r) => [
+      r.code, (locale === 'en' && r.nameEn) || r.nameZh, number(r.amount), number(r.previous), number(r.change), r.percent && number(r.percent), r.count, r.previousCount,
+      r.quantity && number(r.quantity), r.previousQuantity && number(r.previousQuantity), r.unitCode, r.last,
+    ]),
+  };
+}
+
 /** 把现在筛选出来的列表导出成 Excel。只有老板给了“数据导出”权限的人看得到 */
 export function ExportButton({ name, query }: { name: ExportName; query: string }) {
   const { t, locale } = useI18n();
@@ -93,6 +106,8 @@ export function ExportButton({ name, query }: { name: ExportName; query: string 
               ? [inquirySheet(data.items, locale)]
               : name === 'samples'
                 ? [sampleSheet(data.items, locale)]
+                : name === 'sales-compare'
+                  ? [compareSheet(data.items, locale)]
                 : isOperationExport(name)
                   ? [operationSheet(name, data.items, locale)]
                   : [toSheet(name, data.items, { locale, lookups: lookups!, allowed })];

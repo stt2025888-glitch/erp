@@ -196,6 +196,39 @@ describe('跟单', () => {
   });
 });
 
+describe('同期对比', () => {
+  it('按客户和产品比较这段时间和去年同期;筛选、合计和数据范围', async () => {
+    const [p, other] = [await ctx.boss.make('products', product()), await ctx.boss.make('products', product())];
+    await ctx.boss.make('exchange-rates', { currencyCode: 'USD', date: '2024-01-01', rate: '5' });
+    const make = async (customerId: string, date: string, productId: string, quantity: string) => {
+      const id = randomUUID();
+      await ok(sales.post('/sales/orders', {
+        id, customerId, date, currencyCode: 'USD', tradeTerm: 'FOB', paymentTermId: net30, deliveryDate: date, lines: [{ id: randomUUID(), productId, quantity, unitPrice: '10' }],
+      }));
+      return ok(act(id, 'SUBMIT'));
+    };
+    const [up, lost, fresh] = [await buyer(), await buyer(), await buyer()];
+    await make(up.id, '2024-03-01', p.id, '10');
+    await make(up.id, '2025-03-01', p.id, '30');
+    await make(up.id, '2025-04-01', p.id, '1'); // 不在这段时间里
+    await make(lost.id, '2024-02-29', p.id, '20');
+    await make(fresh.id, '2025-02-01', other.id, '5');
+    const compare = async (q: string, client: Client = sales) => ok(client.get(`/sales-stats/compare?from=2025-02-01&to=2025-03-01&${q}`));
+    const all = await compare('');
+    expect(all).toMatchObject({ total: 3, previousFrom: '2024-02-01', previousTo: '2024-03-01', amount: '1750', previous: '1500' });
+    const of = (rows: Json, id: string) => rows.items.find((r: Json) => r.id === id);
+    expect(of(all, up.id)).toMatchObject({ amount: '1500', previous: '500', change: '1000', percent: '200', count: 1, previousCount: 1, last: '2025-03-01' });
+    expect(all.items.at(-1).id).toBe(fresh.id);
+    for (const [status, id] of [['UP', up.id], ['LOST', lost.id], ['NEW', fresh.id]] as const) expect((await compare(`status=${status}`)).items.map((r: Json) => r.id)).toEqual([id]);
+    expect((await compare('status=DOWN')).total).toBe(0);
+    expect(of(await compare('by=product'), p.id)).toMatchObject({ quantity: '30', previousQuantity: '30', amount: '1500', previous: '1500', change: '0' });
+    expect((await compare('by=owner')).total).toBe(1);
+    expect((await compare('', await ctx.as('SALES'))).total).toBe(0);
+    expect((await (await ctx.as('WAREHOUSE')).get('/sales-stats/compare?from=2025-01-01&to=2025-02-01')).status).toBe(403);
+    expect((await ctx.boss.post('/exports/sales-compare', { query: { from: '2025-02-01', to: '2025-03-01', by: 'product' } })).body.items.length).toBeGreaterThan(1);
+  });
+});
+
 describe('物料清单对照库存', () => {
   it('合计里有还能用的、在途和还差多少,没有库存权限的人看不到', async () => {
     const [cup, part] = [await ctx.boss.make('products', product({ type: 'FINISHED' })), await ctx.boss.make('products', product({ type: 'MATERIAL' }))];

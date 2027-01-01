@@ -1,6 +1,6 @@
 /** 能导出到 Excel 的列表 */
 export const EXPORTS = [
-  'customers', 'suppliers', 'products', 'quotations', 'orders', 'receivables', 'inquiries', 'samples',
+  'customers', 'suppliers', 'products', 'quotations', 'orders', 'receivables', 'inquiries', 'samples', 'sales-compare',
   'stock', 'purchase-orders', 'shipments', 'payables', 'payments', 'expenses', 'order-profit', 'cash-flow',
 ] as const;
 export type ExportName = (typeof EXPORTS)[number];

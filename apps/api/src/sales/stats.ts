@@ -1,5 +1,5 @@
 import { Controller, Get, Injectable, Query } from '@nestjs/common';
-import { can, day, id as idField } from '@erp/shared';
+import { can, COMPARE_BY, COMPARE_FILTERS, day, id as idField } from '@erp/shared';
 import { z } from 'zod';
 import type { Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
@@ -19,6 +19,17 @@ const statsQuery = z.object({
 });
 /** 使用者那里的今天 */
 const quietQuery = z.object({ today: day().default(() => new Date().toISOString().slice(0, 10)) });
+const compareQuery = z
+  .object({
+    by: z.enum(COMPARE_BY).default('customer'),
+    status: z.enum(COMPARE_FILTERS).default('ALL'),
+    from: day(),
+    to: day(),
+    q: z.string().trim().max(100).default(''),
+    page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .refine((v) => v.to >= v.from, { path: ['to'], error: 'beforeDate' });
 const QUIET_DAYS = 90;
 type Filter = z.output<typeof statsQuery>;
 
@@ -103,6 +114,57 @@ export class SalesStatsService {
       WITH o AS (${this.documents(actor, 'ORDER', { ...filter, ...year! })})
       SELECT count(*)::int AS count, round(coalesce(sum("baseTotal"), 0), 0)::text AS amount FROM o`;
     return { ...year!, ...row! };
+  }
+
+  /** 每个客户、产品或业务员这段时间和去年同一段时间的订单金额。变化大的排前面 */
+  async compare(actor: Actor, query: unknown, take?: number) {
+    const { by, status, from, to, q, page, pageSize } = parse(compareQuery, query);
+    const [year] = await this.db.$queryRaw<{ from: string; to: string }[]>`
+      SELECT (${from}::date - interval '1 year')::date::text AS from, (${to}::date - interval '1 year')::date::text AS to`;
+    // 先在每行标好金额,now 和 before 可以重叠(选的时间超过一年时)
+    const now = Prisma.sql`r.date BETWEEN ${from}::date AND ${to}::date`;
+    const before = Prisma.sql`r.date BETWEEN ${year!.from}::date AND ${year!.to}::date`;
+    const orders = this.documents(actor, 'ORDER', { from: year!.from, to, today: to });
+    const plain = Prisma.sql`'' AS "nameEn", NULL::text AS "unitCode", NULL::numeric AS quantity, o."baseTotal" AS amount`;
+    const source = {
+      customer: Prisma.sql`SELECT o.id AS doc, o.date, o.code AS "docCode", o."customerId"::text AS id, o."customerCode" AS code, o."customerName" AS "nameZh", ${plain} FROM (${orders}) o`,
+      owner: Prisma.sql`SELECT o.id AS doc, o.date, o.code AS "docCode", o."ownerName" AS id, '' AS code, o."ownerName" AS "nameZh", ${plain} FROM (${orders}) o`,
+      // 产品的金额和汇总页一样,把整单折扣分摊进去
+      product: Prisma.sql`SELECT o.id AS doc, o.date, o.code AS "docCode", l."productId"::text AS id, l."productCode" AS code, l."nameZh", l."nameEn", l."unitCode", l.quantity,
+        CASE WHEN o."goodsAmount" = 0 THEN 0 ELSE l.amount * o.rate * (o."goodsAmount" - o.discount) / o."goodsAmount" END AS amount
+        FROM (${orders}) o JOIN "SalesLine" l ON l."documentId" = o.id`,
+    }[by];
+    const filter = {
+      ALL: Prisma.sql`true`,
+      DOWN: Prisma.sql`g.amount < g.previous AND g.count > 0`,
+      UP: Prisma.sql`g.amount > g.previous AND g."previousCount" > 0`,
+      LOST: Prisma.sql`g.count = 0`,
+      NEW: Prisma.sql`g."previousCount" = 0`,
+    }[status];
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    // 名称用最近一张单据上的
+    const latest = (column: string) => Prisma.raw(`(array_agg(r."${column}" ORDER BY r.date DESC, r."docCode" DESC))[1] AS "${column}"`);
+    const rows = Prisma.sql`
+      SELECT * FROM (
+        SELECT r.id, ${latest('code')}, ${latest('nameZh')}, ${latest('nameEn')}, ${latest('unitCode')},
+          sum(r.quantity) FILTER (WHERE ${now}) AS quantity, sum(r.quantity) FILTER (WHERE ${before}) AS "previousQuantity",
+          coalesce(sum(r.amount) FILTER (WHERE ${now}), 0) AS amount, coalesce(sum(r.amount) FILTER (WHERE ${before}), 0) AS previous,
+          (count(DISTINCT r.doc) FILTER (WHERE ${now}))::int AS count, (count(DISTINCT r.doc) FILTER (WHERE ${before}))::int AS "previousCount", max(r.date) AS last
+        FROM (${source}) r GROUP BY r.id
+      ) g WHERE g.count + g."previousCount" > 0 AND ${filter} AND (g.code ILIKE ${like} OR g."nameZh" ILIKE ${like} OR g."nameEn" ILIKE ${like})`;
+    const [items, [sum], company] = await Promise.all([
+      this.db.$queryRaw<Record<string, unknown>[]>`
+        SELECT id, code, "nameZh", "nameEn", "unitCode", count, "previousCount", last::text,
+          CASE WHEN "unitCode" IS NOT NULL THEN trim_scale(coalesce(quantity, 0))::text END AS quantity,
+          CASE WHEN "unitCode" IS NOT NULL THEN trim_scale(coalesce("previousQuantity", 0))::text END AS "previousQuantity",
+          round(amount, 0)::text AS amount, round(previous, 0)::text AS previous, round(amount - previous, 0)::text AS change,
+          round((amount - previous) / nullif(previous, 0) * 100, 0)::text AS percent
+        FROM (${rows}) x ORDER BY abs(amount - previous) DESC, code, id LIMIT ${take ?? pageSize} OFFSET ${take ? 0 : (page - 1) * pageSize}`,
+      this.db.$queryRaw<{ total: number; amount: string; previous: string }[]>`
+        SELECT count(*)::int AS total, round(coalesce(sum(amount), 0), 0)::text AS amount, round(coalesce(sum(previous), 0), 0)::text AS previous FROM (${rows}) x`,
+      this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
+    ]);
+    return { items, ...sum!, ...company, previousFrom: year!.from, previousTo: year!.to };
   }
 
   /** 下过单、但 90 天以上没再下单的客户。已经约好下次联系的不列,那边会提醒 */
@@ -230,6 +292,12 @@ export class SalesStatsService {
 @Controller('sales-stats')
 export class SalesStatsController {
   constructor(private readonly stats: SalesStatsService) {}
+
+  @Need('order.view')
+  @Get('compare')
+  compare(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.stats.compare(actor, query);
+  }
 
   @Need('order.view', 'customer.view')
   @Get('quiet')
