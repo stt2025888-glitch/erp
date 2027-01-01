@@ -411,12 +411,18 @@ test('老板设提成比例,业务员只看到自己的', async () => {
   await boss.getByRole('button', { name: '业务提成' }).click();
   await boss.getByLabel('比例（%） 陈晓').fill('2');
   await button(boss, '保存').click();
-  await expect(boss.getByRole('row', { name: /陈晓.*51,972.*1,039\.44/ })).toBeVisible(); // 7320 × 7.1 × 2%
+  // 别的文件先跑时汇率可能不是 7.1,所以按页面上的收款算 2%
+  const row = boss.getByRole('row', { name: /陈晓/ });
+  await expect(row).toContainText(/\.\d/);
+  const cells = (await row.getByRole('cell').allInnerTexts()).map((x) => x.replaceAll(',', '').trim()).filter((x) => /^\d+(\.\d+)?$/.test(x));
+  expect(Number(cells[0])).toBeGreaterThan(50_000);
+  expect(Number(cells.at(-1))).toBeCloseTo(Number(cells[0]) * 0.02, 2);
+  const commission = (await row.getByRole('cell').allInnerTexts()).at(-1)!.trim();
   await boss.getByRole('row', { name: /陈晓/ }).getByRole('button', { name: /展开/ }).click();
   await expect(boss.getByText('Nordwind Handels GmbH')).toBeVisible();
   await shot(boss, '业务提成');
   await sales.goto('/sales-commission');
-  await expect(sales.getByRole('row', { name: /陈晓.*1,039\.44/ })).toBeVisible();
+  await expect(sales.getByRole('row', { name: /陈晓/ })).toContainText(commission);
   await expect(sales.locator('tbody tr.ant-table-row')).toHaveCount(1);
 });
 
