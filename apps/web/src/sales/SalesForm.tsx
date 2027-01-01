@@ -3,7 +3,7 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { compareDecimal, INCOTERMS, multiply, salesTotals, standardPrice, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
+import { compareDecimal, INCOTERMS, multiply, salesTotals, standardPrice, wholeCartons, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
 import { api, newId, useLookups, useMe, type Row } from '../api';
 import { ProductSelect } from '../bom/ProductSelect';
 import { useI18n } from '../i18n';
@@ -252,6 +252,7 @@ interface PriceHints {
   itemNos: { productId: string; customerItemNo: string }[];
   standard: { productId: string; tiers: PriceTier[] }[];
   stock: { productId: string; available: string }[];
+  packing: { productId: string; minOrder: string | null; qtyPerCarton: string | null }[];
 }
 
 /** 仓库里现在还能用多少,已经留给别的订单的不算。不够时标出来,不拦住 */
@@ -263,6 +264,37 @@ function StockHint({ index, hints }: { index: number; hints?: PriceHints }) {
   if (available === undefined) return null;
   const short = isNumber(quantity) && compareDecimal(available, quantity) < 0;
   return <small className={`num block ${short ? 'rate-stale' : 'muted'}`}>{t('sales.availableNow', { n: grouped(available) })}</small>;
+}
+
+/** 低于起订量、装不满整箱时提醒,点一下改成起订量或整箱数。不拦住 */
+function PackingHint({ index, hints, onTouched }: { index: number; hints?: PriceHints; onTouched: () => void }) {
+  const { t } = useI18n();
+  const form = Form.useFormInstance();
+  const productId = Form.useWatch(['lines', index, 'productId']);
+  const quantity = Form.useWatch(['lines', index, 'quantity']);
+  const packing = hints?.packing.find((x) => x.productId === productId);
+  if (!packing || !isNumber(quantity) || compareDecimal(quantity, '0') <= 0) return null;
+  const fill = (value: string) => {
+    const lines: Row[] = form.getFieldValue('lines');
+    form.setFieldValue('lines', lines.map((l, i) => (i === index ? { ...l, quantity: value } : l)));
+    onTouched();
+  };
+  const few = packing.minOrder !== null && compareDecimal(quantity, packing.minOrder) < 0;
+  const full = packing.qtyPerCarton ? wholeCartons(quantity, packing.qtyPerCarton) : quantity;
+  return (
+    <>
+      {few && (
+        <Button type="link" size="small" className="last-price num rate-stale" onClick={() => fill(packing.minOrder!)}>
+          {t('sales.minOrder', { n: grouped(packing.minOrder!) })}
+        </Button>
+      )}
+      {!few && compareDecimal(full, quantity) > 0 && (
+        <Button type="link" size="small" className="last-price num" title={t('sales.perCarton', { n: grouped(packing.qtyPerCarton!) })} onClick={() => fill(full)}>
+          {t('sales.fullCartons', { n: grouped(full) })}
+        </Button>
+      )}
+    </>
+  );
 }
 
 /** 客户自己的货号。换了产品而且还没填时,带出上次写的 */
@@ -402,6 +434,7 @@ function Lines({
                     />
                   </Form.Item>
                     <StockHint index={r.name} hints={hints} />
+                    <PackingHint index={r.name} hints={hints} onTouched={onTouched} />
                   </>
                 ),
               },

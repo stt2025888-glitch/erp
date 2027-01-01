@@ -609,7 +609,11 @@ export class SalesService {
           return { productId, available: t ? Prisma.Decimal.max(new Prisma.Decimal(t.usable).minus(t.reserved), 0).toFixed() : '0' };
         })
       : [];
-    return { last, itemNos, standard, stock };
+    const packing = await this.db.product.findMany({
+      where: { id: { in: productIds }, OR: [{ minOrder: { gt: 0 } }, { qtyPerCarton: { gt: 0 } }] },
+      select: { id: true, minOrder: true, qtyPerCarton: true },
+    });
+    return { last, itemNos, standard, stock, packing: packing.map((p) => ({ productId: p.id, minOrder: p.minOrder, qtyPerCarton: p.qtyPerCarton })) };
   }
 
   // ───────────── 草稿 ─────────────

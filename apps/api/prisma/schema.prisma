@@ -396,6 +396,8 @@ model Product {
   cartonVolume      Decimal?             @db.Decimal(18, 6)
   // 安全库存:低于这个数量时列进缺料
   minStock          Decimal?             @db.Decimal(18, 6)
+  // 起订量:报价和下单时低于它会提醒
+  minOrder          Decimal?             @db.Decimal(18, 4)
   trackBatch        Boolean              @default(false)
   trackSerial       Boolean              @default(false)
   remark            String               @default("")

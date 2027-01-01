@@ -1150,6 +1150,12 @@ describe('很久没下单的老客户', () => {
     ok(await mine.post('/follow-ups', { id: randomUUID(), customerId: c.id, date: '2026-04-01', kind: 'CALL', content: 'x', nextDate: '2026-04-20' }));
     expect((await quiet('2026-04-11')).total).toBe(0);
     expect((await quiet('2026-04-21')).total).toBe(1);
+    // 下过 3 次的按他的习惯:平均 20 天一次,1.5 倍是 30 天;同一天的两张算一次
+    const often = await app.boss.make('customers', customer(mine.userId));
+    for (const date of ['2026-01-10', '2026-01-30', '2026-02-19', '2026-02-19']) await effective('orders', { customerId: often.id, date }, mine);
+    const mineOnly = async (today: string) => (await quiet(today)).items.filter((r: Json) => r.id === often.id);
+    expect(await mineOnly('2026-03-21')).toEqual([]);
+    expect(await mineOnly('2026-03-22')).toMatchObject([{ days: 31, usual: 20, count: 4 }]);
   });
 });
 

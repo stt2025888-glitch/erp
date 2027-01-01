@@ -82,6 +82,7 @@ export function CatalogPrint() {
               <div className="catalog-photo">{p.imageId && <img src={`/api/product-images/${p.imageId}`} alt="" />}</div>
               <b>{p.nameEn || p.nameZh}</b>
               <p className="muted">{[p.code, p.specEn || p.spec].filter(Boolean).join(' · ')}</p>
+              {p.minOrder && <p className="muted">{`MOQ ${grouped(p.minOrder)} ${p.unitCode}`}</p>}
               {p.qtyPerCarton && (
                 <p className="muted">
                   {[`${grouped(p.qtyPerCarton)} ${p.unitCode}/carton`, p.cartonVolume && `${p.cartonVolume} CBM`, p.cartonGrossWeight && `G.W. ${p.cartonGrossWeight} kg`].filter(Boolean).join(' · ')}
