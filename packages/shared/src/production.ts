@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { OPERATION_TYPES } from './bom.js';
-import { day, decimal, id, isZero, optionalDecimal, optionalRef, optionalText, ref, text } from './fields.js';
+import { day, decimal, id, int, isZero, optionalDecimal, optionalRef, optionalText, ref, text } from './fields.js';
 import { batchNo, positiveQuantity, serialNos } from './stock.js';
 
 // 生产单、报工、领料和完工的字段,规则见 docs/production.md
@@ -82,12 +82,43 @@ export const reportSchema = z
     quantity: zeroIfBlank,
     scrap: zeroIfBlank,
     worker: optionalText(100),
+    /** 实际用了多少工时,几个人加起来 */
+    hours: optionalDecimal(8, 2).refine((v) => v === null || !isZero(v), 'positive'),
     remark: optionalText(500),
   })
   .superRefine((v, ctx) => {
     if (isZero(v.quantity) && isZero(v.scrap)) ctx.addIssue({ code: 'custom', message: 'required', path: ['quantity'] });
     if (v.kind === 'SEND' && !isZero(v.scrap)) ctx.addIssue({ code: 'custom', message: 'invalid', path: ['scrap'] });
   });
+
+// ───────────── 排程 ─────────────
+
+/** 急单、普通、可以等 */
+export const PRIORITIES = [1, 0, -1] as const;
+const operationTime = z.object({
+  operationId: ref(),
+  workCenterId: optionalRef(),
+  /** 每件要几分钟(一个人做) */
+  unitMinutes: optionalDecimal(12, 4).refine((v) => v === null || !isZero(v), 'positive'),
+  /** 换模、调机等每批一次的时间 */
+  setupMinutes: z.preprocess((v) => (v === '' || v == null ? '0' : v), decimal(10, 2)),
+  /** 外加工从发出到收回要几天 */
+  outsideDays: int(0, 365).nullish().transform((v) => v ?? null),
+});
+export type OperationTime = z.output<typeof operationTime>;
+const once = (rows: { operationId: string }[]) => new Set(rows.map((r) => r.operationId)).size === rows.length;
+export const productTimeSchema = z.object({ operations: z.array(operationTime).max(100, 'range').refine(once, 'duplicate') });
+export const scheduleSchema = z.object({
+  priority: z.union(PRIORITIES.map((p) => z.literal(p)), { error: 'required' }),
+  operations: z
+    .array(operationTime.extend({ notBefore: blankDay() }))
+    .max(100, 'range')
+    .refine(once, 'duplicate'),
+  /** 顺便存成这个产品的标准工时 */
+  asStandard: z.boolean().default(false),
+});
+export type ScheduledOperation = z.output<typeof scheduleSchema>['operations'][number];
+export const hourlyRateSchema = z.object({ hourlyRate: decimal(18, 4) });
 
 const stockLine = z
   .object({ locationId: ref(), batchNo: batchNo(), serials: serialNos(), quantity: optionalDecimal(18, 4) })

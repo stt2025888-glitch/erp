@@ -12,6 +12,7 @@ import { BomStatusTag } from './BomPage';
 import { Compare } from './CompareView';
 import { Explosion } from './Explosion';
 import { Fees } from './Fees';
+import { StandardTimes } from '../production/Times';
 import { ProductSelect } from './ProductSelect';
 import { BomView } from './BomView';
 
@@ -38,10 +39,12 @@ export function BomDrawer({
 }) {
   const { t, locale } = useI18n();
   const { modal } = App.useApp();
-  const canCost = useCan()('bom.cost');
+  const can = useCan();
+  const canCost = can('bom.cost');
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
   const [feesDirty, setFeesDirty] = useState(false);
+  const [timesDirty, setTimesDirty] = useState(false);
   const [newBomId] = useState(newId);
   const [copyId] = useState(newId);
   const navigate = useNavigate();
@@ -96,7 +99,7 @@ export function BomDrawer({
   };
 
   const close = () => {
-    if (!dirty && !feesDirty) return onClose();
+    if (!dirty && !feesDirty && !timesDirty) return onClose();
     modal.confirm({
       title: t('ui.unsavedTitle'),
       content: t('ui.unsavedText'),
@@ -199,7 +202,7 @@ export function BomDrawer({
       size={1120}
       className="record-drawer"
       onClose={close}
-      mask={{ closable: !dirty && !feesDirty }}
+      mask={{ closable: !dirty && !feesDirty && !timesDirty }}
       title={title}
       extra={row && <BomStatusTag status={row.status} />}
       footer={
@@ -275,6 +278,16 @@ export function BomDrawer({
                     label: <span title={dirty ? t('bom.saveFirst') : undefined}>{t('bom.fees')}</span>,
                     disabled: dirty,
                     children: <Fees bom={row!} onDirty={setFeesDirty} />,
+                  },
+                ]
+              : []),
+            ...(can('production.view')
+              ? [
+                  {
+                    key: 'times',
+                    label: <span title={dirty ? t('bom.saveFirst') : undefined}>{t('times.title')}</span>,
+                    disabled: dirty,
+                    children: <StandardTimes bom={row!} onDirty={setTimesDirty} />,
                   },
                 ]
               : []),

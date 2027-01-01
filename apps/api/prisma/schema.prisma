@@ -417,6 +417,7 @@ model Product {
   shipmentLines     ShipmentLine[]
   productionOrders  ProductionOrder[]
   productionUse     ProductionMaterial[]
+  time              ProductTime?
   // 现在用的图片
   imageId           String?              @db.Uuid
   image             ProductImage?        @relation("current", fields: [imageId], references: [id], onDelete: Restrict)
@@ -1491,6 +1492,7 @@ model ProductionOrder {
   materials  ProductionMaterial[]
   operations ProductionOperation[]
   reports    ProductionReport[]
+  schedule   ProductionSchedule?
 
   @@index([status, dueDate])
   @@index([productId])
@@ -1560,6 +1562,8 @@ model ProductionReport {
   scrap         Decimal   @default(0) @db.Decimal(18, 4)
   // 谁做的,或者送货单号
   worker        String    @default("")
+  // 实际用了多少工时(几个人加起来)。可以不填
+  hours         Decimal?  @db.Decimal(8, 2)
   remark        String    @default("")
   // VALID 有效;VOID 已作废
   status        String    @default("VALID")
@@ -1575,6 +1579,74 @@ model ProductionReport {
 
   @@index([orderId])
   @@index([operationId])
+}
+
+// 工作中心:一组做同一种活的人或机器,例如冲压、组装。排程按它每天能做几小时算
+model WorkCenter {
+  id          String          @id @db.Uuid
+  code        String          @unique
+  nameZh      String
+  nameEn      String          @default("")
+  // 每天一共能做多少小时:人数(或机器数)× 每天的小时
+  dailyHours  Decimal         @db.Decimal(8, 2)
+  // NONE 每天都开工;SUN 星期天休息;WEEKEND 周末休息
+  rest        String          @default("SUN")
+  remark      String          @default("")
+  active      Boolean         @default(true)
+  version     Int             @default(1)
+  createdById String?         @db.Uuid
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+  rate        WorkCenterRate?
+}
+
+// 工作中心每小时的成本(工资加机器),本位币。只有 bom.cost 权限能看,所以单独一张表
+model WorkCenterRate {
+  workCenterId  String     @id @db.Uuid
+  hourlyRate    Decimal    @db.Decimal(18, 4)
+  version       Int        @default(1)
+  updatedByName String
+  updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+  workCenter    WorkCenter @relation(fields: [workCenterId], references: [id], onDelete: Restrict)
+}
+
+// 生产日历:放假的日子,和平时休息但要上班的日子
+model CalendarDay {
+  id          String   @id @db.Uuid
+  date        DateTime @db.Date
+  // REST 放假;WORK 上班
+  kind        String
+  remark      String   @default("")
+  active      Boolean  @default(true)
+  version     Int      @default(1)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([date])
+}
+
+// 一个产品各道工序的标准工时。operations 是 [{operationId, workCenterId, unitMinutes, setupMinutes, outsideDays}],operationId 是 BOM 工序的 id,换版本不变
+model ProductTime {
+  productId     String   @id @db.Uuid
+  operations    Json
+  version       Int      @default(1)
+  updatedByName String
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+}
+
+// 生产单自己的排程设置:急不急,哪道工序用别的工作中心或工时。没有设置的按产品的标准工时
+model ProductionSchedule {
+  orderId       String          @id @db.Uuid
+  // 1 急单;0 普通;-1 可以等
+  priority      Int             @default(0)
+  // [{operationId, workCenterId, unitMinutes, setupMinutes, outsideDays, notBefore}],operationId 是生产单工序的 id
+  operations    Json            @default("[]")
+  version       Int             @default(1)
+  updatedByName String
+  updatedAt     DateTime        @updatedAt @db.Timestamptz(3)
+  order         ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
 }
 
 // 样品单。寄出后寄了什么不能再改(触发器保护)。items 抄下当时的品名和规格

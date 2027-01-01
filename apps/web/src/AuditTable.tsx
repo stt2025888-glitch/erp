@@ -7,7 +7,7 @@ import { isKey, permissionText, useI18n, type Key, type T } from './i18n';
 const translated = (t: T, key: string, fallback: string) => (isKey(key) ? t(key) : fallback);
 
 /** 这些字段存的是代码,各有自己的文字 */
-const CODES: Record<string, string> = { severity: 'quality.severity', causeType: 'quality.cause', lossReason: 'loss', source: 'source', closeReason: 'inquiry.reason' };
+const CODES: Record<string, string> = { severity: 'quality.severity', causeType: 'quality.cause', lossReason: 'loss', source: 'source', closeReason: 'inquiry.reason', rest: 'rest', priority: 'schedule.priority' };
 
 function show(t: T, value: unknown, field = ''): string {
   if (value === null || value === undefined || value === '') return t('ui.none');
@@ -21,7 +21,7 @@ function show(t: T, value: unknown, field = ''): string {
   }
   const text = String(value);
   if (field in CODES) return translated(t, `${CODES[field]}.${text}`, text);
-  for (const prefix of ['type', 'trigger', 'operation', 'expense.type']) if (isKey(`${prefix}.${text}`)) return t(`${prefix}.${text}` as Key);
+  for (const prefix of ['type', 'trigger', 'operation', 'expense.type', 'calendar']) if (isKey(`${prefix}.${text}`)) return t(`${prefix}.${text}` as Key);
   return text;
 }
 

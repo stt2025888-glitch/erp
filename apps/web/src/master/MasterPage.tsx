@@ -11,6 +11,7 @@ import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { EmptyList, PageHead, StatusTag } from '../ui';
 import { Fields, RecordView, SourceSelect } from './fields';
+import { HourlyRate } from '../production/HourlyRate';
 import { FollowUps } from './FollowUps';
 import { ImportDrawer } from './ImportDrawer';
 import { SimilarCustomers } from './SimilarCustomers';
@@ -30,6 +31,7 @@ const EMPTY_LOOKUPS = {
   warehouses: [],
   departments: [],
   defectTypes: [],
+  workCenters: [],
   users: [],
   roles: [],
 };
@@ -129,7 +131,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
               source={f.source!}
               includeInactive
               allowClear
-              placeholder={t(`f.${f.name}` as Key)}
+              placeholder={t(f.label ?? (`f.${f.name}` as Key))}
               style={{ minWidth: 170 }}
               value={params.get(f.name)}
               onChange={(v) => change({ [f.name]: v })}
@@ -462,6 +464,9 @@ function RecordDrawer({
             ...(resource === 'customers' ? [{ key: 'follow', label: t('follow.title'), children: <FollowUps customerId={id!} /> }] : []),
             ...(resource === 'products' && can(me.permissions, 'quotation.view')
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
+              : []),
+            ...(resource === 'work-centers' && can(me.permissions, 'bom.cost')
+              ? [{ key: 'rate', label: t('rate.title'), children: <HourlyRate id={id!} /> }]
               : []),
             ...(resource === 'customers' || resource === 'products'
               ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> }]

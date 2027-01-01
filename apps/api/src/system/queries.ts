@@ -29,7 +29,7 @@ export class QueriesController {
   async lookups(@CurrentActor() actor: Actor) {
     const orderBy = { code: 'asc' } as const;
     const named = { id: true, code: true, nameZh: true, nameEn: true, active: true } as const;
-    const [currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, users, roles] = await Promise.all([
+    const [currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, workCenters, users, roles] = await Promise.all([
       this.db.currency.findMany({ orderBy, select: { ...named, decimals: true, symbol: true } }),
       this.db.unit.findMany({ orderBy, select: { ...named, decimals: true } }),
       this.db.port.findMany({ orderBy, select: { ...named, country: true } }),
@@ -37,6 +37,7 @@ export class QueriesController {
       this.db.warehouse.findMany({ orderBy, select: { ...named, type: true } }),
       this.db.department.findMany({ orderBy, select: named }),
       this.db.defectType.findMany({ orderBy, select: named }),
+      this.db.workCenter.findMany({ orderBy, select: named }),
       this.db.user
         .findMany({
           orderBy: { name: 'asc' },
@@ -49,7 +50,7 @@ export class QueriesController {
             .then((rows) => rows.map(({ permissions, ...r }) => ({ ...r, restricted: permissions.some(isSensitive) })))
         : Promise.resolve([]),
     ]);
-    return { currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, users, roles };
+    return { currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, workCenters, users, roles };
   }
 
   /** 首页用:每种启用的外币最新的一条汇率和它的上一条 */

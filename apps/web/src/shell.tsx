@@ -28,7 +28,9 @@ import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
 import { ProductionPage } from './production/ProductionPage';
 import { ProductionPrint } from './production/ProductionPrint';
+import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
+import { WorkPage } from './production/WorkPage';
 import { BomPage } from './bom/BomPage';
 import { FollowUpsPage } from './master/FollowUpsPage';
 import { MasterPage } from './master/MasterPage';
@@ -138,8 +140,12 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <ApartmentOutlined />,
     pages: [
       { key: 'production-orders', permission: 'production.view', element: <ProductionPage /> },
+      { key: 'production-schedule', permission: 'production.view', element: <SchedulePage /> },
       { key: 'production-needs', permission: 'production.edit', element: <NeedsPage key="making" making /> },
       { key: 'boms', permission: 'bom.view', element: <BomPage /> },
+      { key: 'production-work', permission: 'production.view', element: <WorkPage /> },
+      master('work-centers'),
+      master('calendar-days'),
     ],
   },
   {
