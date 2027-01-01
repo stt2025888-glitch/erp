@@ -201,7 +201,7 @@ export class ReconcileService {
         result.matched = await this.autoMatch(tx, actor, account.id);
         await writeAudit(tx, actor, {
           entity: 'bank-lines', entityId: account.id, label: account.label, action: 'BANK_IMPORT',
-          changes: { ...(input.fileName && { fileName: [null, input.fileName] }), lineCount: [null, result.added], ...(result.matched && { autoMatched: [null, result.matched] }) },
+          changes: { ...(input.fileName && { fileName: [null, input.fileName] }), statementLines: [null, result.added], ...(result.matched && { autoMatched: [null, result.matched] }) },
         });
         return result;
       },
@@ -220,7 +220,7 @@ export class ReconcileService {
       if (count === 0) throw new AppError(422, 'salesStatus');
       await this.undo(tx, actor, { line: { importId: id } });
       await tx.bankLine.updateMany({ where: { importId: id, active: true }, data: { active: false } });
-      await writeAudit(tx, actor, { entity: 'bank-lines', entityId: account.id, label: account.label, action: 'BANK_VOID_IMPORT', changes: { fileName: [found.fileName || null, null], lineCount: [found.added, null] } });
+      await writeAudit(tx, actor, { entity: 'bank-lines', entityId: account.id, label: account.label, action: 'BANK_VOID_IMPORT', changes: { fileName: [found.fileName || null, null], statementLines: [found.added, null] } });
     });
     return { ok: true };
   }

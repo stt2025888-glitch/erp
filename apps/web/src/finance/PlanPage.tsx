@@ -96,6 +96,15 @@ function Weeks({ data, params, change }: ListTools & { data: Row }) {
         pagination={false}
         scroll={{ x: 'max-content' }}
         dataSource={slots}
+        title={
+          data.cash === null
+            ? undefined
+            : () => (
+                <span>
+                  {t('plan.cash')} <b className="num">{whole(data.cash)}</b> <span className="muted">{base}</span>
+                </span>
+              )
+        }
         rowClassName={(s) => (params.get('slot') === s.key ? 'chosen' : '')}
         onRow={(s) => ({ onClick: () => change({ slot: params.get('slot') === s.key ? null : s.key }) })}
         columns={[
@@ -133,7 +142,7 @@ function Weeks({ data, params, change }: ListTools & { data: Row }) {
         ]}
       />
       <p className="muted plan-hint">
-        {t('plan.hint')}
+        {t('plan.hint')} {data.cash === null && t('plan.noCash')}
         {data.noRate.length > 0 && <b className="negative"> {t('plan.noRate', { codes: data.noRate.join(', ') })}</b>}
       </p>
     </div>

@@ -50,7 +50,7 @@ export class BankService {
   /** 每个账户现在有多少钱。没有录期初余额的只有从头到现在的净额,不能当余额 */
   async accounts() {
     const today = new Date().toISOString().slice(0, 10);
-    const month = `${today.slice(0, 7)}-01`;
+    const recent = new Date(Date.parse(today) - 29 * 86_400_000).toISOString().slice(0, 10);
     const rows = await this.db.$queryRaw<
       {
         id: string; code: string; bankName: string; accountName: string; accountNo: string; currencyCode: string; active: boolean;
@@ -59,8 +59,8 @@ export class BankService {
     >`
       SELECT a.id, a.code, a."bankName", a."accountName", a."accountNo", a."currencyCode", a.active, o.id AS "openingId", o.date AS "openedOn", o.amount AS opening,
         COALESCE(sum(m.amount) FILTER (WHERE same AND (o.date IS NULL OR m.date > o.date)), 0) AS moved,
-        COALESCE(sum(m.amount) FILTER (WHERE same AND m.amount > 0 AND m.date >= ${month}::date), 0) AS income,
-        COALESCE(-sum(m.amount) FILTER (WHERE same AND m.amount < 0 AND m.date >= ${month}::date), 0) AS spent,
+        COALESCE(sum(m.amount) FILTER (WHERE same AND m.amount > 0 AND m.date >= ${recent}::date), 0) AS income,
+        COALESCE(-sum(m.amount) FILTER (WHERE same AND m.amount < 0 AND m.date >= ${recent}::date), 0) AS spent,
         max(m.date) AS "lastOn", count(*) FILTER (WHERE NOT same)::int AS foreign
       FROM "CompanyBankAccount" a
       LEFT JOIN "BankEntry" o ON o."accountId" = a.id AND o.kind = 'OPENING' AND o.status = 'VALID'

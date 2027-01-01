@@ -19,7 +19,9 @@ import { can, CASH_PERMISSIONS, RESOURCE_KEYS, RESOURCES, type Permission } from
 import { api, ApiFailure, useMe, type Row } from './api';
 import { errorText, localName, useI18n, type Key } from './i18n';
 import { ExpensesPage } from './finance/ExpensesPage';
+import { BankEntriesPage, BankPage } from './finance/BankPage';
 import { CashPage } from './finance/CashPage';
+import { ReconcilePage } from './finance/ReconcilePage';
 import { OVERVIEW_PERMISSIONS, OverviewPage } from './finance/OverviewPage';
 import { AgingPage } from './finance/AgingPage';
 import { PlanPage } from './finance/PlanPage';
@@ -158,6 +160,9 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
+      { key: 'bank', permission: CASH_PERMISSIONS, element: <BankPage /> },
+      { key: 'bank-entries', permission: CASH_PERMISSIONS, element: <BankEntriesPage />, inside: 'bank' },
+      { key: 'bank-reconcile', permission: CASH_PERMISSIONS, element: <ReconcilePage />, inside: 'bank' },
       { key: 'cash-flow', permission: CASH_PERMISSIONS, element: <CashPage /> },
       { key: 'order-profit', permission: 'sales.margin', element: <ProfitPage /> },
     ],

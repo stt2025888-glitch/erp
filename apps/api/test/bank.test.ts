@@ -135,7 +135,7 @@ describe('银行流水对账', () => {
     expect(await load(a, [...data, { date: ago(4), amount: '2.5', balance: '8776' }])).toEqual({ added: 1, skipped: 5, early: 1, matched: 0 });
     const done = await lines(a, 'MATCHED');
     expect(done.map((l) => l.moves[0].code).sort()).toEqual([p1, p2, q1, q2].map((p) => p.code).sort());
-    expect(done.find((l) => l.remark).moves[0]).toMatchObject({ code: q1.code, auto: true });
+    expect(done.find((l) => l.remark)!.moves[0]).toMatchObject({ code: q1.code, auto: true });
     expect(await account(a)).toMatchObject({
       balance: '9073.5', statement: { balance: '8776', balanceOn: ago(4), openLines: 2, openAmount: '-297.5', openMoves: 0, gap: '0' },
     });
