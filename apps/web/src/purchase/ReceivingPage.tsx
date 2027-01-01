@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Col, Drawer, Form, Input, InputNumber, Result, Row as GridRow, Select, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
@@ -11,6 +11,7 @@ import { DateItem, localToday, SalesStatusTag } from '../sales/common';
 import { Quantity, ReasonModal, SerialInput } from '../stock/common';
 import { InboundPlace } from '../stock/DocumentForm';
 import { PickFields } from '../stock/Pick';
+import { receiveInto, ScanBar, ScannedIndex, type Hit } from '../stock/Scan';
 import { SourceDocuments } from '../stock/SourceDocuments';
 import { Info, TitleCell } from '../ui';
 import { ReceiveProgress } from './common';
@@ -172,6 +173,20 @@ function PostForm({ kind, order, onClose }: { kind: 'receive' | 'return'; order:
   const lineOf = (lineId?: string): Row | undefined => order.lines.find((l: Row) => l.id === lineId);
   const open: Row[] = order.lines.filter((l: Row) => (receiving ? l.left !== '0' : l.received !== '0'));
   const batched = lines.some((l) => lineOf(l?.lineId)?.product.trackBatch);
+  const last = useRef<number | null>(null);
+  const scan = (hit: Hit) => {
+    const rows: Row[] = form.getFieldValue('lines') ?? [];
+    if (hit.kind === 'LOCATION') {
+      if (last.current === null || !rows[last.current]) return 'scanProductFirst';
+      form.setFieldValue(['lines', last.current, 'locationId'], hit.location.id);
+      return null;
+    }
+    const result = receiveInto(rows, (r) => lineOf(r?.lineId)?.productId === hit.product.id, hit);
+    if ('error' in result) return result.error;
+    form.setFieldValue('lines', result.rows);
+    last.current = result.at;
+    return null;
+  };
   const save = async (values: Row) => {
     const input = { ...values, id, lines: values.lines ?? [] };
     if (await submit(receiving ? receiveSchema : purchaseReturnSchema, input, () => api('POST', `/purchase/receiving/${order.id}/${kind}`, input))) onClose();
@@ -244,6 +259,7 @@ function PostForm({ kind, order, onClose }: { kind: 'receive' | 'return'; order:
         </section>
         <section className="form-card">
           <h2>{t('stock.lines')}</h2>
+          {receiving && <ScanBar onScan={scan} hint={t('scan.receiveHint')} />}
           <Form.List name="lines">
             {(rows, { add, remove }, { errors }) => (
               <>
@@ -252,7 +268,7 @@ function PostForm({ kind, order, onClose }: { kind: 'receive' | 'return'; order:
                   const p = line?.product;
                   return (
                     <div className="stock-line" key={r.key}>
-                      <span className="muted num index">{i + 1}</span>
+                      <ScannedIndex n={i + 1} scanned={lines[r.name]?.scanned} />
                       <div className="cells">
                         {receiving ? (
                           <>
@@ -275,7 +291,10 @@ function PostForm({ kind, order, onClose }: { kind: 'receive' | 'return'; order:
                                   </Form.Item>,
                                 )}
                             <div className="cell" style={{ flex: '0 0 auto', paddingTop: 24 }}>
-                              <Button type="link" title={t('receiving.splitHint')} onClick={() => add({ lineId: line?.id }, r.name + 1)}>
+                              <Button type="link" title={t('receiving.splitHint')} onClick={() => {
+                                add({ lineId: line?.id }, r.name + 1);
+                                last.current = null;
+                              }}>
                                 {t('receiving.split')}
                               </Button>
                             </div>
@@ -306,7 +325,11 @@ function PostForm({ kind, order, onClose }: { kind: 'receive' | 'return'; order:
                           </>
                         )}
                       </div>
-                      <Button type="text" icon={<DeleteOutlined />} aria-label={t('act.remove')} title={t('act.remove')} onClick={() => remove(r.name)} />
+                      <Button type="text" icon={<DeleteOutlined />} aria-label={t('act.remove')} title={t('act.remove')} onClick={() => {
+                          remove(r.name);
+                          last.current = null;
+                        }}
+                      />
                     </div>
                   );
                 })}

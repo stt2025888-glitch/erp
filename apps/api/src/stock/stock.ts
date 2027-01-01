@@ -5,6 +5,7 @@ import {
   id as idField,
   inspectSchema,
   MANUAL_STOCK_KINDS,
+  parseScan,
   PRODUCT_TYPES,
   reserveSchema,
   reverseSchema,
@@ -110,7 +111,10 @@ export class StockService {
 
   /** take 给导出用:不分页,从头取这么多条 */
   async products(actor: Actor, query: unknown, take?: number) {
-    const { page, pageSize, q, type, warehouseId, show } = parse(productQuery, query);
+    const { page, pageSize, q: typed, type, warehouseId, show } = parse(productQuery, query);
+    // 在搜索框里扫标签,只按产品编号找
+    const scanned = parseScan(typed);
+    const q = scanned.kind === 'PRODUCT' ? scanned.code : typed;
     const [totals, low] = await Promise.all([stockTotals(this.db), show === 'low' ? this.belowMinimum() : []]);
     const contains = { contains: q, mode: 'insensitive' as const };
     const chosen =

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Col, Drawer, Form, Input, InputNumber, Modal, Row as GridRow, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { DateItem, localToday } from '../sales/common';
 import { SerialInput } from '../stock/common';
 import { InboundPlace } from '../stock/DocumentForm';
 import { PickFields } from '../stock/Pick';
+import { moveTo, pickInto, ScanBar, ScannedIndex, useStockOf, type Hit } from '../stock/Scan';
 import { grouped, TitleCell } from '../ui';
 
 /** 报工、发给加工厂、从加工厂收回 */
@@ -132,6 +133,29 @@ export function IssueForm({ doc, onClose }: { doc: Row; onClose: () => void }) {
   const lines: Row[] = Form.useWatch('lines', { form, preserve: true }) ?? [];
   const materialOf = (mid?: string): Row | undefined => doc.materials.find((m: Row) => m.id === mid);
   const row = (m: Row) => ({ materialId: m.id, quantity: m.product.trackSerial || m.left === '0' ? undefined : m.left });
+  const stockOf = useStockOf();
+  const last = useRef<number | null>(null);
+  const scan = async (hit: Hit) => {
+    const rows: Row[] = form.getFieldValue('lines') ?? [];
+    if (hit.kind === 'LOCATION') {
+      const row = last.current === null ? undefined : rows[last.current];
+      if (!row) return 'scanProductFirst';
+      const moved = moveTo(row, await stockOf(materialOf(row.materialId)!.productId, true), hit.location.id);
+      if (!moved) return 'scanNoStock';
+      form.setFieldValue(['lines', last.current!], moved);
+      return null;
+    }
+    // 已经领够、没列出来的也可以扫进来,算超领
+    const material = doc.materials.find((m: Row) => m.productId === hit.product.id);
+    if (!material) return 'scanNotHere';
+    const mine = (r: Row) => materialOf(r?.materialId)?.productId === hit.product.id;
+    const list = rows.some(mine) ? rows : [...rows, { materialId: material.id }];
+    const result = pickInto(list, mine, hit, await stockOf(hit.product.id, true), { materialId: list.find(mine)!.materialId });
+    if ('error' in result) return result.error;
+    form.setFieldValue('lines', result.rows);
+    last.current = result.at;
+    return null;
+  };
   return (
     <PostDrawer title={t('production.issueTitle', { name: doc.code })} okText={t('production.issue')} busy={busy} onOk={() => form.submit()} onClose={onClose}>
       <FailureAlert code={failure} />
@@ -159,6 +183,7 @@ export function IssueForm({ doc, onClose }: { doc: Row; onClose: () => void }) {
         </section>
         <section className="form-card">
           <h2>{t('bom.lines')}</h2>
+          <ScanBar onScan={scan} hint={t('scan.checkHint')} />
           <Form.List name="lines">
             {(rows, { add, remove }) => (
               <>
@@ -166,7 +191,7 @@ export function IssueForm({ doc, onClose }: { doc: Row; onClose: () => void }) {
                   const m = materialOf(lines[r.name]?.materialId);
                   return (
                     <div className="stock-line" key={r.key}>
-                      <span className="muted num index">{i + 1}</span>
+                      <ScannedIndex n={i + 1} scanned={lines[r.name]?.scanned} />
                       <div className="cells">
                         <Cell label="bom.lines" grow={2}>
                           <Form.Item name={[r.name, 'materialId']}>
@@ -190,7 +215,12 @@ export function IssueForm({ doc, onClose }: { doc: Row; onClose: () => void }) {
                           )}
                         </PickFields>
                       </div>
-                      <RemoveButton onClick={() => remove(r.name)} />
+                      <RemoveButton
+                        onClick={() => {
+                          remove(r.name);
+                          last.current = null;
+                        }}
+                      />
                     </div>
                   );
                 })}

@@ -50,6 +50,7 @@ import { SalesController, SalesService } from './sales/sales.js';
 import { DeliveryController, DeliveryService } from './shipping/delivery.js';
 import { ReturnReceivingController, ReturnsController, ReturnsService } from './shipping/returns.js';
 import { ShippingController, ShippingService } from './shipping/shipping.js';
+import { ScanController, ScanService } from './stock/scan.js';
 import { StockController, StockService } from './stock/stock.js';
 import { TargetsController, TargetsService } from './sales/targets.js';
 import { SalesStatsController, SalesStatsService } from './sales/stats.js';
@@ -89,6 +90,7 @@ import { QueriesController } from './system/queries.js';
     ReceiptsController,
     LossController,
     QualityController,
+    ScanController,
     StockController,
     ReceivingController,
     PurchaseController,
@@ -137,6 +139,7 @@ import { QueriesController } from './system/queries.js';
     ReceiptsService,
     LossService,
     QualityService,
+    ScanService,
     StockService,
     PurchaseService,
     PurchasePricesService,

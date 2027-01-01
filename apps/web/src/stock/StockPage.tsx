@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { QrcodeOutlined } from '@ant-design/icons';
 import { Button, Drawer, Form, InputNumber, Modal, Input, Radio, Result, Select, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -27,6 +28,11 @@ export function StockPage() {
       url="/stock/products"
       search={t('stock.search')}
       emptyText={t('stock.empty')}
+      tools={() => (
+        <Link to="/labels">
+          <Button icon={<QrcodeOutlined />}>{t('labels')}</Button>
+        </Link>
+      )}
       filters={({ params, change, data }) => (
         <>
           <Select
