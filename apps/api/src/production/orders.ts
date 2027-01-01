@@ -41,6 +41,7 @@ const listQuery = z.object({
   q: z.string().trim().max(100).default(''),
   /** OPEN 是草稿和生产中;LATE 是过了交期还没做完的 */
   status: z.enum([...PRODUCTION_STATUSES, 'LATE', 'all']).optional(),
+  productId: idField().optional(),
 });
 const optionQuery = z.object({ q: z.string().trim().max(100).default(''), id: idField().optional() });
 const planQuery = z.object({ quantity: decimal(18, 4).refine((v) => !isZero(v), 'positive') });
@@ -77,10 +78,11 @@ export class ProductionService {
   constructor(private readonly db: Db) {}
 
   async list(query: unknown) {
-    const { page, pageSize, q, status } = parse(listQuery, query);
+    const { page, pageSize, q, status, productId } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const today = toDate(new Date().toISOString().slice(0, 10));
     const where: Prisma.ProductionOrderWhereInput = {
+      productId,
       ...(status === undefined
         ? { status: { in: ['DRAFT', 'EFFECTIVE'] } }
         : status === 'LATE'

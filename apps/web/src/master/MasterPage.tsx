@@ -463,7 +463,7 @@ function RecordDrawer({
             ...(resource === 'products' && can(me.permissions, 'quotation.view')
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
               : []),
-            ...(resource === 'customers' || resource === 'products'
+            ...(resource === 'customers' || resource === 'products' || resource === 'suppliers'
               ? [{ key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> }]
               : []),
             { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id!} /> },

@@ -14,6 +14,8 @@ const statsQuery = z.object({
   from: day().optional(),
   to: day().optional(),
   customerId: idField().optional(),
+  /** 使用者那里的今天,用来判断过了交期没有 */
+  today: day().default(() => new Date().toISOString().slice(0, 10)),
 });
 /** 使用者那里的今天 */
 const quietQuery = z.object({ today: day().default(() => new Date().toISOString().slice(0, 10)) });
@@ -39,7 +41,7 @@ export class SalesStatsService {
       WITH o AS (${orders})
       SELECT ${id} AS id, ${name} AS "nameZh", ${name} AS "nameEn", count(*)::int AS count, round(sum("baseTotal"), 0)::text AS amount
       FROM o GROUP BY 1 ORDER BY sum("baseTotal") DESC, 1 LIMIT 10`;
-    const [[total], months, customers, owners, countries, sources, products, quotations, inquiries, margin, company] = await Promise.all([
+    const [[total], months, customers, owners, countries, sources, products, quotations, inquiries, margin, delivery, shipped, company] = await Promise.all([
       this.db.$queryRaw<{ count: number; amount: string; customerCount: number; open: number; openAmount: string }[]>`
         WITH o AS (${orders})
         SELECT count(*)::int AS count, round(coalesce(sum("baseTotal"), 0), 0)::text AS amount,
@@ -71,6 +73,8 @@ export class SalesStatsService {
       can(actor.permissions, 'quotation.view') ? this.quotations(actor, filter) : null,
       can(actor.permissions, 'inquiry.view') ? this.inquiries(actor, filter) : null,
       can(actor.permissions, 'sales.margin') ? this.margin(orders) : null,
+      this.delivery(orders, filter.today),
+      can(actor.permissions, 'shipment.view') ? this.shipped(actor, filter) : null,
       this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
     ]);
     return {
@@ -86,6 +90,8 @@ export class SalesStatsService {
       ...(quotations && { quotations }),
       ...(inquiries?.length && { inquiries }),
       ...(margin && { margin }),
+      delivery,
+      ...(shipped && { shipped }),
     };
   }
 
@@ -133,6 +139,42 @@ export class SalesStatsService {
       JOIN "Customer" c ON c.id = d."customerId"
       JOIN "User" u ON u.id = c."ownerId"
       WHERE d.kind = ${kind} AND d.status IN ('EFFECTIVE', 'DONE') AND ${Prisma.join(and, ' AND ')}`;
+  }
+
+  /** 这段时间的订单按时出完货没有:全部出完的看最后一次出货,没出完的看过了交期没有。还没到交期的不算 */
+  private async delivery(orders: Prisma.Sql, today: string) {
+    const [row] = await this.db.$queryRaw<{ onTime: number; late: number }[]>`
+      WITH o AS (${orders}), out AS (
+        SELECT l."orderId", l."salesLineId", sum(l.quantity) AS quantity, max(s."shippedOn") AS last
+        FROM "ShipmentLine" l JOIN "Shipment" s ON s.id = l."shipmentId" AND s.status = 'SHIPPED'
+        WHERE l."orderId" IN (SELECT id FROM o) GROUP BY 1, 2
+      ), each AS (
+        SELECT o.id, o.status, o."deliveryDate", max(out.last) AS last,
+               bool_and(coalesce(out.quantity, 0) >= l.quantity * (100 - o."tolerancePercent") / 100) AS complete
+        FROM o JOIN "SalesLine" l ON l."documentId" = o.id LEFT JOIN out ON out."salesLineId" = l.id
+        WHERE o."deliveryDate" IS NOT NULL GROUP BY o.id, o.status, o."deliveryDate"
+      )
+      SELECT (count(*) FILTER (WHERE (complete OR status = 'DONE') AND last <= "deliveryDate"))::int AS "onTime",
+             (count(*) FILTER (WHERE ((complete OR status = 'DONE') AND last > "deliveryDate")
+               OR (NOT complete AND status = 'EFFECTIVE' AND "deliveryDate" < ${today}::date)))::int AS late
+      FROM each`;
+    return row!;
+  }
+
+  /** 这段时间实际出了多少货,按发货单的发票金额和汇率。和上面的订单金额是两回事:上个月的订单可以这个月出 */
+  private async shipped(actor: Actor, { from, to, customerId }: Filter) {
+    const and = [
+      Prisma.sql`s.status = 'SHIPPED'`,
+      from && Prisma.sql`s."shippedOn" >= ${from}::date`,
+      to && Prisma.sql`s."shippedOn" <= ${to}::date`,
+      customerId && Prisma.sql`s."customerId" = ${customerId}::uuid`,
+      ownerScopeSql(actor, 'customer', Prisma.sql`u`),
+    ].filter((x): x is Prisma.Sql => Boolean(x));
+    const [row] = await this.db.$queryRaw<{ count: number; amount: string }[]>`
+      SELECT count(*)::int AS count, round(coalesce(sum(s."baseTotal"), 0), 0)::text AS amount
+      FROM "Shipment" s JOIN "Customer" c ON c.id = s."customerId" JOIN "User" u ON u.id = c."ownerId"
+      WHERE ${Prisma.join(and, ' AND ')}`;
+    return row!;
   }
 
   /** 这段时间生效的报价,有多少张转成了订单(不算作废的) */

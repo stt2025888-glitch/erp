@@ -46,6 +46,7 @@ import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
 import { InquiriesPage } from './sales/InquiriesPage';
+import { SampleStockPage } from './sales/SampleStockPage';
 import { SamplesPage } from './sales/SamplesPage';
 import { TargetsPage } from './sales/TargetsPage';
 import { SalesStatsPage } from './sales/SalesStatsPage';
@@ -122,6 +123,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
       { key: 'deliveries', permission: 'shipment.ship', element: <DeliveryPage /> },
       { key: 'return-receiving', permission: 'shipment.ship', element: <ReturnReceivingPage /> },
+      { key: 'sample-stock', permission: 'stock.edit', element: <SampleStockPage /> },
       { key: 'trace', permission: 'stock.view', element: <TracePage /> },
       master('products'),
       master('warehouses'),

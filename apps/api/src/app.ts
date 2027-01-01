@@ -20,6 +20,7 @@ import { ProfitController, ProfitService } from './finance/profit.js';
 import { PricesController, PricesService } from './sales/prices.js';
 import { InquiriesController, InquiriesService } from './sales/inquiries.js';
 import { SalesFilesController, SalesFilesService } from './sales/files.js';
+import { SampleStockController, SampleStockService } from './sales/sample-stock.js';
 import { SamplesController, SamplesService } from './sales/samples.js';
 import { SimilarCustomersController, SimilarCustomersService } from './master/similar.js';
 import { ProductImagesController, ProductImagesService } from './master/product-images.js';
@@ -30,6 +31,7 @@ import { FloorController, FloorService } from './production/floor.js';
 import { ProductionController, ProductionNeedsController, ProductionService } from './production/orders.js';
 import { TraceController, TraceService } from './production/trace.js';
 import { NeedsService } from './purchase/needs.js';
+import { PurchasePricesController, PurchasePricesService } from './purchase/prices.js';
 import { PurchaseController, PurchaseService } from './purchase/purchase.js';
 import { ReceivingController, ReceivingService } from './purchase/receiving.js';
 import { QualityController, QualityService } from './quality/quality.js';
@@ -59,6 +61,7 @@ import { QueriesController } from './system/queries.js';
     InquiriesController,
     SalesFilesController,
     SamplesController,
+    SampleStockController,
     UsersController,
     RolesController,
     QueriesController,
@@ -77,6 +80,7 @@ import { QueriesController } from './system/queries.js';
     StockController,
     ReceivingController,
     PurchaseController,
+    PurchasePricesController,
     ShippingController,
     TraceController,
     ProductionController,
@@ -101,6 +105,7 @@ import { QueriesController } from './system/queries.js';
     InquiriesService,
     SalesFilesService,
     SamplesService,
+    SampleStockService,
     AccessService,
     MasterService,
     FollowUpsService,
@@ -115,6 +120,7 @@ import { QueriesController } from './system/queries.js';
     QualityService,
     StockService,
     PurchaseService,
+    PurchasePricesService,
     ReceivingService,
     NeedsService,
     ShippingService,

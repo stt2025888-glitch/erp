@@ -606,6 +606,7 @@ function WarehouseTodo() {
   const kinds = [
     ...(can('shipment.ship') ? ([{ key: 'deliveries', path: '/deliveries', title: 'delivery.open' }] as const) : []),
     ...(can('shipment.ship') ? ([{ key: 'return-receiving', path: '/return-receiving', title: 'returnReceiving.open' }] as const) : []),
+    ...(can('stock.edit') ? ([{ key: 'sample-stock', path: '/sample-stock', title: 'sampleStock.open' }] as const) : []),
     ...(can('purchase.receive') ? ([{ key: 'receiving', path: '/purchase/receiving', title: 'receiving.open' }] as const) : []),
   ];
   const lists = useQueries({
@@ -622,7 +623,7 @@ function WarehouseTodo() {
         <Head title={`${t(k.title)} (${data.total})`} to={`/${k.key}`} />
         {data.items.map((r) => (
           <Link className="news" key={r.id} to={`/${k.key}?open=${r.id}`}>
-            <TitleCell mark title={r.customerName ?? r.supplierName} sub={`${r.code} · ${r.date ?? r.deliveryDate}`} />
+            <TitleCell mark title={r.customerName ?? r.supplierName} sub={`${r.code} · ${r.needBy ?? r.date ?? r.deliveryDate}`} />
           </Link>
         ))}
       </section>

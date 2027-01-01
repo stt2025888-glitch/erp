@@ -109,6 +109,87 @@ describe('为订单开的生产单', () => {
   });
 });
 
+describe('从仓库领样品', () => {
+  it('按样品单领,不能多领;同时领只成功一次;领过的不能作废,冲回以后可以', async () => {
+    const [p, c, keeper] = [await ctx.boss.make('products', product()), await buyer(), await ctx.as('WAREHOUSE')];
+    await stockIn(p.id, '10');
+    const [item, loose] = [randomUUID(), randomUUID()];
+    const id = randomUUID();
+    const input = {
+      id, date: today, customerId: c.id, contactName: 'Secret Person', address: 'Secret Street 1', samplePayer: 'SELLER', freightPayer: 'BUYER',
+      items: [{ id: item, productId: p.id, name: '', quantity: '3', unitCode: 'PCS' }, { id: loose, productId: null, name: '新打样', quantity: '1', unitCode: 'PCS' }],
+    };
+    await ok(sales.post('/samples', input));
+    const waiting = async () => (await ok(keeper.get('/sample-stock'))).items.find((x: Json) => x.id === id);
+    expect(await waiting()).toMatchObject({ lineCount: 1, doneLines: 0 });
+    const seen = await ok(keeper.get(`/sample-stock/${id}`));
+    expect(seen.lines).toHaveLength(1);
+    expect(JSON.stringify(seen)).not.toContain('Secret');
+    expect((await sales.get('/sample-stock')).status).toBe(403);
+
+    const take = (quantity: string, extra: Json = {}) => keeper.post(`/sample-stock/${id}/take`, { id: randomUUID(), date: today, lines: [{ lineId: item, locationId: shelf, quantity }], ...extra });
+    expect(await failed(take('4'))).toEqual({ path: 'lines.0.quantity', code: 'sampleTooMany' });
+    const two = await Promise.all([take('2'), take('2')]);
+    expect(two.map((r) => r.status).sort()).toEqual([201, 422]);
+    const same = randomUUID();
+    await Promise.all([1, 2].map(() => take('1', { id: same })));
+    expect((await ok(keeper.get(`/sample-stock/${id}`))).lines[0]).toMatchObject({ taken: '3', remaining: '0' });
+    expect(await waiting()).toBeUndefined();
+    expect((await ctx.boss.get(`/stock/products/${p.id}`)).body).toMatchObject({ usable: '7' });
+
+    const sample = await ok(sales.get(`/samples/${id}`));
+    expect(sample.taken).toEqual({ [item]: '3' });
+    expect(await failed(sales.patch(`/samples/${id}`, { ...input, version: sample.version, items: [{ ...input.items[0], quantity: '2' }, input.items[1]] }))).toEqual({ path: 'items.0.quantity', code: 'sampleTaken' });
+    expect(await failed(sales.patch(`/samples/${id}`, { ...input, version: sample.version, items: [input.items[1]] }))).toEqual({ path: 'items', code: 'sampleTaken' });
+    expect(await failed(sales.post(`/samples/${id}/void`, { version: sample.version, reason: '不寄了' }))).toBe('sampleVoidTaken');
+    const docs = (await ok(keeper.get(`/stock/documents?sourceId=${id}`))).items;
+    expect(docs).toHaveLength(2);
+    for (const d of docs) await ok(keeper.post(`/stock/documents/${d.id}/reverse`, { id: randomUUID(), date: today, reason: '退回' }));
+    await ok(sales.post(`/samples/${id}/void`, { version: sample.version, reason: '不寄了' }));
+    expect((await ctx.boss.get(`/stock/products/${p.id}`)).body).toMatchObject({ usable: '10' });
+    expect((await take('1')).status).toBe(404);
+  });
+});
+
+describe('销售汇总里的出货', () => {
+  it('按时出货率和已出货金额', async () => {
+    const p = await ctx.boss.make('products', product());
+    await stockIn(p.id, '100');
+    const c = await buyer();
+    const made = async () => order(c.id, [{ productId: p.id, quantity: '10' }]); // 交期是今天
+    await ship(await made(), '10', dayFrom(-1));
+    await ship(await made(), '4', today); // 只出了一部分,今天到期,还不算晚
+    const stats = async (today: string) => ok(sales.get(`/sales-stats?customerId=${c.id}&from=${dayFrom(-90)}&to=${dayFrom(0)}&today=${today}`));
+    expect(await stats(today)).toMatchObject({ delivery: { onTime: 1, late: 0 }, shipped: { count: 2, amount: '980' } });
+    expect((await stats(dayFrom(1))).delivery).toEqual({ onTime: 1, late: 1 });
+  });
+});
+
+describe('供应商和产品资料里的采购情况', () => {
+  it('每家最近的价格、买过几次;准时率看最后一次收货', async () => {
+    const [p, cheap] = [await ctx.boss.make('products', product()), await ctx.boss.make('suppliers', supplier())];
+    const buy = async (supplierId: string, unitPrice: string, date: string, deliveryDate: string) => {
+      const id = randomUUID();
+      await ok(ctx.boss.post('/purchase/orders', { id, date, supplierId, currencyCode: 'CNY', paymentTermId: net30, deliveryDate, lines: [{ id: randomUUID(), productId: p.id, quantity: '5', unitPrice }] }));
+      return ok(ctx.boss.post(`/purchase/orders/${id}/status`, { version: 1, action: 'SUBMIT' }));
+    };
+    const receive = (po: Json, date: string) => ok(ctx.boss.post(`/purchase/receiving/${po.id}/receive`, { id: randomUUID(), date, lines: [{ lineId: po.lines[0].id, locationId: shelf, quantity: '5' }] }));
+    await receive(await buy(cheap.id, '9', dayFrom(-30), dayFrom(-20)), dayFrom(-20)); // 刚好准时
+    await receive(await buy(cheap.id, '8', dayFrom(-15), dayFrom(-10)), dayFrom(-5)); // 晚了
+    await buy(cheap.id, '8.5', dayFrom(-9), dayFrom(-1)); // 过了日期还没到
+    await buy(cheap.id, '8.8', dayFrom(-8), dayFrom(5)); // 还没到日期,不算
+    await buy(vendor.id, '12', dayFrom(-3), dayFrom(3));
+    const buyerRole = await ctx.as('PURCHASE');
+    const { items, total } = await ok(buyerRole.get(`/purchase/prices?productId=${p.id}`));
+    expect(total).toBe(2);
+    expect(items.map((x: Json) => [x.supplierName, x.unitPrice, x.count])).toEqual([[cheap.name, '8.8', 4], [vendor.name, '12', 1]]);
+    expect(await ok(buyerRole.get(`/purchase/suppliers/${cheap.id}/summary`))).toMatchObject({ orders: 4, onTime: 1, late: 2, returns: 0, amount: '172' });
+    expect((await ok(buyerRole.get(`/purchase/orders?productId=${p.id}`))).total).toBe(5);
+    expect((await sales.get(`/purchase/prices?productId=${p.id}`)).status).toBe(403);
+    expect((await sales.get(`/purchase/suppliers/${cheap.id}/summary`)).status).toBe(403);
+  });
+});
+
 describe('参考成本和实际成本', () => {
   it('列出和库存平均成本、最近采购价不一样的产品,一次更新;别人改过就都不写', async () => {
     const [a, b, c] = [await ctx.boss.make('products', product()), await ctx.boss.make('products', product()), await ctx.boss.make('products', product())];

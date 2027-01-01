@@ -36,7 +36,7 @@ const page = {
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).default(''),
 };
-const listQuery = z.object({ ...page, status: z.enum([...RETURN_STATUSES, 'all']).optional(), shipmentId: idField().optional(), orderId: idField().optional() });
+const listQuery = z.object({ ...page, status: z.enum([...RETURN_STATUSES, 'all']).optional(), shipmentId: idField().optional(), orderId: idField().optional(), customerId: idField().optional() });
 const receiveQuery = z.object({ ...page, status: z.enum(['DONE', 'all']).optional() });
 const shipmentQuery = z.object({ q: z.string().trim().max(100).default(''), id: idField().optional() });
 
@@ -101,10 +101,11 @@ export class ReturnsService {
   constructor(private readonly db: Db) {}
 
   async list(actor: Actor, query: unknown) {
-    const { page, pageSize, q, status, shipmentId, orderId } = parse(listQuery, query);
+    const { page, pageSize, q, status, shipmentId, orderId, customerId } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.CustomerReturnWhereInput = {
       customer: ownerScope(actor, 'customer'),
+      customerId,
       shipmentId,
       ...(orderId && { lines: { some: { orderId } } }),
       status: status === 'all' ? undefined : (status ?? { not: 'VOID' }),

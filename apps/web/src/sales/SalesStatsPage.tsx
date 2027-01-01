@@ -1,4 +1,4 @@
-import { FallOutlined, RiseOutlined } from '@ant-design/icons';
+import { CarOutlined, FallOutlined, RiseOutlined } from '@ant-design/icons';
 import { DatePicker, Result, Segmented, Skeleton } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -32,6 +32,8 @@ interface Stats {
   previous?: { from: string; to: string; count: number; amount: string };
   quotations?: { count: number; ordered: number; losses: { reason: string; count: number }[] };
   inquiries?: { source: string; count: number; quoted: number; ordered: number }[];
+  delivery: { onTime: number; late: number };
+  shipped?: { count: number; amount: string };
   margin?: { profit: string | null; percent: string | null; missing: number };
 }
 
@@ -52,7 +54,7 @@ export function SalesStatsPage() {
   const query = new URLSearchParams(filter).toString();
   const stats = useQuery({
     queryKey: ['sales', 'stats', query],
-    queryFn: () => api<Stats>('GET', `/sales-stats?${query}`),
+    queryFn: () => api<Stats>('GET', `/sales-stats?${query}&today=${today}`),
     placeholderData: keepPreviousData,
   });
   const change = (values: Record<string, string | null>) =>
@@ -99,6 +101,7 @@ export function SalesStatsPage() {
     );
   };
   const won = s?.quotations?.count ? s.quotations.ordered / s.quotations.count : 0;
+  const due = s ? s.delivery.onTime + s.delivery.late : 0;
   const compact = new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en', { notation: 'compact', maximumFractionDigits: 1 });
 
   return (
@@ -139,6 +142,7 @@ export function SalesStatsPage() {
             {s.quotations && <Ring share={won} text={s.quotations.count ? `${Math.round(won * 100)}%` : '–'} name={t('sales.stat.rate')} />}
             <div className="stats">
               <Stat to={orders()} value={grouped(s.amount)} name={t('sales.stat.amount', { base })} />
+              {s.shipped && <Stat to="/shipments?status=SHIPPED" value={grouped(s.shipped.amount)} name={t('sales.stat.shipped', { base })} />}
               <Stat to={orders()} value={s.count} name={t('sales.stat.count')} />
               <Stat to={orders({ status: 'EFFECTIVE' })} value={s.open} name={t('sales.stat.open')} />
               <Stat value={s.customerCount} name={t('sales.stat.customers')} />
@@ -151,6 +155,12 @@ export function SalesStatsPage() {
                   base,
                   percent: Number(s.previous.amount) ? Math.round(Math.abs(Number(s.amount) / Number(s.previous.amount) - 1) * 100) : '–',
                 })}
+              </p>
+            )}
+            {due > 0 && (
+              <p>
+                <CarOutlined />
+                {t('sales.stat.onTime', { n: s.delivery.onTime, total: due, percent: Math.round((s.delivery.onTime / due) * 100) })}
               </p>
             )}
             {(s.quotations?.count || s.margin?.profit || s.margin?.missing) ? (
