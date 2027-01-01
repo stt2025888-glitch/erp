@@ -34,6 +34,7 @@ export function ListPage({
   rowId = (r) => r.id,
   exportAs,
   summary,
+  top,
   children,
 }: {
   title: string;
@@ -56,6 +57,8 @@ export function ListPage({
   exportAs?: ExportName;
   /** 表格上面的合计。整个筛选结果的,不只是这一页 */
   summary?: (data: Row) => React.ReactNode;
+  /** 标题和列表之间的内容,例如图表 */
+  top?: (tools: ListTools) => React.ReactNode;
   /** 打开的单据。id 是网址里的 open,新建时是 new */
   children?: (id: string, tools: ListTools & { open: (id: string) => void; close: () => void }) => React.ReactNode;
 }) {
@@ -106,6 +109,7 @@ export function ListPage({
               </Button>
             )}
       </PageHead>
+      {top?.(shared)}
       <div className="panel">
         <div className="panel-tools">
           <Input

@@ -1,5 +1,5 @@
 import type { Db, Tx } from '../db.js';
-import { D, dayOf } from '../decimal.js';
+import { addDays, D, dayOf } from '../decimal.js';
 import { Prisma } from '../generated/prisma/client.js';
 
 // 每张采购单和费用应付多少、付了多少。都是从收货流水和付款明细加总出来的,不另外存。规则见 docs/finance.md
@@ -24,6 +24,8 @@ export interface Payable {
   prepaid: D;
   dueDate: string | null;
   note: string;
+  /** 采购单还没到的货:金额和估计的付款日。已经结束的单没有 */
+  later: { amount: D; date: string } | null;
 }
 
 interface OrderRow {
@@ -42,8 +44,6 @@ interface OrderRow {
   lastReceipt: Date | null;
   paid: D;
 }
-
-const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** open:只要还没付清的,数据多的时候快很多 */
 export async function payableOrders(client: Db | Tx, { ids, open }: { ids?: string[]; open?: boolean } = {}): Promise<Payable[]> {
@@ -86,6 +86,7 @@ export async function payableOrders(client: Db | Tx, { ids, open }: { ids?: stri
         : deposit.greaterThan(paid)
           ? dayOf(o.date)
           : delivery;
+    const rest = open ? total.minus(D.max(should, paid)) : new D(0);
     return {
       kind: 'PURCHASE',
       id: o.id,
@@ -102,6 +103,8 @@ export async function payableOrders(client: Db | Tx, { ids, open }: { ids?: stri
       prepaid: D.max(paid.minus(received), 0),
       dueDate,
       note: term?.nameZh ?? '',
+      // 交货日已经过了还没到的,按今天收货估计
+      later: rest.greaterThan(0) ? { amount: rest, date: addDays(delivery && delivery > today ? delivery : today, term?.balanceDays ?? 0) } : null,
     };
   });
 }
@@ -138,6 +141,7 @@ export async function payableExpenses(client: Db | Tx, { ids, open }: { ids?: st
       prepaid: new D(0),
       dueDate: owed.isZero() ? null : (dayOf(e.dueDate) ?? dayOf(e.date)),
       note: [e.type, e.targetCode, e.reference].filter(Boolean).join(' · '),
+      later: null,
     };
   });
 }

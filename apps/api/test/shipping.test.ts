@@ -211,6 +211,13 @@ describe('订单和权限', () => {
     await ok(ship(first, [{ quantity: '60' }], { date: day(-40) }));
     expect(await state()).toMatchObject({ payable: '1000', outstanding: '700', dueDate: day(-10), overdue: '420' });
     const overdue = async () => (await ctx.boss.get(`/sales-receipts?status=OVERDUE&customerId=${c.id}&today=${today}`)).body;
+    const planned = async () => (await ctx.boss.get(`/finance/plan?pageSize=100&q=${order.code}`)).body.items.map((r: Json) => [r.kind, r.date, r.amount, r.slot]);
+    const aging = async () => (await ctx.boss.get('/sales-receipts/aging')).body.items.find((r: Json) => r.partyId === c.id);
+    // 计划加起来等于未收的:过期的 420,没出货的 280 按交期加 30 天估计
+    expect(await planned()).toEqual([['DUE', day(-10), '420', 'LATE'], ['EXPECTED', day(30), '280', expect.stringMatching(/^[3-5]$/)]]);
+    expect(await aging()).toMatchObject({ parts: ['0', '420', '0', '0', '0'], total: '420', overdue: '420', oldest: day(-10) });
+    const letter = (await ctx.boss.get(`/sales-receipts/overdue/${c.id}`)).body;
+    expect(letter).toMatchObject({ customerName: c.name, items: [{ code: order.code, date: day(-10), amount: '420.00' }], totals: [{ currencyCode: 'USD', amount: '420.00' }] });
     expect(await overdue()).toMatchObject({ total: 1, totals: [{ currencyCode: 'USD', overdue: '420' }] });
     // 第二批短装 5 个:一共只该收 950
     const second = await ready(order, [{ quantity: '35' }]);
@@ -219,6 +226,8 @@ describe('订单和权限', () => {
     await pay('420');
     expect(await state()).toMatchObject({ outstanding: '230', dueDate: day(30), overdue: '0' });
     expect((await overdue()).total).toBe(0);
+    expect(await planned()).toEqual([['DUE', day(30), '230', expect.stringMatching(/^[3-5]$/)]]);
+    expect(await aging()).toMatchObject({ parts: ['230', '0', '0', '0', '0'], oldest: null });
     const { accounts } = (await ctx.boss.get(`/sales-receipts/statement/${c.id}?from=${day(-60)}&to=${today}`)).body;
     expect(accounts).toMatchObject([{ ordered: '950', received: '720', closing: '230' }]);
     expect(accounts[0].rows.find((r: Json) => r.reference.startsWith('Adjusted'))).toMatchObject({ debit: null, credit: '50' });

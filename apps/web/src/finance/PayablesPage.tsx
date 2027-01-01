@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileTextOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, FileTextOutlined } from '@ant-design/icons';
 import { Button, Checkbox } from 'antd';
 import { Link } from 'react-router';
 import { PAYABLE_FILTERS } from '@erp/shared';
@@ -45,6 +45,9 @@ export function PayablesPage() {
         )}
         tools={({ params }) => (
           <span className="tags">
+            <Link to="/payable-aging">
+              <Button icon={<ClockCircleOutlined />}>{t('aging.button')}</Button>
+            </Link>
             {params.get('supplierId') && (
               <Button icon={<FileTextOutlined />} href={`/print/supplier-statement/${params.get('supplierId')}`} target="_blank">
                 {t('statement')}
