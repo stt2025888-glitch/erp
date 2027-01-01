@@ -63,7 +63,7 @@ test('建工作中心和放假的日子;每小时成本只有能看成本的人�
 test('在物料清单里填标准工时', async () => {
   const { page } = planner;
   await page.goto('/boms');
-  await page.getByRole('row', { name: /折叠椅/ }).click();
+  await page.getByRole('row', { name: /CHAIR-9/ }).click();
   await drawer(page).getByRole('tab', { name: '工时' }).click();
   await pick(page, '工作中心', '焊接组');
   await drawer(page).getByLabel('每件几分钟').first().fill('4');

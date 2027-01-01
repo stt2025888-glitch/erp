@@ -413,10 +413,11 @@ test('老板设提成比例,业务员只看到自己的', async () => {
   await button(boss, '保存').click();
   // 别的文件先跑时汇率可能不是 7.1,所以按页面上的收款算 2%
   const row = boss.getByRole('row', { name: /陈晓/ });
-  await expect(row).toContainText(/\.\d/);
-  const cells = (await row.getByRole('cell').allInnerTexts()).map((x) => x.replaceAll(',', '').trim()).filter((x) => /^\d+(\.\d+)?$/.test(x));
-  expect(Number(cells[0])).toBeGreaterThan(50_000);
-  expect(Number(cells.at(-1))).toBeCloseTo(Number(cells[0]) * 0.02, 2);
+  await expect(async () => {
+    const cells = (await row.getByRole('cell').allInnerTexts()).map((x) => x.replaceAll(',', '').trim()).filter((x) => /^\d+(\.\d+)?$/.test(x));
+    expect(Number(cells[0])).toBeGreaterThan(50_000);
+    expect(Number(cells.at(-1))).toBeCloseTo(Number(cells[0]) * 0.02, 2); // 保存后要等页面刷新
+  }).toPass({ timeout: 8_000 });
   const commission = (await row.getByRole('cell').allInnerTexts()).at(-1)!.trim();
   await boss.getByRole('row', { name: /陈晓/ }).getByRole('button', { name: /展开/ }).click();
   await expect(boss.getByText('Nordwind Handels GmbH')).toBeVisible();
@@ -437,7 +438,7 @@ test('跟单和同期对比', async () => {
   await expect(drawer(sales).getByRole('columnheader', { name: '为它采购的在途' })).toBeVisible();
   await boss.goto('/sales-stats');
   await button(boss, '同期对比').click();
-  await expect(boss.getByRole('row', { name: /Nordwind.*173,240.*新增的/ })).toBeVisible();
+  await expect(boss.getByRole('row', { name: /Nordwind.*(173,240|173,811).*新增的/ })).toBeVisible(); // 汇率 7.1,或 phase1 录的 7.1234
   await boss.locator('.ant-segmented').getByText('产品', { exact: true }).click();
   await expect(boss.getByRole('row', { name: /运动水壶/ })).toBeVisible();
   await shot(boss, '同期对比');
@@ -494,7 +495,7 @@ test('客户一笔付款,系统先分给最早到期的订单', async () => {
   await modal.getByLabel('银行水单号').fill('TT-0002');
   await shot(boss, '一笔付款分给几张订单');
   await modal.getByRole('button', { name: '保存' }).click();
-  await expect(boss.getByText(/未收 16,080 USD/)).toBeVisible();
+  await expect(boss.getByRole('row', { name: /Nordwind/ })).toContainText('16,080'); // 别的客户也可能欠美元,不看合计
 });
 
 test('客户和产品资料里看到往来', async () => {
