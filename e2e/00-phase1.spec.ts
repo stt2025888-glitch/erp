@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// 文件名用 01 开头:要从空系统的首次设置开始,所以必须第一个跑
+// 文件名用 00 开头:要从空系统的首次设置开始,所以必须第一个跑
 // 像真人一样把第一阶段从头走到尾:首次设置 → 准备资料 → 建业务员 → 业务员录客户 → 权限和并发修改
 test.describe.configure({ mode: 'serial' });
 
