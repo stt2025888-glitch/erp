@@ -26,7 +26,7 @@ export const SALES_ACTIONS = ['SUBMIT', 'APPROVE', 'REJECT', 'WITHDRAW', 'VOID',
 /** 报价没成交的原因 */
 export const LOSS_REASONS = ['PRICE', 'TERMS', 'DELIVERY', 'PRODUCT', 'COMPETITOR', 'CANCELLED', 'SILENT', 'OTHER'] as const;
 export type LossReason = (typeof LOSS_REASONS)[number];
-export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT'] as const;
+export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT', 'OVERDUE'] as const;
 export type SalesKind = (typeof SALES_KINDS)[number];
 export type SalesStatus = (typeof SALES_STATUSES)[number];
 export type SalesAction = (typeof SALES_ACTIONS)[number];
@@ -190,6 +190,8 @@ export const salesSettingSchema = z.object({
       .refine((v) => compareDecimal(v, '100') < 0, 'range')
       .nullable(),
   ),
+  /** 客户有过期超过这么多天的欠款时,新订单要审批。留空不检查 */
+  overdueDays: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number('number').int('number').min(0, 'range').max(3650, 'range').nullable()),
 });
 
 const pow10 = (n: number) => 10n ** BigInt(n);

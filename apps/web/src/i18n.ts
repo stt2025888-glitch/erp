@@ -5,12 +5,13 @@ import { productionTexts } from './texts/production';
 import { purchaseTexts } from './texts/purchase';
 import { returnTexts } from './texts/returns';
 import { shippingTexts } from './texts/shipping';
+import { salesTexts } from './texts/sales';
 import { stockTexts } from './texts/stock';
 
 // 界面文字的唯一来源。中文是基准;英文少一条或多一条,类型检查都会报错。
 // 库存以后的模块各有一个文件在 texts/ 里,每条写成 [中文, 英文]。
 
-const modules = { ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts } as const satisfies Record<string, readonly [string, string]>;
+const modules = { ...salesTexts, ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts } as const satisfies Record<string, readonly [string, string]>;
 type ModuleKey = keyof typeof modules;
 const pick = (at: 0 | 1) =>
   Object.fromEntries(Object.entries(modules).map(([key, pair]) => [key, pair[at]])) as Record<ModuleKey, string>;
@@ -526,7 +527,7 @@ const zh = {
   'sales.voidTitle': '作废“{name}”',
   'sales.voidText': '作废后只能查看，不能恢复。',
   'sales.completeTitle': '把“{name}”标为完成？',
-  'sales.completeText': '货已出完、款已收清时再标。完成的订单不再占用客户信用额度。',
+  'sales.completeText': '货已出完、款已收清时再标。完成后留着的货会放开；出过货但没收齐的钱仍然占用客户信用额度。',
   'sales.reopenTitle': '重新打开“{name}”？',
   'sales.reopenText': '订单会回到已生效，并重新占用信用额度。',
   'sales.copy': '复制',
@@ -908,7 +909,7 @@ const zh = {
   'receipt.doneUnpaid': '已完成但没收齐',
   'sales.late': '过了交期',
   'sales.allShipped': '货已出完',
-  'sales.completeUnpaid': '按登记的收款，还有 {amount} 没收到。标为完成后，这部分不再占用客户的信用额度。',
+  'sales.completeUnpaid': '按登记的收款，还有 {amount} 没收到。出过货的订单标为完成后，没收到的钱仍然占用客户的信用额度。',
   'sales.expired': '已过期',
   'sales.ordered': '已转 {n} 张订单',
   'sales.now': '现在的内容',
@@ -1759,7 +1760,7 @@ const en: Record<keyof typeof zh, string> = {
   'sales.voidTitle': 'Void “{name}”',
   'sales.voidText': 'A voided document is read-only and cannot be restored.',
   'sales.completeTitle': 'Mark “{name}” as completed?',
-  'sales.completeText': 'Do this once goods are shipped and paid for. Completed orders no longer count towards the credit limit.',
+  'sales.completeText': 'Do this once goods are shipped and paid for. Reserved stock is released; money still owed for shipped goods keeps counting towards the credit limit.',
   'sales.reopenTitle': 'Reopen “{name}”?',
   'sales.reopenText': 'The order becomes confirmed again and counts towards the credit limit.',
   'sales.copy': 'Copy',
@@ -2141,7 +2142,7 @@ const en: Record<keyof typeof zh, string> = {
   'receipt.doneUnpaid': 'Completed, not fully paid',
   'sales.allShipped': 'Fully shipped',
   'sales.late': 'Past delivery date',
-  'sales.completeUnpaid': '{amount} has not been received yet. Once completed, it no longer counts towards the customer credit limit.',
+  'sales.completeUnpaid': '{amount} has not been received yet. Once goods have shipped, the unpaid amount keeps counting towards the customer credit limit even after completion.',
   'sales.expired': 'Expired',
   'sales.ordered': '{n} order(s)',
   'sales.now': 'Current',

@@ -6,6 +6,7 @@ import { isZero, productCostSchema, salesSettingSchema, type BomCost } from '@er
 import { api, useCan, useMe, type Row } from '../api';
 import { FailureAlert, useSubmit } from '../forms';
 import { errorText, localName, useI18n } from '../i18n';
+import { ActualCostModal } from './ActualCostModal';
 import { EmptyList, grouped, PageHead, ProductMark, TitleCell } from '../ui';
 
 const PAGE_SIZE = 20;
@@ -29,9 +30,14 @@ export function CostsPage() {
       ),
     placeholderData: keepPreviousData,
   });
+  const canActual = useCan()('stock.cost');
+  const [syncing, setSyncing] = useState(false);
   return (
     <>
-      <PageHead title={t('sales-costs')} note={t('costs.intro')} />
+      <PageHead title={t('sales-costs')} note={t('costs.intro')}>
+        {canActual && <Button onClick={() => setSyncing(true)}>{t('costs.actual')}</Button>}
+      </PageHead>
+      {syncing && <ActualCostModal onClose={() => setSyncing(false)} />}
       <Setting />
       <div className="panel">
         <div className="panel-tools">
@@ -235,16 +241,17 @@ function Setting() {
           void submit(salesSettingSchema, v, () => api('PATCH', '/sales-costs/setting', { ...v, version: row.version }))
         }
       >
-        <Form.Item label={t('costs.margin')} extra={t('costs.marginHint')} htmlFor="minMarginPercent" style={{ margin: 0 }}>
-          <span className="tags">
-            <Form.Item name="minMarginPercent" noStyle>
-              <InputNumber id="minMarginPercent" stringMode controls={false} style={{ width: 140 }} />
-            </Form.Item>
-            <Button htmlType="submit" loading={busy}>
-              {t('act.save')}
-            </Button>
-          </span>
-        </Form.Item>
+        <div className="setting-row">
+          <Form.Item name="minMarginPercent" label={t('costs.margin')} extra={t('costs.marginHint')}>
+            <InputNumber stringMode controls={false} style={{ width: 140 }} />
+          </Form.Item>
+          <Form.Item name="overdueDays" label={t('costs.overdue')} extra={t('costs.overdueHint')}>
+            <InputNumber stringMode controls={false} precision={0} style={{ width: 140 }} />
+          </Form.Item>
+        </div>
+        <Button htmlType="submit" loading={busy}>
+          {t('act.save')}
+        </Button>
       </Form>
     </section>
   );

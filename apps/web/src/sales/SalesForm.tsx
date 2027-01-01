@@ -3,12 +3,13 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { INCOTERMS, multiply, salesTotals, standardPrice, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
+import { compareDecimal, INCOTERMS, multiply, salesTotals, standardPrice, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
 import { api, newId, useLookups, useMe, type Row } from '../api';
 import { ProductSelect } from '../bom/ProductSelect';
 import { useI18n } from '../i18n';
 import { SourceSelect } from '../master/fields';
 import { grouped } from '../ui';
+import { Balance } from '../master/Balance';
 import { CustomerSelect, DateItem, OldRate, type CustomerOption } from './common';
 import { TotalsBox } from './SalesView';
 
@@ -83,6 +84,7 @@ export function SalesForm({
             <Form.Item name="customerId" label={t('f.customer')} required>
               <CustomerSelect kind={kind} disabled={fixed} onPick={pickCustomer} />
             </Form.Item>
+            {customerId && <Balance id={customerId} brief />}
           </Col>
           <Col xs={12} md={6}>
             <DateItem name="date" label="f.documentDate" required disabled={fixed} />
@@ -249,6 +251,18 @@ interface PriceHints {
   last: LastPrice[];
   itemNos: { productId: string; customerItemNo: string }[];
   standard: { productId: string; tiers: PriceTier[] }[];
+  stock: { productId: string; available: string }[];
+}
+
+/** 仓库里现在还能用多少,已经留给别的订单的不算。不够时标出来,不拦住 */
+function StockHint({ index, hints }: { index: number; hints?: PriceHints }) {
+  const { t } = useI18n();
+  const productId = Form.useWatch(['lines', index, 'productId']);
+  const quantity = Form.useWatch(['lines', index, 'quantity']);
+  const available = hints?.stock.find((x) => x.productId === productId)?.available;
+  if (available === undefined) return null;
+  const short = isNumber(quantity) && compareDecimal(available, quantity) < 0;
+  return <small className={`num block ${short ? 'rate-stale' : 'muted'}`}>{t('sales.availableNow', { n: grouped(available) })}</small>;
 }
 
 /** 客户自己的货号。换了产品而且还没填时,带出上次写的 */
@@ -378,6 +392,7 @@ function Lines({
                 title: t('f.salesQuantity'),
                 width: 150,
                 render: (_, r) => (
+                  <>
                   <Form.Item name={[r.name, 'quantity']}>
                     <InputNumber
                       aria-label={t('f.salesQuantity')}
@@ -386,6 +401,8 @@ function Lines({
                       suffix={<Unit known={known} index={r.name} />}
                     />
                   </Form.Item>
+                    <StockHint index={r.name} hints={hints} />
+                  </>
                 ),
               },
               {

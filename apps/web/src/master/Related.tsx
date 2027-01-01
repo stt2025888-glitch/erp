@@ -1,6 +1,6 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { Button, Skeleton } from 'antd';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { SALES_KINDS, SALES_PERMISSION, type Permission, type QualityStatus, type SalesStatus } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
@@ -11,6 +11,7 @@ import type { SalesStart } from '../sales/SalesDrawer';
 import { itemsText, SampleStatusTag } from '../sales/SamplesPage';
 import { SalesStatusTag } from '../sales/common';
 import { grouped } from '../ui';
+import { Balance } from './Balance';
 
 interface Block {
   title: Key;
@@ -22,21 +23,6 @@ interface Block {
 }
 
 const SIZE = 6;
-
-/** 客户还没付的钱和信用额度占用,打开“往来”就看得到 */
-function Balance({ id }: { id: string }) {
-  const { t } = useI18n();
-  const { data } = useQuery({ queryKey: ['balance', id], queryFn: () => api('GET', `/sales-receipts/balance/${id}`) });
-  if (!data || (!data.credit && data.totals.length === 0)) return null;
-  const { totals, credit } = data;
-  const values = credit && { limit: grouped(credit.limit), used: grouped(credit.used ?? ''), currency: credit.currencyCode };
-  return (
-    <section className="form-card balance num">
-      {totals.length > 0 && <b>{t('balance.outstanding', { amount: totals.map((x: Row) => `${grouped(x.outstanding)} ${x.currencyCode}`).join(' + ') })}</b>}
-      {credit && <span className={credit.over ? 'late' : 'muted'}>{t(credit.used === null ? 'sales.creditNoRate' : credit.over ? 'balance.over' : 'balance.credit', values)}</span>}
-    </section>
-  );
-}
 
 /** 直接给这个客户做报价单或订单,交易条件会带出来 */
 function NewDocument({ customerId }: { customerId: string }) {
@@ -183,7 +169,7 @@ export function Related({ resource, id, active }: { resource: 'customers' | 'pro
   return (
     <>
       {create}
-      {resource === 'customers' && can('order.view') && <Balance id={id} />}
+      {resource === 'customers' && <Balance id={id} />}
       {cards}
     </>
   );

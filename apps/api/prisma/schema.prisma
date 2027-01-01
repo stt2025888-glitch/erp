@@ -816,6 +816,8 @@ model SalesRefund {
 model SalesSetting {
   id               Int      @id @default(1)
   minMarginPercent Decimal? @db.Decimal(5, 2)
+  // 客户有过期超过这么多天的欠款时,新订单要审批。空着不检查
+  overdueDays      Int?
   version          Int      @default(1)
   updatedAt        DateTime @updatedAt @db.Timestamptz(3)
 }

@@ -240,7 +240,10 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 @media (max-width: 760px) { .sample-row { grid-template-columns: 1fr 1fr; } }
 .plain-list { margin: 0; padding: 0; list-style: none; }
 .balance { display: flex; flex-wrap: wrap; gap: 4px 24px; padding-bottom: 18px; }
-.balance .late { color: #b0452f; }
+.balance .late, .balance-brief .late { color: #b0452f; }
+.balance-brief { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: -14px 0 16px; font-size: 13px; }
+.balance-brief b { font-weight: 600; }
+.setting-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 32px; }
 .due.soon { color: #96660f; font-weight: 600; }
 
 /* 列表:分类、严重程度 */

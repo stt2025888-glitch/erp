@@ -72,6 +72,19 @@ export async function shippedInFull(client: Db | Tx, ids?: string[]): Promise<st
   return rows.map((r) => r.id);
 }
 
+/** 为这些订单明细开的、还没做完的采购单、生产单和发货单。只有单号,没有价格和供应商 */
+export async function openWorkOf(client: Db | Tx, lineIds: string[]) {
+  const codes = { select: { code: true }, orderBy: { code: 'asc' as const } };
+  const salesLineId = { in: lineIds };
+  const [purchases, production, shipments] = await Promise.all([
+    client.purchaseOrder.findMany({ where: { status: { in: ['DRAFT', 'PENDING', 'EFFECTIVE'] }, lines: { some: { salesLineId } } }, ...codes }),
+    client.productionOrder.findMany({ where: { status: { in: ['DRAFT', 'EFFECTIVE'] }, salesLineId }, ...codes }),
+    client.shipment.findMany({ where: { status: { in: ['DRAFT', 'READY'] }, lines: { some: { salesLineId } } }, ...codes }),
+  ]);
+  const list = (rows: { code: string }[]) => rows.map((r) => r.code);
+  return { purchases: list(purchases), production: list(production), shipments: list(shipments) };
+}
+
 /** 已经出货,或者已经通知仓库准备出货的订单不能作废 */
 export async function checkNotShipped(tx: Tx, orderId: string) {
   const line = await tx.shipmentLine.findFirst({ where: { orderId, shipment: { status: { in: ['READY', 'SHIPPED'] } } } });
@@ -119,6 +132,14 @@ export async function beforeOrderChange(
     where: { documentId: orderId, shipmentLines: { some: { shipment: { status: { in: ['READY', 'SHIPPED'] } } } } },
     select: { id: true, unitPrice: true },
   });
+  // 发货草稿和生产单引用着这一行。作废了的也引用着,所以行不能去掉,但可以换产品
+  const used = await tx.salesLine.findMany({
+    where: { documentId: orderId, OR: [{ shipmentLines: { some: {} } }, { productionOrders: { some: {} } }] },
+    select: {
+      id: true,
+      _count: { select: { shipmentLines: { where: { shipment: { status: 'DRAFT' } } }, productionOrders: { where: { status: { in: ['DRAFT', 'EFFECTIVE'] } } } } },
+    },
+  });
   for (const old of await orderDemand(tx, orderId)) {
     const at = next.findIndex((l) => l.id === old.salesLineId);
     const line = next[at];
@@ -128,6 +149,9 @@ export async function beforeOrderChange(
       throw fieldError(at < 0 ? 'lines' : `lines.${at}.${same ? 'quantity' : 'productId'}`, 'lineShipped');
     }
     if (same && price && !price.equals(line!.unitPrice)) throw fieldError(`lines.${at}.unitPrice`, 'lineShipped');
+    const use = used.find((l) => l.id === old.salesLineId);
+    if (use && at < 0) throw fieldError('lines', 'lineInUse');
+    if (use && !same && use._count.shipmentLines + use._count.productionOrders > 0) throw fieldError(`lines.${at}.productId`, 'lineInUse');
     const left = new D(same ? line!.quantity : 0).minus(old.shipped);
     if (!same) await tx.stockReservation.deleteMany({ where: { salesLineId: old.salesLineId } });
     else if (new D(old.reserved).greaterThan(left)) {
