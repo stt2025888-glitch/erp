@@ -35,6 +35,9 @@ export const PERMISSION_MODULES = {
     'quality.edit': { needs: ['quality.view'] }, // 登记反馈,确认方案,结案
     'quality.solve': { needs: ['quality.view'] }, // 接受指派,写原因和解决方案
     'quality.viewAll': { needs: ['quality.view'], sensitive: true }, // 看所有客户的质量反馈
+    'inspection.view': {}, // 验货记录,不含价格和客户名称
+    'inspection.edit': { needs: ['inspection.view'] }, // 验货和下结论
+    'inspection.accept': { needs: ['inspection.edit'], sensitive: true }, // 不合格的货让步接收
   },
   partners: {
     'customer.view': {}, // 只看自己负责的
@@ -79,6 +82,8 @@ export const PERMISSION_MODULES = {
   finance: {
     'payment.view': { needs: ['purchase.view'] }, // 应付和付款记录
     'payment.edit': { needs: ['payment.view'], sensitive: true }, // 登记和作废付款
+    'payment.request': {}, // 申请付款。采购单和费用要看得到才能申请;没有“查看应付和付款”的只看得到自己的申请
+    'payment.approve': { needs: ['payment.request', 'payment.view'], sensitive: true }, // 批准付款申请
     'expense.view': {}, // 运费、报关费等
     'expense.edit': { needs: ['expense.view'] },
     'period.lock': { sensitive: true }, // 锁账和解锁
@@ -91,6 +96,8 @@ export const PERMISSION_MODULES = {
     'production.edit': { needs: ['production.view', 'bom.view'] }, // 开生产单、下达和完成
     'production.report': { needs: ['production.view'] }, // 报工,外加工发出和收回
     'production.stock': { needs: ['production.view', 'stock.view'] }, // 仓库发料、退料和完工入库
+    'wage.view': { sensitive: true }, // 计件单价和工资单
+    'wage.edit': { needs: ['wage.view'], sensitive: true }, // 定单价,算工资
   },
   settings: {
     'rate.view': {},

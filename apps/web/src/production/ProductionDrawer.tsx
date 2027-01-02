@@ -7,6 +7,7 @@ import { productionSchema, type AuditEntry, type ProductionAction } from '@erp/s
 import { api, newId, useCan, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
+import { SourceInspections } from '../inspection/InspectionsPage';
 import { errorText, localName, useI18n } from '../i18n';
 import { localToday } from '../sales/common';
 import { ReasonModal } from '../stock/common';
@@ -215,6 +216,7 @@ export function ProductionDrawer({ id, onOpen, onClose }: { id: string | null; o
                 ]
               : []),
             ...(live && can('stock.cost') && can('bom.cost') ? [{ key: 'cost', label: t('production.cost'), children: <ProductionCost id={id} /> }] : []),
+            ...(live ? [{ key: 'inspections', label: t('inspections'), children: <SourceInspections kind="PROCESS" id={id} /> }] : []),
             { key: 'history', label: t('ui.history'), children: <History id={id} /> },
           ]}
         />

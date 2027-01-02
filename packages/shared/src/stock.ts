@@ -19,6 +19,9 @@ export const STOCK_KINDS = [
 export type ManualStockKind = (typeof MANUAL_STOCK_KINDS)[number];
 export type StockKind = (typeof STOCK_KINDS)[number];
 
+/** 收发存表的各栏:采购、完工、其他入库、出货、领料、其他出库,最后一栏是盘点、调整成本和移仓 */
+export const STOCK_REPORT_PARTS = ['purchase', 'finish', 'otherIn', 'ship', 'issue', 'otherOut', 'adjust'] as const;
+
 /** 批次的检验结果。待检和不合格的不能领用和出货 */
 export const BATCH_STATUSES = ['PENDING', 'PASSED', 'REJECTED'] as const;
 export type BatchStatus = (typeof BATCH_STATUSES)[number];

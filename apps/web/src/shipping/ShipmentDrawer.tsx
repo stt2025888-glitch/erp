@@ -8,6 +8,7 @@ import { ShipmentCustoms } from '../customs/Documents';
 import { api, newId, useCan, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
+import { SourceInspections } from '../inspection/InspectionsPage';
 import { errorText, useI18n } from '../i18n';
 import { localToday } from '../sales/common';
 import { SalesFiles } from '../sales/SalesFiles';
@@ -181,6 +182,7 @@ export function ShipmentDrawer({ id, onOpen, onClose }: { id: string | null; onO
             ...(can('customs.view') ? [{ key: 'customs', label: t('customs.tab'), children: <ShipmentCustoms id={id} status={row!.status} /> }] : []),
             ...(can('expense.view') && ['READY', 'SHIPPED'].includes(row!.status) ? [{ key: 'expenses', label: t('expenses'), children: <ShipmentExpenses id={id} /> }] : []),
             ...(row!.status === 'SHIPPED' ? [{ key: 'returns', label: t('return.ofShipment'), children: <ShipmentReturns id={id} /> }] : []),
+            { key: 'inspections', label: t('inspections'), children: <SourceInspections kind="FINAL" id={id} /> },
             { key: 'files', label: t('sales.files'), children: <SalesFiles kind="shipments" row={row!} canEdit={canEdit} /> },
             { key: 'history', label: t('ui.history'), children: <History id={id} /> },
           ]}

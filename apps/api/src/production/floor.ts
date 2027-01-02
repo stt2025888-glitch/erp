@@ -71,6 +71,9 @@ export class FloorService {
       if (report.status === 'VOID') return; // 重复点击
       await checkOpenDate(tx, dayOf(report.date)!, 'reason');
       await tx.productionReport.update({ where: { id: reportId }, data: { status: 'VOID', voidReason: reason, voidedByName: actor.name, voidedAt: new Date() } });
+      // 先改再查:正在确认的工资单会先锁住这笔报工
+      const paid = await tx.wageLine.findFirst({ where: { reportId, active: true } });
+      if (paid) throw new AppError(422, 'reportInWage');
       await this.check(tx, { ...order, reports: order.reports.map((r) => (r.id === reportId ? { ...r, status: 'VOID' } : r)) }, null);
       const operation = order.operations.find((o) => o.id === report.operationId)!;
       await this.log(tx, actor, order, 'VOID_REPORT', {

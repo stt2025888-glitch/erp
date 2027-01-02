@@ -82,8 +82,15 @@ import { ShipmentPrint } from './shipping/ShipmentPrint';
 import { DocumentsPage } from './stock/DocumentsPage';
 import { LabelsPage } from './stock/LabelsPage';
 import { StockAgingPage } from './stock/StockAgingPage';
+import { StockReportPage } from './stock/StockReportPage';
 import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
+import { PaymentRequestsPage } from './finance/PaymentRequestsPage';
+import { PieceRatesPage } from './production/PieceRatesPage';
+import { WagePrint } from './production/WagePrint';
+import { WagesPage } from './production/WagesPage';
+import { InspectionPrint } from './inspection/InspectionPrint';
+import { InspectionsPage } from './inspection/InspectionsPage';
 import { SamplePrint } from './sales/SamplePrint';
 import { CatalogPrint } from './sales/CatalogPrint';
 import { StatementPrint } from './sales/StatementPrint';
@@ -133,6 +140,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     pages: [
       { key: 'quality-cases', permission: 'quality.view', element: <QualityPage /> },
       { key: 'quality-stats', permission: 'quality.view', element: <StatsPage /> },
+      { key: 'inspections', permission: 'inspection.view', element: <InspectionsPage /> },
     ],
   },
   {
@@ -152,6 +160,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'stock', permission: 'stock.view', element: <StockPage /> },
       { key: 'stock-documents', permission: 'stock.view', element: <DocumentsPage /> },
       { key: 'stock-aging', permission: 'stock.view', element: <StockAgingPage />, inside: 'stock' },
+      { key: 'stock-report', permission: 'stock.view', element: <StockReportPage />, inside: 'stock' },
       { key: 'labels', permission: 'stock.view', element: <LabelsPage />, inside: 'stock' },
       { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
       { key: 'deliveries', permission: 'shipment.ship', element: <DeliveryPage /> },
@@ -172,6 +181,8 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'production-needs', permission: 'production.edit', element: <NeedsPage key="making" making /> },
       { key: 'boms', permission: 'bom.view', element: <BomPage /> },
       { key: 'production-work', permission: 'production.view', element: <WorkPage /> },
+      { key: 'wages', permission: 'wage.view', element: <WagesPage /> },
+      { key: 'piece-rates', permission: 'wage.view', element: <PieceRatesPage />, inside: 'wages' },
       master('work-centers'),
       master('calendar-days'),
     ],
@@ -201,6 +212,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'money-plan', permission: CASH_PERMISSIONS, element: <PlanPage /> },
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
+      { key: 'payment-requests', permission: 'payment.request', element: <PaymentRequestsPage /> },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
       { key: 'bank', permission: CASH_PERMISSIONS, element: <BankPage /> },
@@ -278,6 +290,8 @@ export function Root() {
     <Routes>
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/price-requests/:id" element={<RequestPrint />} />
+      <Route path="/print/inspections/:id" element={<InspectionPrint />} />
+      <Route path="/print/wages/:id" element={<WagePrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
       <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />

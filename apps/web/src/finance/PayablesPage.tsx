@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ClockCircleOutlined, FileTextOutlined } from '@ant-design/icons';
 import { Button, Checkbox } from 'antd';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { PAYABLE_FILTERS } from '@erp/shared';
 import { useCan, type Row } from '../api';
 import { useI18n } from '../i18n';
@@ -16,6 +16,8 @@ export function PayablesPage() {
   const { t } = useI18n();
   const can = useCan();
   const canPay = can('payment.edit');
+  const canRequest = can('payment.request');
+  const navigate = useNavigate();
   const [chosen, setChosen] = useState<Row[]>([]);
   const [paying, setPaying] = useState(false);
   const first = chosen[0];
@@ -53,16 +55,21 @@ export function PayablesPage() {
                 {t('statement')}
               </Button>
             )}
-            {canPay && (
+            {(canPay || canRequest) && (
               <>
                 {chosen.length > 0 && (
                   <Button type="link" onClick={() => setChosen([])}>
                     {t('payables.clear')}
                   </Button>
                 )}
-                <Button type="primary" disabled={chosen.length === 0} onClick={() => setPaying(true)}>
-                  {chosen.length ? t('payables.payN', { n: chosen.length }) : t('payables.pay')}
-                </Button>
+                {canRequest && chosen.length > 0 && (
+                  <Button onClick={() => void navigate('/payment-requests?open=new', { state: { targets: chosen.map((c) => c.id) } })}>{t('payreq.newN', { n: chosen.length })}</Button>
+                )}
+                {canPay && (
+                  <Button type="primary" disabled={chosen.length === 0} onClick={() => setPaying(true)}>
+                    {chosen.length ? t('payables.payN', { n: chosen.length }) : t('payables.pay')}
+                  </Button>
+                )}
               </>
             )}
           </span>
@@ -77,7 +84,7 @@ export function PayablesPage() {
           ))
         }
         columns={() => [
-          ...(canPay
+          ...(canPay || canRequest
             ? [
                 {
                   width: 44,
@@ -110,6 +117,11 @@ export function PayablesPage() {
               <span className="tags">
                 <span className="num nowrap">{r.dueDate}</span>
                 {r.overdue && <span className="code-chip warn">{t('purchase.late')}</span>}
+                {r.requests.map((x: Row) => (
+                  <Link key={x.id} to={`/payment-requests?open=${x.id}`} className={`code-chip${x.status === 'APPROVED' ? ' kind-in' : ''}`}>
+                    {t(`payreq.chip.${x.status as 'PENDING' | 'APPROVED'}`, { amount: grouped(x.amount) })}
+                  </Link>
+                ))}
                 {r.prepaid !== '0' && <span className="code-chip">{t('payables.prepaidChip', { amount: grouped(r.prepaid) })}</span>}
               </span>
             ),

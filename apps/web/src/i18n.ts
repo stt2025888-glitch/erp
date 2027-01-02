@@ -10,11 +10,14 @@ import { returnTexts } from './texts/returns';
 import { shippingTexts } from './texts/shipping';
 import { salesTexts } from './texts/sales';
 import { stockTexts } from './texts/stock';
+import { inspectionTexts } from './texts/inspection';
+import { paymentRequestTexts } from './texts/paymentRequests';
+import { wageTexts } from './texts/wages';
 
 // 界面文字的唯一来源。中文是基准;英文少一条或多一条,类型检查都会报错。
 // 库存以后的模块各有一个文件在 texts/ 里,每条写成 [中文, 英文]。
 
-const modules = { ...salesTexts, ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts, ...bankTexts, ...customsTexts, ...labelTexts } as const satisfies Record<string, readonly [string, string]>;
+const modules = { ...salesTexts, ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts, ...bankTexts, ...customsTexts, ...labelTexts, ...inspectionTexts, ...wageTexts, ...paymentRequestTexts } as const satisfies Record<string, readonly [string, string]>;
 type ModuleKey = keyof typeof modules;
 const pick = (at: 0 | 1) =>
   Object.fromEntries(Object.entries(modules).map(([key, pair]) => [key, pair[at]])) as Record<ModuleKey, string>;
@@ -1050,6 +1053,7 @@ const zh = {
   'perm.target': '设置业务员的销售目标',
   'perm.complete': '把订单标为已完成（释放信用额度）',
   'perm.approve': '审批报价、订单和变更',
+  'perm.accept': '让步接收',
   'perm.margin': '查看利润，设置成本和最低利润率',
   'err.salesNoLines': '至少要有一行明细',
   'err.beforeDate': '不能早于单据日期',
@@ -2285,6 +2289,7 @@ const en: Record<keyof typeof zh, string> = {
   'perm.target': 'Set sales targets',
   'perm.complete': 'Mark orders as completed (frees credit)',
   'perm.approve': 'Approve quotations, orders and changes',
+  'perm.accept': 'Accept by concession',
   'perm.margin': 'View profit, set costs and minimum margin',
   'err.salesNoLines': 'Add at least one item',
   'err.beforeDate': 'Cannot be before the document date',

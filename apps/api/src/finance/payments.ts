@@ -12,6 +12,7 @@ import { findRate } from '../rates.js';
 import { checkOpenDate } from '../stock/ledger.js';
 import { lockBaseCurrency } from '../system/company.js';
 import { payableExpenses, payableOrders } from './payables.js';
+import { releaseRequest, requestedFor, useRequest } from './requests.js';
 import { supplierStatement } from './statement.js';
 
 // 应付和付款。规则见 docs/finance.md
@@ -84,9 +85,13 @@ export class PaymentsService {
       )
       .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || b.date.localeCompare(a.date) || b.code.localeCompare(a.code));
     const currencies = [...new Set(matched.map((p) => p.currencyCode))].sort();
+    const shown = take ? matched.slice(0, take) : matched.slice((page - 1) * pageSize, page * pageSize);
+    const requested = await requestedFor(this.db, shown.map((p) => p.id));
     return {
-      items: (take ? matched.slice(0, take) : matched.slice((page - 1) * pageSize, page * pageSize)).map((p) => ({
+      items: shown.map((p) => ({
         ...p,
+        /** 还没付的申请 */
+        requests: requested.get(p.id) ?? [],
         total: p.total.toFixed(),
         received: p.received.toFixed(),
         deposit: p.deposit.toFixed(),
@@ -224,6 +229,7 @@ export class PaymentsService {
           },
           include: { lines: true },
         });
+        if (input.requestId) await useRequest(tx, actor, input.requestId, { id, code, lines: lines.map((l) => ({ id: (l.purchaseOrderId ?? l.expenseId)!, amount: l.amount })) });
         await writeAudit(tx, actor, {
           entity: 'payments',
           entityId: id,
@@ -261,6 +267,7 @@ export class PaymentsService {
       });
       if (count === 0) throw conflict();
       await writeAudit(tx, actor, { entity: 'payments', entityId: id, label: `${before.code} ${before.payeeName}`, action: 'VOID', changes: { reason: [null, reason] } });
+      await releaseRequest(tx, actor, before);
       return serialize(await this.find(tx, id));
     });
   }

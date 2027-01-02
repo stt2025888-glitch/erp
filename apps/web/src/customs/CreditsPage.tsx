@@ -501,7 +501,7 @@ function Presentations({ row: r, canEdit }: { row: Row; canEdit: boolean }) {
         <section className="form-card" key={s.id}>
           <div className="tab-tools">
             <h2>
-              {can('shipment.view') ? <Link to={`/shipments?open=${s.id}`}>{s.code}</Link> : s.code} <span className={`status ${s.shipped ? 'on' : 'wait'}`}>{t(`shipping.status.${s.status}` as Key)}</span>
+              {can('shipment.view') ? <Link to={`/shipments?open=${s.id}`}>{s.code}</Link> : s.code}{' '}<span className={`status ${s.shipped ? 'on' : 'wait'}`}>{t(`shipping.status.${s.status}` as Key)}</span>
             </h2>
             {canEdit && r.status === 'ACTIVE' && s.shipped && !s.presentation && (
               <Button

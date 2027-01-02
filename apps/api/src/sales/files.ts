@@ -28,8 +28,9 @@ const KINDS = {
   'customer-returns': { permission: 'shipment', record: 'CustomerReturn', files: 'operationFile', key: 'customerReturnId' },
   payments: { permission: 'payment', record: 'Payment', files: 'operationFile', key: 'paymentId' },
   expenses: { permission: 'expense', record: 'Expense', files: 'operationFile', key: 'expenseId' },
+  inspections: { permission: 'inspection', record: 'Inspection', files: 'inspectionFile', key: 'inspectionId' },
 } as const;
-// 三张附件表除了指向单据的字段,其他完全一样
+// 几张附件表除了指向单据的字段,其他完全一样
 const table = (client: Db | Tx, kind: SalesFileKind) => client[KINDS[kind].files] as Tx['salesFile'];
 const of = (kind: SalesFileKind, documentId: string) => ({ [KINDS[kind].key]: documentId }) as { documentId: string };
 
@@ -117,6 +118,10 @@ export class SalesFilesService {
     if (kind === 'purchase-orders') {
       const row = await client.purchaseOrder.findUnique({ where: { id }, select: { ...head, supplierName: true } });
       return row && { ...row, customerName: row.supplierName };
+    }
+    if (kind === 'inspections') {
+      const row = await client.inspection.findUnique({ where: { id }, select: { ...head, nameZh: true } });
+      return row && { ...row, customerName: row.nameZh };
     }
     const query = { where: { id }, select: { ...head, payeeName: true } };
     const row = kind === 'payments' ? await client.payment.findUnique(query) : await client.expense.findUnique(query);

@@ -27,6 +27,7 @@ import { ReconcileService } from './finance/reconcile.js';
 import { OverviewController, OverviewService } from './finance/overview.js';
 import { PlanController, PlanService } from './finance/plan.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
+import { PaymentRequestsController, PaymentRequestsService } from './finance/requests.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
 import { PricesController, PricesService } from './sales/prices.js';
 import { InquiriesController, InquiriesService } from './sales/inquiries.js';
@@ -45,6 +46,7 @@ import { MasterService } from './master/master.service.js';
 import { FloorController, FloorService } from './production/floor.js';
 import { ProductionController, ProductionNeedsController, ProductionService } from './production/orders.js';
 import { ScheduleController, ScheduleService } from './production/schedule.js';
+import { WagesController, WagesService } from './production/wages.js';
 import { TraceController, TraceService } from './production/trace.js';
 import { NeedsService } from './purchase/needs.js';
 import { PriceRequestsController, PriceRequestsService } from './purchase/requests.js';
@@ -59,7 +61,9 @@ import { SalesController, SalesService } from './sales/sales.js';
 import { DeliveryController, DeliveryService } from './shipping/delivery.js';
 import { ReturnReceivingController, ReturnsController, ReturnsService } from './shipping/returns.js';
 import { ShippingController, ShippingService } from './shipping/shipping.js';
+import { InspectionController, InspectionService } from './inspection/inspection.js';
 import { StockAgingController, StockAgingService } from './stock/aging.js';
+import { StockReportController, StockReportService } from './stock/report.js';
 import { ScanController, ScanService } from './stock/scan.js';
 import { StockController, StockService } from './stock/stock.js';
 import { TargetsController, TargetsService } from './sales/targets.js';
@@ -109,7 +113,9 @@ import { QueriesController } from './system/queries.js';
     LossController,
     QualityController,
     ScanController,
+    InspectionController,
     StockAgingController,
+    StockReportController,
     StockController,
     ReceivingController,
     PurchaseController,
@@ -118,6 +124,7 @@ import { QueriesController } from './system/queries.js';
     ShippingController,
     TraceController,
     ScheduleController,
+    WagesController,
     ProductionController,
     ProductionNeedsController,
     FloorController,
@@ -125,6 +132,7 @@ import { QueriesController } from './system/queries.js';
     ReturnsController,
     ReturnReceivingController,
     ExpensesController,
+    PaymentRequestsController,
     PaymentsController,
     ProfitController,
     OverviewController,
@@ -168,7 +176,9 @@ import { QueriesController } from './system/queries.js';
     LossService,
     QualityService,
     ScanService,
+    InspectionService,
     StockAgingService,
+    StockReportService,
     StockService,
     PurchaseService,
     PriceRequestsService,
@@ -179,10 +189,12 @@ import { QueriesController } from './system/queries.js';
     TraceService,
     ProductionService,
     ScheduleService,
+    WagesService,
     FloorService,
     DeliveryService,
     ReturnsService,
     ExpensesService,
+    PaymentRequestsService,
     PaymentsService,
     ProfitService,
     OverviewService,
