@@ -41,6 +41,7 @@ import { BookingPrint, DeclarationPrint, FilingPrint } from './customs/CustomsPr
 import { DeclarationsPage } from './customs/DeclarationsPage';
 import { DocumentsPage as TradeDocumentsPage } from './customs/Documents';
 import { RefundClaimsPage } from './customs/RefundClaimsPage';
+import { CustomsStatsPage } from './customs/CustomsStatsPage';
 import { RefundTrackingPage } from './customs/RefundTrackingPage';
 import { MissingInvoicesPage, TaxInvoicesPage } from './customs/TaxInvoicesPage';
 import { WorkPage } from './production/WorkPage';
@@ -199,6 +200,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     pages: [
       { key: 'bookings', permission: 'customs.view', element: <BookingsPage /> },
       { key: 'sailings', permission: 'customs.view', element: <SailingsPage />, inside: 'bookings' },
+      { key: 'customs-stats', permission: 'customs.view', element: <CustomsStatsPage />, inside: 'declarations' },
       { key: 'container-loading', permission: ['customs.view', 'shipment.view', 'order.view', 'quotation.view'], any: true, element: <LoadingPage />, inside: 'bookings' },
       { key: 'declarations', permission: 'customs.view', element: <DeclarationsPage /> },
       { key: 'trade-documents', permission: 'customs.view', element: <TradeDocumentsPage /> },

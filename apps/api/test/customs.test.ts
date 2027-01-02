@@ -220,6 +220,49 @@ describe('报关单', () => {
   });
 });
 
+describe('出口汇总', () => {
+  it('按出口日期和国家分;退税只有能看退税的人看到;货代按开船日期,报价只有单证和财务看得到', async () => {
+    const [vendor, p] = [await ctx.boss.make('suppliers', supplier()), await goods()];
+    const po = await buy(vendor, p.id, '100', '11.3');
+    const buyer = await buyerOf({ country: 'DE' });
+    const s = await shipmentOf(buyer, [[p.id, '100', '10']]);
+    const part = (quantity: string) => [{ id: randomUUID(), shipmentLineId: s.lines[0].id, hsCode: HS, nameZh: '不锈钢保温杯', quantity }];
+    const [a, b] = [await ok(declare(s, part('40'))), await ok(declare(s, part('50')))];
+    const first = await ok(release(a, { declaredOn: '2024-05-09', exportedOn: '2024-05-10', rate: '7' }));
+    await ok(release(b, { declaredOn: '2024-06-01', exportedOn: '2024-06-02', rate: '7.1' }));
+    await ok(declare(s, part('10'))); // 没放行的不算
+    const inv = await ok(invoice(vendor, [{ purchaseLineId: po.lines[0].id, productId: p.id, quantity: '100', amount: '1000' }]));
+    const c = await ok(claim([{ declarationLineId: first.lines[0].id, invoiceLineId: inv.lines[0].id, quantity: '40' }]));
+    const stats = (client: Client, from = '2024-01-01', to = '2024-12-31') => client.get(`/customs-stats?from=${from}&to=${to}`);
+    expect(await ok(stats(finance))).toMatchObject({ claimed: '0', refunded: '0' }); // 草稿不算
+    await ok(mark(inv));
+    await ok(claimAct(c, 'SUBMIT', { on: today }));
+    await ok(clerk.patch(`/shipments/${s.id}/logistics`, { version: (await ok(clerk.get(`/shipments/${s.id}`))).version, etd: '2024-05-11', eta: '2024-06-10' }));
+    const quote = (name: string, chosen: boolean) => ({ id: randomUUID(), name, chosen, fees: [{ id: randomUUID(), type: 'FREIGHT', name: '海运费', currencyCode: 'CNY', amount: '900' }] });
+    const k = await ok(clerk.post('/bookings', { id: randomUUID(), shipmentId: s.id, mode: 'FCL', containers: [{ type: '20GP', count: 1 }], freightTerm: 'COLLECT', blType: 'TELEX', forwarder: '丙货代', etd: '2024-05-11', eta: '2024-06-10', quotes: [quote('丙货代', true), quote('丁货代', false)] }));
+    await ok(clerk.post(`/bookings/${k.id}/action`, { version: k.version, action: 'BOOK', on: today }));
+    await ok(ctx.boss.post(`/bookings/${k.id}/bill`, { date: today, payeeName: '丙货代', lines: [{ id: randomUUID(), type: 'FREIGHT', name: '海运费', currencyCode: 'CNY', amount: '950' }] }));
+    const seen = await ok(stats(finance));
+    expect(seen).toMatchObject({
+      count: 2, amount: '6350', claimed: '52', refunded: '0',
+      months: [{ month: '2024-05', count: 1, amount: '2800', claimed: '52', refunded: '0' }, { month: '2024-06', count: 1, amount: '3550', claimed: '0' }],
+      countries: [{ id: 'DE', count: 2, amount: '6350' }],
+      goods: [{ id: HS, name: '不锈钢保温杯', count: 2, amount: '6350' }],
+      forwarders: [{ name: '丙货代', asked: 1, won: 1, shipments: 1, days: '30', billed: '950' }, { name: '丁货代', asked: 1, won: 0, shipments: 0, days: null, billed: null }],
+    });
+    expect(await ok(stats(finance, '2024-06-01'))).toMatchObject({ count: 1, claimed: '0', forwarders: [] });
+    const byClerk = await ok(stats(clerk));
+    expect(byClerk).toMatchObject({ count: 2, forwarders: [{ name: '丙货代' }, { name: '丁货代' }] });
+    expect(byClerk).not.toHaveProperty('claimed');
+    expect(byClerk.months[0]).not.toHaveProperty('claimed');
+    const bySales = await ok(stats(await ctx.as('SALES')));
+    expect(bySales).toMatchObject({ count: 0, amount: '0', months: [], countries: [], goods: [] });
+    expect(bySales).not.toHaveProperty('forwarders');
+    expect((await stats(keeper)).status).toBe(403);
+    expect(await failed(stats(finance, '2024-12-31', '2024-01-01'))).toEqual({ path: 'to', code: 'beforeDate' });
+  });
+});
+
 describe('装柜资料和船期一览', () => {
   it('发货单的箱数、毛重以单子上的为准,外箱尺寸从产品带;体积空着时按尺寸算', async () => {
     const p = await goods({ qtyPerCarton: '10', cartonLength: '60', cartonWidth: '40', cartonHeight: '50', cartonVolume: null, cartonGrossWeight: '9', cartonNetWeight: null });
