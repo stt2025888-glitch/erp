@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CopyOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { CopyOutlined, EditOutlined, PlusOutlined, SafetyOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Col, Drawer, Form, Input, Result, Row as GridRow, Skeleton, Table, Tabs, Tag } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
@@ -9,7 +9,7 @@ import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, isKey, localName, useI18n } from '../i18n';
 import { Info, PageHead, Person, StatusTag, TitleCell } from '../ui';
-import { compareWithPreset, PermissionPicker, PermissionView, PresetGap } from './permissions';
+import { compareWithPreset, PermissionPicker, PermissionView, PresetGap, SensitiveAccess } from './permissions';
 
 /** 列表里只写能用哪些资料,能修改的用蓝色 */
 function Summary({ permissions }: { permissions: string[] }) {
@@ -35,6 +35,7 @@ export function RolesPage() {
   const [params, setParams] = useSearchParams();
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<Row[]>('GET', '/roles') });
   const [copied, setCopied] = useState<Row | null>(null);
+  const [who, setWho] = useState(false);
   const open = params.get('open');
   const show = (id: string | null, copy: Row | null = null) => {
     setCopied(copy);
@@ -45,6 +46,9 @@ export function RolesPage() {
   return (
     <>
       <PageHead title={t('roles')} note={roles.data && t('ui.total', { n: roles.data.length })}>
+        <Button icon={<SafetyOutlined />} onClick={() => setWho(true)}>
+          {t('perm.who')}
+        </Button>
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => show('new')}>
             {t('act.new')}
@@ -90,6 +94,9 @@ export function RolesPage() {
           ]}
         />
       </div>
+      <Drawer open={who} size={820} title={t('perm.who')} onClose={() => setWho(false)}>
+        {who && roles.data && <SensitiveAccess roles={roles.data} />}
+      </Drawer>
       {open && (
         <RoleDrawer
           key={`${open}${copied?.id ?? ''}`}

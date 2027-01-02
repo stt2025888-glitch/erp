@@ -160,6 +160,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'tradeTerm', kind: 'select', source: { enum: INCOTERMS } },
           { name: 'destinationPortId', kind: 'select', source: byId('ports') },
           { name: 'creditLimit', kind: 'decimal', permission: ['customer.credit'], hint: 'hint.credit' },
+          { name: 'holdReason', permission: ['customer.credit'], hint: 'hint.hold' },
         ],
       },
       { title: 'sec.contacts', fields: [contacts] },

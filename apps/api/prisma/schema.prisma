@@ -38,10 +38,29 @@ model User {
   qualityTasks    QualityTask[]
   salesTargets       SalesTarget[]
   commissionRates    CommissionRate[]
+  grants             TemporaryGrant[]
 
   inquiries Inquiry[]
 
   @@index([departmentId])
+}
+
+// 临时授权:几天内多给一个人几项权限,到时间自动失效。登记后不能改,只能提前收回,由触发器保护
+model TemporaryGrant {
+  id            String    @id @db.Uuid
+  userId        String    @db.Uuid
+  permissions   String[]
+  startsAt      DateTime  @db.Timestamptz(3)
+  endsAt        DateTime  @db.Timestamptz(3)
+  note          String    @default("")
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  stoppedAt     DateTime? @db.Timestamptz(3)
+  stoppedByName String    @default("")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, endsAt])
 }
 
 // 部门决定“本部门”的数据范围。只有一层,不做上下级
@@ -216,6 +235,7 @@ model Currency {
   purchaseOrders PurchaseOrder[]
   shipments      Shipment[]
   productPrices  ProductPrice[]
+  customerPrices CustomerPrice[]
 }
 
 // 1 单位交易货币 = rate 单位本位币。同时记下当时的本位币,换本位币后旧汇率不会被误用
@@ -297,6 +317,8 @@ model Customer {
   tradeTerm         String?
   destinationPortId String?            @db.Uuid
   creditLimit       Decimal?           @db.Decimal(18, 2)
+  // 暂停接单的原因。写了以后新订单都要审批
+  holdReason        String             @default("")
   ownerId           String             @db.Uuid
   source            String?
   level             String?
@@ -324,6 +346,7 @@ model Customer {
   inquiries    Inquiry[]
   certificates Certificate[]
   credits      LetterOfCredit[]
+  prices       CustomerPrice[]
 
   @@index([ownerId])
 }
@@ -465,6 +488,9 @@ model Product {
   certificates      Certificate[]
   inspections Inspection[]
   pieceRates PieceRate[]
+  customerPrices    CustomerPrice[]
+  substitutes       MaterialSubstitute[] @relation("material")
+  substituteFor     MaterialSubstitute[] @relation("substitute")
 
   @@index([categoryId])
 }
@@ -547,6 +573,26 @@ model Bom {
   operations  BomOperation[]
 
   @@unique([productId, revision])
+}
+
+// 替代料。登记后不能改,由触发器保护;同一对料只能有一条有效的(部分唯一索引)
+model MaterialSubstitute {
+  id            String    @id @db.Uuid
+  materialId    String    @db.Uuid
+  substituteId  String    @db.Uuid
+  // 替代料用量 = 原用量 × 倍数
+  ratio         Decimal   @db.Decimal(12, 6)
+  note          String    @default("")
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  stoppedAt     DateTime? @db.Timestamptz(3)
+  stoppedByName String    @default("")
+  material      Product   @relation("material", fields: [materialId], references: [id], onDelete: Restrict)
+  substitute    Product   @relation("substitute", fields: [substituteId], references: [id], onDelete: Restrict)
+
+  @@index([materialId])
+  @@index([substituteId])
 }
 
 // 主键带 bomId:复制成新版本时行的 id 不变,并保证用料只能指向同一张 BOM 的工序
@@ -703,7 +749,8 @@ model SalesLine {
   productionOrders ProductionOrder[]
   // 客户自己的货号
   customerItemNo   String               @default("")
-  // 由报价单的哪一行转来
+  // 分批交货时这一行自己的交期。空的按整张订单的
+  deliveryDate     DateTime?            @db.Date
   // 选产品当时用的图片
   imageId          String?              @db.Uuid
   image            ProductImage?        @relation(fields: [imageId], references: [id], onDelete: Restrict)
@@ -725,6 +772,31 @@ model ProductPrice {
   currency      Currency @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
 
   @@id([productId, currencyCode])
+}
+
+// 和客户谈好的协议价。登记后不能改,只能停用(触发器保护)
+model CustomerPrice {
+  id            String    @id @db.Uuid
+  customerId    String    @db.Uuid
+  productId     String    @db.Uuid
+  currencyCode  String
+  // [{minQuantity, unitPrice}],按数量从小到大
+  tiers         Json
+  validFrom     DateTime  @db.Date
+  // 空的表示一直有效
+  validTo       DateTime? @db.Date
+  note          String    @default("")
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  stoppedAt     DateTime? @db.Timestamptz(3)
+  stoppedByName String    @default("")
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  currency      Currency  @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+
+  @@index([customerId, currencyCode])
+  @@index([productId])
 }
 
 // 报价没成交的原因。每张报价同时最多一条 VALID(部分唯一索引)

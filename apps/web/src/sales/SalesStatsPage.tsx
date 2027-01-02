@@ -1,4 +1,4 @@
-import { CarOutlined, FallOutlined, RiseOutlined, SwapOutlined } from '@ant-design/icons';
+import { CalendarOutlined, CarOutlined, FallOutlined, RiseOutlined, SwapOutlined } from '@ant-design/icons';
 import { Button, DatePicker, Result, Segmented, Skeleton } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -108,6 +108,9 @@ export function SalesStatsPage() {
   return (
     <>
       <PageHead title={t('sales-stats')} note={<span className="hide-small">{s && t('sales.stat.note', { base })}</span>}>
+        <Link to="/sales-week">
+          <Button icon={<CalendarOutlined />}>{t('sales-week')}</Button>
+        </Link>
         <Link to="/sales-compare">
           <Button icon={<SwapOutlined />}>{t('sales-compare')}</Button>
         </Link>

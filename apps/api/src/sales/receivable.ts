@@ -95,3 +95,36 @@ export async function receivableRows(client: Db | Tx, scope: Prisma.Sql, filter:
       ) y
     ) t ON true`;
 }
+
+/**
+ * 客户付款准不准时:近一年到期的每一次出货,钱是哪一天收够的。没收够又过了期的,按晚到今天算。
+ * 预付、退货已经抵掉的不算,因为没有“到期该付”的钱。
+ */
+export async function paymentHabit(client: Db | Tx, customerId: string, today: string) {
+  const [row] = await client.$queryRaw<{ times: number; late: number; average: number | null; longest: number | null }[]>`
+    SELECT count(*)::int AS times, (count(*) FILTER (WHERE days > 0))::int AS late,
+      round(avg(days) FILTER (WHERE days > 0))::int AS average, max(days) FILTER (WHERE days > 0)::int AS longest
+    FROM (
+      SELECT coalesce(paid.on, ${today}::date) - m.due AS days
+      FROM (${await receivableRows(client, Prisma.sql`true`, { customerId }, today)}) p
+      JOIN LATERAL (
+        SELECT due, before_due, reached - p.credited - p.replaced AS need FROM (
+          SELECT due, lag(reached) OVER (ORDER BY due, reached) AS before_due, reached
+          FROM (
+            SELECT due, least(greatest(sum(amount) OVER w, round(p.deposit + (1 - p.share) * sum(amount) OVER w, p.decimals)), p.payable + p.replaced) AS reached
+            FROM (${shippedOf(Prisma.sql`p`)}) z WINDOW w AS (ORDER BY due, id)
+          ) y
+        ) x
+      ) m ON m.due < ${today}::date AND m.due >= ${today}::date - 365 AND m.need > 0 AND m.need > coalesce(m.before_due, 0) - p.credited - p.replaced
+      LEFT JOIN LATERAL (
+        SELECT min(date) AS on FROM (
+          SELECT date, sum(sum(amount)) OVER (ORDER BY date) AS total FROM (
+            SELECT date, amount FROM "SalesReceipt" WHERE status = 'VALID' AND "documentId" = p.id
+            UNION ALL SELECT date, -amount FROM "SalesRefund" WHERE status = 'VALID' AND "documentId" = p.id
+          ) moved GROUP BY date
+        ) c WHERE c.total >= m.need
+      ) paid ON true
+      WHERE p.share < 1
+    ) d`;
+  return row!;
+}

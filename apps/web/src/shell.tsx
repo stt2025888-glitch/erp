@@ -66,6 +66,8 @@ import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
 import { InquiriesPage } from './sales/InquiriesPage';
+import { GapsPage } from './master/GapsPage';
+import { WeekPage } from './sales/WeekPage';
 import { SalesComparePage } from './sales/SalesComparePage';
 import { CommissionPage } from './sales/CommissionPage';
 import { TrackingPage } from './sales/TrackingPage';
@@ -135,6 +137,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
       { key: 'receivable-aging', permission: 'order.view', element: <AgingPage key="in" side="IN" />, inside: 'receivables' },
       { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
+      { key: 'sales-week', permission: 'order.view', element: <WeekPage />, inside: 'sales-stats' },
       { key: 'sales-compare', permission: 'order.view', element: <SalesComparePage />, inside: 'sales-stats' },
       { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },
       { key: 'sales-commission', permission: 'order.view', element: <CommissionPage />, inside: 'sales-targets' },
@@ -176,6 +179,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'sample-stock', permission: 'stock.edit', element: <SampleStockPage /> },
       { key: 'trace', permission: 'stock.view', element: <TracePage /> },
       master('products'),
+      { key: 'data-check', permission: 'product.view', element: <GapsPage />, inside: 'products' },
       master('warehouses'),
       master('locations'),
     ],

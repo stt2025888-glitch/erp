@@ -72,6 +72,31 @@ export async function shippedInFull(client: Db | Tx, ids?: string[]): Promise<st
   return rows.map((r) => r.id);
 }
 
+/** 生效中的订单里,还没出够的明细最早哪天要交。分批交货的明细有自己的交期 */
+export const nextDeliverySql = (filter: { ids?: string[]; until?: Date }) => Prisma.sql`
+    SELECT d.id, min(coalesce(l."deliveryDate", d."deliveryDate"))::text AS date
+    FROM "SalesDocument" d
+    JOIN "SalesLine" l ON l."documentId" = d.id
+    LEFT JOIN (
+      SELECT x."salesLineId", sum(x.quantity) AS quantity
+      FROM "ShipmentLine" x JOIN "Shipment" s ON s.id = x."shipmentId" AND s.status = 'SHIPPED'
+      GROUP BY 1
+    ) out ON out."salesLineId" = l.id
+    LEFT JOIN (
+      SELECT r."salesLineId", sum(r.quantity) AS quantity
+      FROM "CustomerReturnLine" r JOIN "CustomerReturn" c ON c.id = r."returnId" AND c.replace AND c.status = 'DONE'
+      GROUP BY 1
+    ) again ON again."salesLineId" = l.id
+    WHERE d.kind = 'ORDER' AND d.status = 'EFFECTIVE' ${filter.ids ? Prisma.sql`AND d.id = ANY(${filter.ids}::uuid[])` : Prisma.empty}
+      ${filter.until ? Prisma.sql`AND coalesce(l."deliveryDate", d."deliveryDate") <= ${filter.until}::date` : Prisma.empty}
+      AND coalesce(out.quantity, 0) - coalesce(again.quantity, 0) < l.quantity * (100 - d."tolerancePercent") / 100
+    GROUP BY d.id HAVING min(coalesce(l."deliveryDate", d."deliveryDate")) IS NOT NULL`;
+
+export async function nextDelivery(client: Db | Tx, filter: { ids?: string[]; until?: Date }): Promise<Map<string, string>> {
+  const rows = await client.$queryRaw<{ id: string; date: string }[]>(nextDeliverySql(filter));
+  return new Map(rows.map((r) => [r.id, r.date]));
+}
+
 /** 为这些订单明细开的、还没做完的采购单、生产单和发货单。只有单号,没有价格和供应商 */
 export async function openWorkOf(client: Db | Tx, lineIds: string[]) {
   const codes = { select: { code: true }, orderBy: { code: 'asc' as const } };

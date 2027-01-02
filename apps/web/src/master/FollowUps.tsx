@@ -1,18 +1,44 @@
 import { useState } from 'react';
 import { Button, Col, Form, Input, Popconfirm, Row as GridRow, Segmented, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { FOLLOW_UP_KINDS, followUpSchema } from '@erp/shared';
 import { api, newId, useCan, type Row } from '../api';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { useI18n, type Key } from '../i18n';
 import { DateItem, localToday } from '../sales/common';
-import { Monogram } from '../ui';
+import { grouped, Monogram } from '../ui';
 
-/** 客户的跟进记录:上面写新的,下面按时间倒着列 */
+const PATHS: Record<string, string> = { inquiry: '/inquiries', sample: '/samples', quotation: '/quotations', order: '/orders', receipt: '/orders', shipment: '/shipments', return: '/customer-returns', quality: '/quality-cases' };
+
+/** 和这个客户之间发生过的所有事,按时间倒着排在一起 */
+function Timeline({ customerId }: { customerId: string }) {
+  const { t } = useI18n();
+  const list = useQuery({ queryKey: ['follow-ups', 'timeline', customerId], queryFn: () => api<Row[]>('GET', `/follow-ups/timeline/${customerId}`) });
+  if (!list.data) return <Skeleton active />;
+  if (list.data.length === 0) return <p className="muted">{t('line.none')}</p>;
+  return (
+    <section className="form-card follow-ups timeline">
+      {list.data.map((e, i) => (
+        <article key={i}>
+          <span className="muted num">{e.date}</span>
+          <div>
+            <b>{t(`line.${e.kind}` as Key)}</b> {PATHS[e.kind] && <Link className="num" to={`${PATHS[e.kind]}?open=${e.id}`}>{e.code}</Link>}
+            {e.text && <p>{e.text}</p>}
+          </div>
+          {e.amount && <b className="num nowrap">{`${grouped(e.amount)} ${e.currency}`}</b>}
+        </article>
+      ))}
+    </section>
+  );
+}
+
+/** 客户的跟进记录:上面写新的,下面按时间倒着列。可以换成连同单据一起看 */
 export function FollowUps({ customerId }: { customerId: string }) {
   const { t } = useI18n();
   const canEdit = useCan()('customer.edit');
   const [entryId, setEntryId] = useState(newId);
+  const [all, setAll] = useState(false);
   const act = useAction();
   const list = useQuery({
     queryKey: ['follow-ups', customerId],
@@ -21,8 +47,11 @@ export function FollowUps({ customerId }: { customerId: string }) {
   return (
     <>
       {canEdit && <NewEntry key={entryId} id={entryId} customerId={customerId} onSaved={() => setEntryId(newId())} />}
+      <Segmented style={{ marginBottom: 14 }} value={all} onChange={setAll} options={[{ value: false, label: t('line.only') }, { value: true, label: t('line.all') }]} />
       {!list.data ? (
         <Skeleton active />
+      ) : all ? (
+        <Timeline customerId={customerId} />
       ) : list.data.length === 0 ? (
         <p className="muted">{t('follow.none')}</p>
       ) : (

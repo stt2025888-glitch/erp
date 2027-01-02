@@ -29,12 +29,14 @@ import { diff, toAuditEntry, writeAudit, type Actor, type Changes } from '../aud
 import { CurrentActor, SignedIn } from '../auth/auth.guard.js';
 import { ownerScope, ownerScopeSql } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
+import { rateDrops } from '../rates.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { stockTotals } from '../stock/ledger.js';
 import { lockBaseCurrency } from '../system/company.js';
+import { agreedPrices } from './customer-prices.js';
 import { receivableRows } from './receivable.js';
-import { beforeOrderChange, checkNotShipped, openWorkOf, receivedByOrder, releaseReservations, shippedInFull } from './follow.js';
+import { beforeOrderChange, checkNotShipped, openWorkOf, nextDelivery, receivedByOrder, releaseReservations, shippedInFull } from './follow.js';
 
 // 报价单和销售订单。业务规则见 docs/sales.md,字段和金额算法在 @erp/shared 的 sales.ts
 
@@ -50,12 +52,14 @@ const copyInput = newIdInput.extend({ date: day() });
 const convertInput = newIdInput.extend({ date: day(), mode: z.enum(['rest', 'all']).default('rest') });
 /** 提前几天提醒报价和订单快到期 */
 const DUE_DAYS = 7;
+/** 报价发出几天没动静就该去问 */
+const CHASE_DAYS = 5;
 const listQuery = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).default(''),
   /** 默认不列作废的。PENDING 也包括有变更等待审批的;CONFIRMED 是已生效和已完成;LOST 是没成交的报价 */
-  status: z.enum([...SALES_STATUSES, 'DUE', 'SHIPPED', 'CONFIRMED', 'LOST', 'all']).optional(),
+  status: z.enum([...SALES_STATUSES, 'DUE', 'CHASE', 'RATE', 'SHIPPED', 'CONFIRMED', 'LOST', 'all']).optional(),
   /** 只有 DUE 用:以使用者那里的今天为准 */
   today: day().default(() => new Date().toISOString().slice(0, 10)),
   customerId: idField().optional(),
@@ -69,6 +73,8 @@ const pricesInput = z.object({
   customerId: idField(),
   currencyCode: currencyField(),
   productIds: z.array(idField()).max(200),
+  /** 单据日期,协议价看这一天有没有效 */
+  date: day().optional(),
   /** 正在编辑的这一张不算 */
   exceptId: idField().optional(),
 });
@@ -151,6 +157,8 @@ interface ContentLine {
   remark: string;
   sourceLineId: string | null;
   imageId: string | null;
+  /** 以前提交的变更里没有 */
+  deliveryDate?: string | null;
 }
 
 const dayOf = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
@@ -198,6 +206,7 @@ const contentOf = (d: FullDocument): Content => ({
     unitPrice: l.unitPrice.toFixed(),
     amount: l.amount.toFixed(),
     unitCost: l.unitCost?.toFixed() ?? null,
+    deliveryDate: dayOf(l.deliveryDate),
   })),
 });
 
@@ -230,7 +239,7 @@ const describe = (c: Content) => ({
   leadTime: c.leadTime,
   tolerancePercent: c.tolerancePercent,
   items: c.lines.map((l) =>
-    [`${l.productCode} ${l.nameZh} × ${l.quantity} ${l.unitCode} @ ${l.unitPrice}`, l.customerItemNo && `[${l.customerItemNo}]`, l.remark && `(${l.remark})`]
+    [`${l.productCode} ${l.nameZh} × ${l.quantity} ${l.unitCode} @ ${l.unitPrice}`, l.customerItemNo && `[${l.customerItemNo}]`, l.deliveryDate, l.remark && `(${l.remark})`]
       .filter(Boolean)
       .join(' '),
   ),
@@ -325,12 +334,24 @@ export class SalesService {
     this.authorize(actor, kind, 'view');
     const { page, pageSize, q, status, today, customerId, productId, from, to } = parse(listQuery, query);
     const soon = new Date(toDate(today)!.getTime() + DUE_DAYS * 86_400_000);
-    const done = kind === 'orders' && (status === 'DUE' || status === 'SHIPPED') ? await shippedInFull(this.db) : [];
+    const done = kind === 'orders' && status === 'SHIPPED' ? await shippedInFull(this.db) : [];
+    const waiting = kind === 'orders' && status === 'DUE' ? [...(await nextDelivery(this.db, { until: soon }))] : [];
     // 快到期:报价快过有效期、还没转订单;订单快到交期或已经过了、货还没出够
     const due: Prisma.SalesDocumentWhereInput =
       kind === 'quotations'
         ? { status: 'EFFECTIVE', validUntil: { gte: toDate(today)!, lte: soon }, orders: { none: { status: { not: 'VOID' } } }, losses: { none: { status: 'VALID' } } }
-        : { status: 'EFFECTIVE', deliveryDate: { lte: soon }, id: { notIn: done } };
+        : { status: 'EFFECTIVE', id: { in: waiting.map(([id]) => id) } };
+    const dropped = kind === 'quotations' && status === 'RATE' ? await rateDrops(this.db, today) : [];
+    // 该去问结果的报价:发出几天了,没下单、没标没成交、没过期,这几天也没联系过客户、没约好以后再联系
+    const silent = new Date(toDate(today)!.getTime() - CHASE_DAYS * 86_400_000);
+    const chase: Prisma.SalesDocumentWhereInput = {
+      status: 'EFFECTIVE',
+      date: { lte: silent },
+      validUntil: { gte: toDate(today)! },
+      orders: { none: { status: { not: 'VOID' } } },
+      losses: { none: { status: 'VALID' } },
+      customer: { active: true, followUps: { none: { status: 'VALID', OR: [{ date: { gt: silent } }, { nextDate: { gt: toDate(today)! } }] } } },
+    };
     const contains = { contains: q, mode: 'insensitive' as const };
     const pendingChange = { changes: { some: { status: 'PENDING' } } };
     const where: Prisma.SalesDocumentWhereInput = {
@@ -348,6 +369,12 @@ export class SalesService {
               ? {}
               : status === 'DUE'
                 ? due
+                : status === 'CHASE'
+                  ? kind === 'quotations'
+                    ? chase
+                    : { id: { in: [] } }
+                : status === 'RATE'
+                  ? { id: { in: dropped.map((r) => r.id) } }
                 : status === 'SHIPPED'
                   ? { id: { in: done } }
                 : status === 'LOST'
@@ -377,6 +404,7 @@ export class SalesService {
           status: true,
           revision: true,
           date: true,
+          customerId: true,
           customerCode: true,
           customerName: true,
           customerRef: true,
@@ -394,6 +422,7 @@ export class SalesService {
           },
         },
         orderBy: [
+          ...(status === 'CHASE' ? [{ date: 'asc' as const }] : []),
           ...(status === 'DUE' ? [kind === 'quotations' ? { validUntil: 'asc' as const } : { deliveryDate: 'asc' as const }] : []),
           { date: 'desc' as const },
           { code: 'desc' as const },
@@ -404,10 +433,13 @@ export class SalesService {
       this.db.salesDocument.count({ where }),
     ]);
     const shipped = new Set(kind === 'orders' ? await shippedInFull(this.db, rows.map((d) => d.id)) : []);
+    const next = kind === 'orders' ? await nextDelivery(this.db, { ids: rows.map((d) => d.id) }) : new Map<string, string>();
     return {
       items: rows.map(({ customer, _count, lines, losses, ...d }) => ({
         ...d,
         allShipped: shipped.has(d.id),
+        /** 还没出够的明细里最早的交期,分批交货时和整单的交期不一样 */
+        nextDelivery: next.get(d.id) ?? null,
         lossReason: losses[0]?.reason ?? null,
         ...(lines && { lines: lines.map((l) => ({ ...l, quantity: l.quantity.toFixed(), unitPrice: l.unitPrice.toFixed() })) }),
         date: dayOf(d.date),
@@ -434,7 +466,7 @@ export class SalesService {
       const { quantities } = await this.orderedFrom(this.db, id);
       return { ...serialize(doc, actor), ordered: Object.fromEntries([...quantities].map(([line, n]) => [line, n.toFixed()])) };
     }
-    if (kind !== 'orders') return serialize(doc, actor);
+    if (kind !== 'orders') return { ...serialize(doc, actor), rateDrop: doc.status === 'EFFECTIVE' ? ((await rateDrops(this.db, dayOf(new Date())!, id))[0] ?? null) : null };
     // 同一个客户订单号录了两次,多半是重复录单。只提醒,不拦住,因为客户也会一张单分批下
     const sameRef =
       doc.customerRef && doc.status !== 'VOID'
@@ -594,7 +626,7 @@ export class SalesService {
    */
   async prices(actor: Actor, kind: SalesKind, body: unknown) {
     this.authorize(actor, kind, 'view');
-    const { customerId, currencyCode, productIds, exceptId } = parse(pricesInput, body);
+    const { customerId, currencyCode, productIds, exceptId, date } = parse(pricesInput, body);
     const kinds = SALES_KINDS.filter((k) => can(actor.permissions, `${SALES_PERMISSION[k]}.view`)).map((k) => DB_KIND[k]);
     const itemNos = await this.db.salesLine.findMany({
       where: { productId: { in: productIds }, customerItemNo: { not: '' }, document: { kind: { in: kinds }, status: { not: 'VOID' }, customerId, customer: scope(actor) } },
@@ -605,6 +637,10 @@ export class SalesService {
     const standard = can(actor.permissions, 'quotation.view')
       ? await this.db.productPrice.findMany({ where: { productId: { in: productIds }, currencyCode }, select: { productId: true, tiers: true } })
       : [];
+    const agreed =
+      can(actor.permissions, 'quotation.view') && can(actor.permissions, 'customer.view') && (await this.db.customer.count({ where: { id: customerId, ...scope(actor) } }))
+        ? await agreedPrices(this.db, { customerId, currencyCode, productIds, date: date ?? dayOf(new Date())! })
+        : [];
     const rows = await this.db.salesLine.findMany({
       where: {
         productId: { in: productIds },
@@ -642,7 +678,7 @@ export class SalesService {
       where: { id: { in: productIds }, OR: [{ minOrder: { gt: 0 } }, { qtyPerCarton: { gt: 0 } }] },
       select: { id: true, minOrder: true, qtyPerCarton: true },
     });
-    return { last, itemNos, standard, stock, packing: packing.map((p) => ({ productId: p.id, minOrder: p.minOrder, qtyPerCarton: p.qtyPerCarton })), ...(costs && { costs }) };
+    return { last, itemNos, standard, agreed, stock, packing: packing.map((p) => ({ productId: p.id, minOrder: p.minOrder, qtyPerCarton: p.qtyPerCarton })), ...(costs && { costs }) };
   }
 
   /** 填单价时看利润率用的参考成本和最低利润率 */
@@ -677,7 +713,7 @@ export class SalesService {
         validUntil: null,
         deliveryDate: null,
         charges: content.charges.map((c) => ({ ...c, id: crypto.randomUUID() })),
-        lines: content.lines.map((l) => ({ ...l, id: crypto.randomUUID() })),
+        lines: content.lines.map((l) => ({ ...l, id: crypto.randomUUID(), deliveryDate: null })),
       });
       return { input, source: null, copiedFrom: source };
     });
@@ -1090,7 +1126,7 @@ export class SalesService {
 
     const { rate, rateDate } = keep ?? (await this.findRate(tx, input.currencyCode, company.baseCurrencyCode, input.date));
     if (rate === null && mode !== 'draft') throw fieldError('currencyCode', 'rateMissing');
-    const lines = await this.resolveLines(tx, input, before, keep, company.baseCurrencyCode, check);
+    const lines = await this.resolveLines(tx, kind, input, before, keep, company.baseCurrencyCode, check);
     const decimals = keep?.currencyDecimals ?? currency.decimals;
     if (!hasScale(input.discount, decimals)) throw fieldError('discount', 'scale');
     input.charges.forEach((c, i) => {
@@ -1140,6 +1176,7 @@ export class SalesService {
 
   private async resolveLines(
     tx: Tx,
+    kind: SalesKind,
     input: SalesInput,
     before: Content | null,
     keep: Content | null,
@@ -1158,7 +1195,7 @@ export class SalesService {
       const same = before?.lines.some((x) => x.productId === l.productId) ?? false;
       const p = check(products.find((x) => x.id === l.productId) ?? null, `lines.${i}.productId`, same);
       if (!hasScale(l.quantity, p.unit.decimals)) throw fieldError(`lines.${i}.quantity`, 'scale');
-      const base = { ...l, sourceLineId: old?.sourceLineId ?? null };
+      const base = { ...l, deliveryDate: kind === 'orders' ? l.deliveryDate : null, sourceLineId: old?.sourceLineId ?? null };
       const kept = keep?.lines.find((x) => x.id === l.id && x.productId === l.productId);
       if (kept) {
         const { productCode, nameZh, nameEn, spec, specEn, hsCode, unitCode, unitCost } = kept;
@@ -1221,6 +1258,7 @@ export class SalesService {
     if (!samePricing && (c.lines.some((l) => isZero(l.amount)) || c.discount === c.goodsAmount)) reasons.push('ZERO_PRICE');
     if (kind === 'orders' && !sameCredit && (await this.creditUse(tx, id, c))?.over) reasons.push('CREDIT');
     if (kind === 'orders' && !sameCredit && overdueDays !== null && (await this.overdue(tx, c.customerId, overdueDays)).length) reasons.push('OVERDUE');
+    if (kind === 'orders' && !sameCredit && (await tx.customer.count({ where: { id: c.customerId, holdReason: { not: '' } } }))) reasons.push('HOLD');
     return reasons;
   }
 
@@ -1295,7 +1333,7 @@ export class SalesService {
     const added: Prisma.SalesLineCreateManyInput[] = [];
     for (const [i, line] of after.entries()) {
       const at = before.findIndex((b) => b.id === line.id);
-      const data = { ...line, position: i + 1 };
+      const data = { ...line, deliveryDate: toDate(line.deliveryDate ?? null), position: i + 1 };
       if (at < 0) added.push({ ...data, documentId });
       else if (at !== i || removed.length || Object.keys(diff({ ...before[at]! }, { ...line })).length) {
         await tx.salesLine.updateMany({ where: { id: line.id, documentId }, data });

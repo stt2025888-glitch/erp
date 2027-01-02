@@ -142,6 +142,7 @@ export function SalesPrint() {
                   {pictures && l.imageId && <img src={`/api/product-images/${l.imageId}`} alt="" />}
                   <b>{l.nameEn || l.nameZh}</b>
                   <small>{[l.productCode, l.customerItemNo && `Your item ${l.customerItemNo}`, l.specEn || l.spec, l.hsCode && `HS ${l.hsCode}`].filter(Boolean).join(' · ')}</small>
+                  {l.deliveryDate && <small>Delivery: {englishDate(l.deliveryDate)}</small>}
                   {l.remark && <small>{l.remark}</small>}
                 </td>
                 <td className="r">{`${grouped(l.quantity)} ${l.unitCode}`}</td>

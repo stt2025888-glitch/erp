@@ -31,6 +31,8 @@ const cookieOptions = {
 } as const;
 
 const withRoles = { roles: { include: { role: true }, where: { role: { active: true } } } } as const;
+/** 现在有效的临时授权 */
+export const currentGrants = (now: Date) => ({ stoppedAt: null, startsAt: { lte: now }, endsAt: { gt: now } });
 
 @Injectable()
 export class AuthService {
@@ -42,7 +44,7 @@ export class AuthService {
     if (!token) return null;
     const session = await this.db.session.findUnique({
       where: { id: sessionId(token) },
-      include: { user: { include: withRoles } },
+      include: { user: { include: { ...withRoles, grants: { where: currentGrants(new Date()), select: { permissions: true } } } } },
     });
     if (!session || session.expiresAt <= new Date() || !session.user.active) return null;
 
@@ -58,7 +60,7 @@ export class AuthService {
     const actor: Actor = {
       id: user.id,
       name: user.name,
-      permissions: [...new Set(user.roles.flatMap((r) => r.role.permissions))],
+      permissions: [...new Set([...user.roles.flatMap((r) => r.role.permissions), ...user.grants.flatMap((g) => g.permissions)])],
       isBoss: user.roles.some((r) => r.role.code === BOSS_ROLE),
       departmentId: user.departmentId,
     };

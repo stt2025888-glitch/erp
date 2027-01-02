@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Patch, Post } from '@nestjs/common';
 import {
   BOSS_ROLE,
+  grantSchema,
   handoverSchema,
   id as idField,
   isSensitive,
@@ -12,6 +13,7 @@ import {
 import { z } from 'zod';
 import { diff, toAuditEntry, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { currentGrants } from '../auth/auth.service.js';
 import { hashPassword } from '../auth/password.js';
 import { Db, lockAccess, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, notFound, parse } from '../errors.js';
@@ -20,6 +22,14 @@ import { canOwnCustomers, ownerRoles } from '../master/registry.js';
 const versionInput = z.object({ version: z.number().int().min(1) });
 const activeInput = versionInput.extend({ active: z.boolean() });
 const createInput = z.object({ id: idField() });
+
+/** 还没到期、没收回的临时授权,包括以后才开始的 */
+const openGrants = () =>
+  ({
+    where: { stoppedAt: null, endsAt: { gt: new Date() } },
+    select: { id: true, permissions: true, startsAt: true, endsAt: true, note: true, createdByName: true },
+    orderBy: { startsAt: 'asc' },
+  }) as const;
 
 const userView = {
   id: true,
@@ -58,11 +68,11 @@ export class AccessService {
   constructor(private readonly db: Db) {}
 
   async users() {
-    const rows = await this.db.user.findMany({ select: userView, orderBy: { username: 'asc' } });
+    const rows = await this.db.user.findMany({ select: { ...userView, grants: openGrants() }, orderBy: { username: 'asc' } });
     return rows.map(({ _count, roles, ...u }) => ({
       ...u,
       roles: roles.map((r) => r.role),
-      restricted: isRestricted(...roles.map((r) => r.role)),
+      restricted: isRestricted(...roles.map((r) => r.role), ...u.grants),
       customerCount: _count.customers,
       // 还没有客户资料的询盘;有客户的跟着客户走
       inquiryCount: _count.inquiries,
@@ -204,6 +214,37 @@ export class AccessService {
     });
   }
 
+  /** 几天内多给一个人几项权限,例如老板外出时代审批。只有老板能给,到时间自动失效 */
+  async grant(actor: Actor, userId: string, body: unknown) {
+    if (!actor.isBoss) throw forbidden();
+    const { id, permissions, note, ...v } = parse(grantSchema, body);
+    const [startsAt, endsAt] = [new Date(v.startsAt), new Date(v.endsAt)];
+    if (endsAt <= new Date()) throw fieldError('endsAt', 'grantOver');
+    await this.changeUser(actor, userId, async (tx, user) => {
+      const same = await tx.temporaryGrant.findUnique({ where: { id } });
+      if (same) {
+        if (same.userId !== userId || same.createdById !== actor.id) throw conflict();
+        return null;
+      }
+      if (!user.active) throw new AppError(422, 'grantInactive');
+      if (user.roles.some((r) => r.role.code === BOSS_ROLE)) throw new AppError(422, 'bossRole');
+      await tx.temporaryGrant.create({ data: { id, userId, permissions, startsAt, endsAt, note, createdById: actor.id, createdByName: actor.name } });
+      return { action: 'GRANT', changes: diff(null, { permissions, startsAt: v.startsAt, endsAt: v.endsAt, note }) };
+    });
+    return { id };
+  }
+
+  async stopGrant(actor: Actor, userId: string, id: string) {
+    if (!actor.isBoss) throw forbidden();
+    await this.changeUser(actor, userId, async (tx) => {
+      const row = idField().safeParse(id).success ? await tx.temporaryGrant.findFirst({ where: { id, userId } }) : null;
+      if (!row) throw notFound();
+      if (row.stoppedAt) throw conflict();
+      await tx.temporaryGrant.update({ where: { id }, data: { stoppedAt: new Date(), stoppedByName: actor.name } });
+      return { action: 'GRANT_STOP', changes: { permissions: [row.permissions, null] } };
+    });
+  }
+
   /** 让这个账号在所有设备上退出,例如电脑丢了。不改密码 */
   async forceLogout(actor: Actor, id: string) {
     if (id === actor.id) throw new AppError(422, 'ownAccount');
@@ -280,12 +321,12 @@ export class AccessService {
   async roles() {
     const rows = await this.db.role.findMany({
       orderBy: { createdAt: 'asc' },
-      include: { users: { select: { user: { select: { id: true, name: true, username: true, active: true } } } } },
+      include: { users: { select: { user: { select: { id: true, name: true, username: true, active: true, grants: { where: currentGrants(new Date()), select: { permissions: true } } } } } } },
     });
     return rows.map(({ users, ...role }) => ({
       ...role,
       userCount: users.length,
-      users: users.map((u) => u.user).sort((a, b) => (a.username < b.username ? -1 : 1)),
+      users: users.map(({ user: { grants, ...u } }) => ({ ...u, temporary: [...new Set(grants.flatMap((g) => g.permissions))] })).sort((a, b) => (a.username < b.username ? -1 : 1)),
       restricted: isRestricted(role),
     }));
   }
@@ -345,15 +386,16 @@ export class AccessService {
   private async changeUser(
     actor: Actor,
     id: string,
-    change: (tx: Tx, user: NonNullable<Awaited<ReturnType<typeof findUser>>>) => Promise<AuditPart>,
+    change: (tx: Tx, user: NonNullable<Awaited<ReturnType<typeof findUser>>>) => Promise<AuditPart | null>,
   ) {
     if (!idField().safeParse(id).success) throw notFound();
     await this.db.$transaction(async (tx) => {
       await lockAccess(tx);
       const user = await findUser(tx, id);
       if (!user) throw notFound();
-      if (isRestricted(...user.roles.map((r) => r.role)) && !actor.isBoss && id !== actor.id) throw forbidden();
+      if (isRestricted(...user.roles.map((r) => r.role), ...user.grants) && !actor.isBoss && id !== actor.id) throw forbidden();
       const audit = await change(tx, user);
+      if (!audit) return;
       const bosses = await tx.user.count({
         where: { active: true, roles: { some: { role: { code: BOSS_ROLE } } } },
       });
@@ -417,7 +459,7 @@ export class AccessService {
 type AuditPart = { action: string; changes?: ReturnType<typeof diff> };
 
 const findUser = (tx: Tx, id: string) =>
-  tx.user.findUnique({ where: { id }, include: { roles: { include: { role: true } }, department: true } });
+  tx.user.findUnique({ where: { id }, include: { roles: { include: { role: true } }, department: true, grants: openGrants() } });
 const findRole = (tx: Tx, id: string) => tx.role.findUnique({ where: { id }, include: { users: true } });
 
 @Controller('users')
@@ -469,6 +511,19 @@ export class UsersController {
   @HttpCode(204)
   forceLogout(@CurrentActor() actor: Actor, @Param('id') id: string) {
     return this.access.forceLogout(actor, id);
+  }
+
+  @Need('user.edit')
+  @Post(':id/grants')
+  grant(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
+    return this.access.grant(actor, id, body);
+  }
+
+  @Need('user.edit')
+  @Post(':id/grants/:grantId/stop')
+  @HttpCode(204)
+  stopGrant(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('grantId') grantId: string) {
+    return this.access.stopGrant(actor, id, grantId);
   }
 
   @Need('customer.edit', 'customer.viewAll')

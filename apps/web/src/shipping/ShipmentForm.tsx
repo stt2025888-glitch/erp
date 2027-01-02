@@ -251,7 +251,7 @@ function Lines({ customerId, currencyCode, doc, onChanged }: { customerId: strin
             render: (_, r) => (
               <>
                 <b className="nowrap">{r.order.code}</b>
-                <small className="muted" style={{ display: 'block' }}>{r.order.deliveryDate}</small>
+                <small className="muted" style={{ display: 'block' }}>{r.deliveryDate}</small>
               </>
             ),
           },
