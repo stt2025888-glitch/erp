@@ -899,7 +899,7 @@ describe('询盘', () => {
     expect(doc).toMatchObject({ status: 'DRAFT', customerId: c.id, currencyCode: c.currencyCode, customerRef: 'RFQ-9' });
     expect(doc.internalNote).toContain('保温杯 5000 个');
 
-    expect(ok(await sales.get(`/sales-stats?customerId=${c.id}`)).inquiries).toEqual([{ source: '', count: 1, quoted: 1, ordered: 0 }]);
+    expect(ok(await sales.get(`/sales-stats?customerId=${c.id}`)).inquiries).toEqual([{ source: '', count: 1, quoted: 1, ordered: 0, days: expect.any(String) }]);
     expect(ok(await finance.get(`/sales-stats?customerId=${c.id}`)).inquiries).toBeUndefined();
 
     // 报价单作废后可以再做一张

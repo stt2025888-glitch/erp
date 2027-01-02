@@ -7,6 +7,7 @@ import { api, useCan, useMe, type Row } from '../api';
 import { FailureAlert, useSubmit } from '../forms';
 import { errorText, localName, useI18n } from '../i18n';
 import { ActualCostModal } from './ActualCostModal';
+import { ImpactModal } from './ImpactModal';
 import { EmptyList, grouped, PageHead, ProductMark, TitleCell } from '../ui';
 
 const PAGE_SIZE = 20;
@@ -90,7 +91,7 @@ export function CostsPage() {
               { title: t('f.spec'), dataIndex: 'spec' },
               {
                 title: `${t('f.unitCost')} (${base})`,
-                width: 340,
+                width: 400,
                 // 版本变了就换一个新的输入框,显示别人刚存的值
                 render: (_, r) => <Cost key={r.version} row={r} />,
               },
@@ -108,6 +109,7 @@ function Cost({ row }: { row: Row }) {
   const { submit, busy, failure } = useSubmit(form);
   const cost = Form.useWatch('cost', form);
   const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
   const canEstimate = useCan()('bom.cost') && row.hasBom;
   const changed = cost !== undefined && (cost ?? '') !== (row.cost ?? '');
   return (
@@ -136,6 +138,12 @@ function Cost({ row }: { row: Row }) {
           {t('costs.estimate')}
         </Button>
       )}
+      {!changed && row.cost !== null && row.type !== 'FINISHED' && (
+        <Button type="link" onClick={() => setAsking(true)}>
+          {t('impact.open')}
+        </Button>
+      )}
+      {asking && <ImpactModal row={row} onClose={() => setAsking(false)} />}
       {open && (
         <Estimate
           row={row}
