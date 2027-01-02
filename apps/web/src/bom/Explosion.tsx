@@ -133,6 +133,11 @@ export function Explosion({ bom }: { bom: Row }) {
                     render: (_, r) => (
                       <>
                         {name(r.product)} {r.missingBom && missing}
+                        {r.substitutes?.map((s) => (
+                          <small className="block muted" key={s.product.id}>
+                            {t('sub.use', { name: `${s.product.code} ${localName(locale, s.product)}`, required: `${grouped(s.required)} ${s.product.unitCode}`, available: grouped(s.available) })}
+                          </small>
+                        ))}
                       </>
                     ),
                   },

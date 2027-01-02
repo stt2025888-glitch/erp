@@ -160,6 +160,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'tradeTerm', kind: 'select', source: { enum: INCOTERMS } },
           { name: 'destinationPortId', kind: 'select', source: byId('ports') },
           { name: 'creditLimit', kind: 'decimal', permission: ['customer.credit'], hint: 'hint.credit' },
+          { name: 'holdReason', permission: ['customer.credit'], hint: 'hint.hold' },
         ],
       },
       { title: 'sec.contacts', fields: [contacts] },
@@ -297,6 +298,9 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
         title: 'sec.packing',
         fields: [
           { name: 'qtyPerCarton', kind: 'decimal' },
+          { name: 'cartonLength', kind: 'decimal' },
+          { name: 'cartonWidth', kind: 'decimal' },
+          { name: 'cartonHeight', kind: 'decimal' },
           { name: 'cartonVolume', kind: 'decimal' },
           { name: 'cartonGrossWeight', kind: 'decimal' },
           { name: 'cartonNetWeight', kind: 'decimal' },

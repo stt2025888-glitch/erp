@@ -73,6 +73,8 @@ export const REST_RULES = ['NONE', 'SUN', 'WEEKEND'] as const;
 /** 生产日历:放假、上班 */
 export const CALENDAR_KINDS = ['REST', 'WORK'] as const;
 
+const cartonSide = () => optionalDecimal(8, 2).refine((v) => v === null || !isZero(v), 'positive');
+
 export const RESOURCES = {
   customers: {
     permission: 'customer',
@@ -87,6 +89,8 @@ export const RESOURCES = {
       tradeTerm: z.enum(INCOTERMS, { error: 'invalid' }).nullish().transform((v) => v ?? null),
       destinationPortId: optionalRef(),
       creditLimit: optionalDecimal(18, 2),
+      /** 写了原因就是暂停接单:新订单要审批 */
+      holdReason: optionalText(200),
       ownerId: ref(),
       source: z.enum(CUSTOMER_SOURCES, { error: 'invalid' }).nullish().transform((v) => v ?? null),
       level: z.enum(CUSTOMER_LEVELS, { error: 'invalid' }).nullish().transform((v) => v ?? null),
@@ -144,6 +148,10 @@ export const RESOURCES = {
         cartonGrossWeight: optionalDecimal(18, 4),
         cartonNetWeight: optionalDecimal(18, 4),
         cartonVolume: optionalDecimal(18, 6),
+        /** 外箱的长、宽、高,厘米。体积空着时按它算 */
+        cartonLength: cartonSide(),
+        cartonWidth: cartonSide(),
+        cartonHeight: cartonSide(),
         minStock: optionalDecimal(18, 6),
         minOrder: optionalDecimal(18, 4),
         trackBatch: flag().default(false),

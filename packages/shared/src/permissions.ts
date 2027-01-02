@@ -27,7 +27,7 @@ export const PERMISSION_MODULES = {
     'sales.approve': { sensitive: true }, // 审批报价、订单和变更
     'sales.target': { needs: ['order.view', 'customer.view', 'customer.viewAll'], sensitive: true }, // 设置业务员每个月的销售目标
     'sales.commission': { needs: ['order.view', 'customer.view', 'customer.viewAll'], sensitive: true }, // 设置提成比例,看所有人的提成。业务员只看到自己的
-    'sales.price': { needs: ['quotation.view', 'product.view'], sensitive: true }, // 设置产品的标准售价。能看报价单和产品的人都看得到
+    'sales.price': { needs: ['quotation.view', 'product.view'], sensitive: true }, // 设置产品的标准售价和客户的协议价。能看报价单和产品(客户)的人都看得到
     'sales.margin': { sensitive: true }, // 查看成本和利润,设置参考成本和最低利润率
   },
   quality: {
@@ -86,6 +86,10 @@ export const PERMISSION_MODULES = {
     'payment.approve': { needs: ['payment.request', 'payment.view'], sensitive: true }, // 批准付款申请
     'expense.view': {}, // 运费、报关费等
     'expense.edit': { needs: ['expense.view'] },
+    'claim.view': {}, // 看自己的报销单
+    'claim.edit': { needs: ['claim.view'] }, // 填报销单
+    'claim.viewAll': { needs: ['claim.view'], sensitive: true }, // 看所有人的报销单
+    'claim.approve': { needs: ['claim.viewAll'], sensitive: true }, // 批准报销。不能批自己的,老板除外
     'period.lock': { sensitive: true }, // 锁账和解锁
   },
   production: {

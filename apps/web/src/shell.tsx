@@ -34,6 +34,9 @@ import { ProductionPrint } from './production/ProductionPrint';
 import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
 import { BookingsPage } from './customs/BookingsPage';
+import { CreditsPage } from './customs/CreditsPage';
+import { LoadingPage } from './customs/LoadingPage';
+import { SailingsPage } from './customs/SailingsPage';
 import { BookingPrint, DeclarationPrint, FilingPrint } from './customs/CustomsPrint';
 import { DeclarationsPage } from './customs/DeclarationsPage';
 import { DocumentsPage as TradeDocumentsPage } from './customs/Documents';
@@ -63,6 +66,8 @@ import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
 import { InquiriesPage } from './sales/InquiriesPage';
+import { GapsPage } from './master/GapsPage';
+import { WeekPage } from './sales/WeekPage';
 import { SalesComparePage } from './sales/SalesComparePage';
 import { CommissionPage } from './sales/CommissionPage';
 import { TrackingPage } from './sales/TrackingPage';
@@ -85,6 +90,8 @@ import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
 import { MonthCheckPage } from './finance/MonthCheckPage';
 import { SupplierPerformancePage } from './purchase/SupplierPerformancePage';
+import { ExpenseClaimPrint } from './finance/ExpenseClaimPrint';
+import { ExpenseClaimsPage } from './finance/ExpenseClaimsPage';
 import { PaymentRequestsPage } from './finance/PaymentRequestsPage';
 import { PieceRatesPage } from './production/PieceRatesPage';
 import { WagePrint } from './production/WagePrint';
@@ -101,6 +108,8 @@ interface Page {
   key: Key;
   /** 几个权限都要有才看得到 */
   permission: Permission | readonly Permission[];
+  /** 有其中一个权限就能打开,例如从别的模块也会点进来的工具。只有这种页面的模块不放在左边 */
+  any?: true;
   element: React.ReactNode;
   /** 从哪一页点进来的。这样的页面顶部不单独列,免得太多 */
   inside?: Key;
@@ -128,6 +137,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
       { key: 'receivable-aging', permission: 'order.view', element: <AgingPage key="in" side="IN" />, inside: 'receivables' },
       { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
+      { key: 'sales-week', permission: 'order.view', element: <WeekPage />, inside: 'sales-stats' },
       { key: 'sales-compare', permission: 'order.view', element: <SalesComparePage />, inside: 'sales-stats' },
       { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },
       { key: 'sales-commission', permission: 'order.view', element: <CommissionPage />, inside: 'sales-targets' },
@@ -169,6 +179,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'sample-stock', permission: 'stock.edit', element: <SampleStockPage /> },
       { key: 'trace', permission: 'stock.view', element: <TracePage /> },
       master('products'),
+      { key: 'data-check', permission: 'product.view', element: <GapsPage />, inside: 'products' },
       master('warehouses'),
       master('locations'),
     ],
@@ -193,8 +204,11 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <SendOutlined />,
     pages: [
       { key: 'bookings', permission: 'customs.view', element: <BookingsPage /> },
+      { key: 'sailings', permission: 'customs.view', element: <SailingsPage />, inside: 'bookings' },
+      { key: 'container-loading', permission: ['customs.view', 'shipment.view', 'order.view', 'quotation.view'], any: true, element: <LoadingPage />, inside: 'bookings' },
       { key: 'declarations', permission: 'customs.view', element: <DeclarationsPage /> },
       { key: 'trade-documents', permission: 'customs.view', element: <TradeDocumentsPage /> },
+      { key: 'letters-of-credit', permission: 'customs.view', element: <CreditsPage /> },
       { key: 'tax-invoices', permission: 'taxInvoice.view', element: <TaxInvoicesPage /> },
       { key: 'missing-invoices', permission: 'taxInvoice.view', element: <MissingInvoicesPage />, inside: 'tax-invoices' },
       { key: 'refund-tracking', permission: 'refund.view', element: <RefundTrackingPage /> },
@@ -211,6 +225,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
       { key: 'payment-requests', permission: 'payment.request', element: <PaymentRequestsPage /> },
+      { key: 'expense-claims', permission: 'claim.view', element: <ExpenseClaimsPage /> },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'month-check', permission: 'period.lock', element: <MonthCheckPage />, inside: 'payments' },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
@@ -290,6 +305,7 @@ export function Root() {
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/price-requests/:id" element={<RequestPrint />} />
       <Route path="/print/inspections/:id" element={<InspectionPrint />} />
+      <Route path="/print/expense-claims/:id" element={<ExpenseClaimPrint />} />
       <Route path="/print/wages/:id" element={<WagePrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
@@ -317,16 +333,14 @@ function Shell() {
   const { pathname } = useLocation();
   const [passwordOpen, setPasswordOpen] = useState(false);
 
-  const groups = useMemo(
-    () =>
-      MENU.map((g) => ({ ...g, pages: g.pages.filter((p) => [p.permission].flat().every((x) => can(me.permissions, x))) })).filter(
-        (g) => g.pages.length > 0,
-      ),
-    [me.permissions],
-  );
+  const allowed = useMemo(() => {
+    const has = (x: Permission) => can(me.permissions, x);
+    return MENU.map((g) => ({ ...g, pages: g.pages.filter((p) => (p.any ? [p.permission].flat().some(has) : [p.permission].flat().every(has))) }));
+  }, [me.permissions]);
+  const groups = allowed.filter((g) => g.pages.some((p) => !p.any));
   const isCurrent = (p: Page) => pathname === `/${p.key}`;
   const group = groups.find((g) => g.pages.some(isCurrent));
-  const current = group?.pages.find(isCurrent);
+  const current = allowed.flatMap((g) => g.pages).find(isCurrent);
   useEffect(() => {
     document.title = `${t(current?.key ?? 'nav.home')} · ${t('app.name')}`;
     // 手机上页面多、放不下时,把当前这一页移到看得见的地方
@@ -398,7 +412,7 @@ function Shell() {
         <main className="content">
           <Routes>
             <Route path="/" element={<HomePage />} />
-            {groups
+            {allowed
               .flatMap((g) => g.pages)
               .map((p) => (
                 <Route key={p.key} path={`/${p.key}`} element={p.element} />

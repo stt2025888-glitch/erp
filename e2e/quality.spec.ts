@@ -273,10 +273,10 @@ test('开生产单和打印任务单时,提醒以前出过的质量问题', asyn
   await shot(boss, '11-以前出过的问题');
   // 真的开一张来打印,用完作废,不影响别的测试
   const request = boss.context().request;
-  const products = await (await request.get('/api/master/products?search=VB-500')).json();
+  const cases = await (await request.get('/api/quality/cases')).json();
   const order = randomUUID();
   const date = new Date().toISOString().slice(0, 10);
-  const made = await request.post('/api/production/orders', { data: { id: order, date, productId: products.items[0].id, quantity: '100', materials: [], operations: [{ id: randomUUID(), name: '装配', type: 'INHOUSE' }] } });
+  const made = await request.post('/api/production/orders', { data: { id: order, date, productId: cases.items.find((c: { productCode: string }) => c.productCode === 'VB-500').productId, quantity: '100', materials: [], operations: [{ id: randomUUID(), name: '装配', type: 'INHOUSE' }] } });
   expect(made.ok(), await made.text()).toBeTruthy();
   const step = async (action: string, note = '') => {
     const { version } = await (await request.get(`/api/production/orders/${order}`)).json();
@@ -285,7 +285,7 @@ test('开生产单和打印任务单时,提醒以前出过的质量问题', asyn
   };
   await step('RELEASE');
   await boss.goto(`/print/production-orders/${order}`);
-  await expect(boss.locator('.sheet')).toContainText('质量注意 Quality notes');
+  await expect(boss.locator('.sheet')).toContainText('功能和性能：来料每批抽检 20 个');
   await shot(boss, '12-生产任务单');
   await step('WITHDRAW', '测试');
   await step('VOID', '测试');

@@ -73,6 +73,7 @@ interface Pool {
   usage: string;
   quantity: D;
   amount: D;
+  tax: D;
   taxRate: D;
   left: D;
 }
@@ -144,25 +145,26 @@ export class RefundsService {
   // ───────────── 进度 ─────────────
 
   /** 每张报关单的退税走到哪一步 */
-  async track(query: unknown, take?: number) {
+  async track(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, q, status: state, from, to, today } = parse(trackQuery, query);
     const text = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
     const { method } = await this.setting();
     const rows = await this.db.$queryRaw<
-      { id: string; code: string; status: string; refundable: boolean; refundNote: string; declarationNo: string; shipmentId: string; shipmentCode: string; customerName: string; currencyCode: string; baseCurrencyCode: string; exportedOn: Date | null; fob: D; fobBase: D | null; open: boolean; waiting: boolean; claimed: D; refunded: D; claims: string[] | null }[]
+      { id: string; code: string; status: string; refundable: boolean; refundNote: string; declarationNo: string; shipmentId: string; shipmentCode: string; customerName: string; currencyCode: string; baseCurrencyCode: string; exportedOn: Date | null; fob: D; fobBase: D | null; open: boolean; waiting: boolean; claimed: D; refunded: D; cost: D | null; claims: string[] | null }[]
     >`
       WITH used AS (
-        SELECT x."declarationId", x."declarationLineId", x.quantity, x.amount, y.status, y.code FROM "RefundClaimLine" x JOIN "RefundClaim" y ON y.id = x."claimId" AND y.status <> 'VOID'
+        SELECT x."declarationId", x."declarationLineId", x.quantity, x.amount, y.status, y.code, x.quantity * (i.amount + i.tax) / i.quantity AS cost
+        FROM "RefundClaimLine" x JOIN "RefundClaim" y ON y.id = x."claimId" AND y.status <> 'VOID' LEFT JOIN "TaxInvoiceLine" i ON i.id = x."invoiceLineId"
       )
       SELECT d.id, d.code, d.status, d.refundable, d."refundNote", d."declarationNo", d."shipmentId", d."shipmentCode", d."customerName", d."currencyCode", d."baseCurrencyCode",
-        d."exportedOn", d.fob, d."fobBase", COALESCE(c.claimed, 0) AS claimed, COALESCE(c.refunded, 0) AS refunded, c.claims, COALESCE(c.waiting, false) AS waiting, o.open
+        d."exportedOn", d.fob, d."fobBase", COALESCE(c.claimed, 0) AS claimed, COALESCE(c.refunded, 0) AS refunded, c.cost, c.claims, COALESCE(c.waiting, false) AS waiting, o.open
       FROM "CustomsDeclaration" d
       JOIN (
         SELECT l."declarationId", bool_or(l.quantity > COALESCE(u.quantity, 0)) AS open
         FROM "DeclarationLine" l LEFT JOIN (SELECT "declarationLineId", sum(quantity) AS quantity FROM used GROUP BY 1) u ON u."declarationLineId" = l.id GROUP BY 1
       ) o ON o."declarationId" = d.id
       LEFT JOIN (
-        SELECT "declarationId", sum(amount) AS claimed, sum(amount) FILTER (WHERE status = 'REFUNDED') AS refunded, bool_or(status <> 'REFUNDED') AS waiting, array_agg(DISTINCT code) AS claims
+        SELECT "declarationId", sum(amount) AS claimed, CASE WHEN bool_and(cost IS NOT NULL) THEN sum(cost) END AS cost, sum(amount) FILTER (WHERE status = 'REFUNDED') AS refunded, bool_or(status <> 'REFUNDED') AS waiting, array_agg(DISTINCT code) AS claims
         FROM used GROUP BY 1
       ) c ON c."declarationId" = d.id
       WHERE d.status <> 'VOID'
@@ -174,13 +176,14 @@ export class RefundsService {
     // 只有还没申报完的要配发票、算预计能退多少
     const { lines, rates, pools } = await this.open(this.db, method, {});
     const match = matcher(pools);
-    const estimate = new Map<string, { amount: D; missing: boolean; noRate: boolean }>();
+    const estimate = new Map<string, { amount: D; cost: D; missing: boolean; noRate: boolean }>();
     lines.forEach((l, i) => {
-      const sumUp = estimate.get(l.declarationId) ?? { amount: new D(0), missing: false, noRate: false };
+      const sumUp = estimate.get(l.declarationId) ?? { amount: new D(0), cost: new D(0), missing: false, noRate: false };
       estimate.set(l.declarationId, sumUp);
       const rate = rates[i];
       const { picks, missing } = method === 'TRADER' ? match(l) : { picks: [], missing: new D(0) };
       if (missing.gt(0)) sumUp.missing = true;
+      for (const p of picks) sumUp.cost = sumUp.cost.plus(p.pool.amount.plus(p.pool.tax).times(p.quantity).div(p.pool.quantity));
       if (!rate) {
         sumUp.noRate = true;
         return;
@@ -228,6 +231,8 @@ export class RefundsService {
         claims: r.claims ?? [],
         claimBy: deadlines?.claimBy ?? null,
         limit: deadlines?.limit ?? null,
+        /** 含税的采购成本。发票没配齐、退税率没录的先不算 */
+        bought: method !== 'TRADER' || !r.refundable || r.status !== 'RELEASED' || e?.missing || e?.noRate || (new D(r.claimed).gt(0) && r.cost === null) ? null : (e?.cost ?? new D(0)).plus(r.cost ?? 0),
       };
     });
     const open = (i: (typeof items)[number]) => ['NO_RATE', 'NO_INVOICE', 'READY'].includes(i.state);
@@ -235,9 +240,11 @@ export class RefundsService {
     const shown = items.filter((i) => state === 'all' || (state === 'OPEN' ? open(i) || i.state === 'WAITING' : i.state === state));
     const pageRows = take ? shown.slice(0, take) : shown.slice((page - 1) * pageSize, page * pageSize);
     const money = await this.collected(pageRows.map((r) => r.shipmentId));
+    // 换汇成本看得出利润,要有看成本和利润的权限
+    const costs = can(actor.permissions, 'sales.margin') && method === 'TRADER' ? await this.exchangeCosts(pageRows) : null;
     return {
       method,
-      items: pageRows.map((r) => ({ ...r, collected: money.get(r.shipmentId) ?? null })),
+      items: pageRows.map(({ bought: _, ...r }) => ({ ...r, collected: money.get(r.shipmentId) ?? null, ...(costs && { exchange: costs.get(r.id) ?? null }) })),
       total: shown.length,
       summary: {
         todo: todo.length,
@@ -247,6 +254,58 @@ export class RefundsService {
         /** 一个月内到申报期限或者已经过了 */
         urgent: todo.filter((i) => i.claimBy! <= soon).length,
       },
+    };
+  }
+
+  /**
+   * 出口换汇成本:换回一块外币要花多少本位币 =(含税采购成本 + 国内费用 - 退税)÷ 离岸价。比汇率低才有赚。
+   * 国内费用是记在这票货上的费用,运费和保险费不算(离岸价里没有);一票货分几张报关单时按离岸价分摊
+   */
+  private async exchangeCosts(rows: { id: string; shipmentId: string; fob: string; fobBase: string | null; expected: string; bought: D | null }[]) {
+    const ready = rows.filter((r) => r.bought && r.fobBase && new D(r.fob).gt(0));
+    const shipmentIds = [...new Set(ready.map((r) => r.shipmentId))];
+    const [fees, shares] = await Promise.all([
+      this.db.expense.groupBy({ by: ['shipmentId'], where: { status: 'VALID', shipmentId: { in: shipmentIds }, type: { notIn: ['FREIGHT', 'INSURANCE'] } }, _sum: { baseAmount: true } }),
+      this.db.customsDeclaration.groupBy({ by: ['shipmentId'], where: { status: { not: 'VOID' }, shipmentId: { in: shipmentIds } }, _sum: { fob: true } }),
+    ]);
+    return new Map(
+      ready.map((r) => {
+        const all = new D(shares.find((s) => s.shipmentId === r.shipmentId)?._sum.fob ?? r.fob);
+        const fee = new D(fees.find((f) => f.shipmentId === r.shipmentId)?._sum.baseAmount ?? 0).times(r.fob).div(all);
+        const cost = r.bought!.plus(fee).minus(r.expected);
+        const [each, rate] = [cost.div(r.fob), new D(r.fobBase!).div(r.fob)];
+        return [r.id, { bought: cents(r.bought!).toFixed(), fee: cents(fee).toFixed(), refund: r.expected, each: each.toDecimalPlaces(4).toFixed(), rate: rate.toDecimalPlaces(4).toFixed(), loss: each.gt(rate) }] as const;
+      }),
+    );
+  }
+
+  /** 一张申报单的明细,按出口和进货两张表排,照着在申报系统里填。同一个关联号的出口和进货是对应的 */
+  async claimLines(query: unknown) {
+    const { claimId } = parse(z.object({ claimId: idField() }), query);
+    const r = await this.find(this.db, claimId);
+    const [declared, invoices] = await Promise.all([
+      this.db.declarationLine.findMany({ where: { id: { in: r.lines.map((l) => l.declarationLineId) } }, select: { id: true, position: true, quantity: true, fob: true, fobBase: true, declaration: { select: { currencyCode: true } } } }),
+      this.db.taxInvoiceLine.findMany({ where: { id: { in: r.lines.flatMap((l) => l.invoiceLineId ?? []) } }, select: { id: true, nameZh: true, unitCode: true, taxRate: true, invoice: { select: { supplier: { select: { taxNo: true } } } } } }),
+    ]);
+    const ids = [...new Set(r.lines.map((l) => l.declarationLineId))];
+    const linkOf = (id: string) => String(ids.indexOf(id) + 1).padStart(4, '0');
+    const head = { period: r.period, batchNo: r.batchNo, code: r.code };
+    return {
+      items: [
+        ...ids.map((id) => {
+          const mine = r.lines.filter((l) => l.declarationLineId === id);
+          const d = declared.find((x) => x.id === id)!;
+          const quantity = sum(mine.map((l) => new D(l.quantity)));
+          const share = (v: D | null) => (v === null ? null : new D(v).times(quantity).div(d.quantity).toDecimalPlaces(2).toFixed());
+          const l = mine[0]!;
+          return { ...head, side: 'OUT', linkNo: linkOf(id), declarationNo: l.declarationNo, itemNo: d.position, exportedOn: dayOf(l.exportedOn), hsCode: l.hsCode, nameZh: l.nameZh, unitCode: l.unitCode, quantity: quantity.toFixed(), currencyCode: d.declaration.currencyCode, fob: share(d.fob), fobBase: share(d.fobBase), refundRate: l.refundRate.toFixed(), shipmentCode: l.shipmentCode };
+        }),
+        ...r.lines.flatMap((l) => {
+          const i = invoices.find((x) => x.id === l.invoiceLineId);
+          if (!i) return [];
+          return [{ ...head, side: 'IN', linkNo: linkOf(l.declarationLineId), invoiceNo: l.invoiceNo, invoiceDate: dayOf(l.invoiceDate), supplierName: l.supplierName, supplierTaxNo: i.invoice.supplier.taxNo, hsCode: l.hsCode, nameZh: i.nameZh, unitCode: i.unitCode, quantity: l.quantity.toFixed(), base: l.base.toFixed(), taxRate: i.taxRate.toFixed(), refundRate: l.refundRate.toFixed(), amount: l.amount.toFixed() }];
+        }),
+      ],
     };
   }
 
@@ -288,7 +347,7 @@ export class RefundsService {
     const pools =
       method === 'TRADER' && productIds.length
         ? await client.$queryRaw<Pool[]>`
-            SELECT l.id, l."productId", l."salesLineId", l."nameZh", l."unitCode", i."invoiceNo", i.date, i."supplierName", i.usage, l.quantity, l.amount, l."taxRate", l.quantity - COALESCE(u.quantity, 0) AS left
+            SELECT l.id, l."productId", l."salesLineId", l."nameZh", l."unitCode", i."invoiceNo", i.date, i."supplierName", i.usage, l.quantity, l.amount, l.tax, l."taxRate", l.quantity - COALESCE(u.quantity, 0) AS left
             FROM "TaxInvoiceLine" l
             JOIN "TaxInvoice" i ON i.id = l."invoiceId" AND i.status = 'VALID' AND i.kind <> 'NORMAL' AND i.usage <> 'DEDUCT'
             LEFT JOIN LATERAL (
@@ -296,7 +355,7 @@ export class RefundsService {
             ) u ON true
             WHERE l."productId" = ANY(${productIds}::uuid[]) AND l.quantity > COALESCE(u.quantity, 0)`
         : [];
-    return { lines, rates, pools: pools.map((p) => ({ ...p, quantity: new D(p.quantity), amount: new D(p.amount), taxRate: new D(p.taxRate), left: new D(p.left) })) };
+    return { lines, rates, pools: pools.map((p) => ({ ...p, quantity: new D(p.quantity), amount: new D(p.amount), tax: new D(p.tax), taxRate: new D(p.taxRate), left: new D(p.left) })) };
   }
 
   /** 做申报单时能选的报关单明细,连同自动配好的发票 */
@@ -733,8 +792,8 @@ export class RefundsController {
 
   @Need('refund.view')
   @Get('tracking')
-  track(@Query() query: unknown) {
-    return this.refunds.track(query);
+  track(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.refunds.track(actor, query);
   }
 
   @Need('refund.view')

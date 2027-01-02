@@ -137,6 +137,54 @@ test('单证拿到一份点一份,勾几份一起交给客户', async () => {
   await shot(page, '单证跟踪');
 });
 
+test('信用证:跟订单核对,改好以后审证通过', async () => {
+  const { page } = clerk;
+  await page.goto('/letters-of-credit?open=new');
+  await pick(page, '客户', 'Hafen');
+  await drawer(page).getByLabel('信用证号').fill('LC-SAMPLE-018');
+  await drawer(page).getByLabel('开证行').fill('SAMPLE BANK AG');
+  await button(page, '添加订单').click();
+  await pick(page, '销售订单', 'SO');
+  await drawer(page).getByLabel('金额', { exact: true }).fill('20000');
+  await setDate(page, '最晚装运', day(20));
+  await setDate(page, '有效期', day(41));
+  await shot(page, '登记信用证');
+  await button(page, '保存').click();
+  await expect(drawer(page).getByText('信用证最多只能用 20,000', { exact: false })).toBeVisible(); // 订单 20,400
+  await shot(page, '信用证核对');
+  await button(page, '编辑').click();
+  await drawer(page).getByLabel('可多 %').fill('5');
+  await button(page, '保存').click();
+  await expect(drawer(page).getByText('信用证最多只能用', { exact: false })).toHaveCount(0);
+  await button(page, '审证通过').click();
+  await confirm(page, '审证通过');
+  await expect(head(clerk).getByText('可以出货')).toBeVisible();
+  await drawer(page).getByRole('tab', { name: '出货和交单' }).click();
+  await expect(drawer(page).getByRole('link', { name: shipment.code })).toBeVisible();
+  await page.goto(`/shipments?open=${shipment.id}`);
+  await drawer(page).getByRole('tab', { name: '报关和单证' }).click();
+  await expect(drawer(page).getByRole('link', { name: 'LC-SAMPLE-018' })).toBeVisible();
+});
+
+test('船期一览和装柜计算', async () => {
+  const { page } = clerk;
+  await page.goto('/sailings');
+  await expect(page.locator('.gantt-row', { hasText: 'Hafen Küche GmbH' })).toContainText('EVER SAMPLE 018W');
+  await shot(page, '船期一览');
+  await page.goto(`/container-loading?from=shipments&id=${shipment.id}`);
+  await expect(page.getByText('1 种货缺箱数或外箱尺寸', { exact: false })).toBeVisible();
+  const row = page.getByRole('row', { name: /不锈钢保温壶/ });
+  await expect(row.getByLabel('箱数')).toHaveValue('200');
+  await row.getByLabel('长（厘米）').fill('60');
+  await row.getByLabel('宽（厘米）').fill('45');
+  await row.getByLabel('高（厘米）').fill('40');
+  await expect(page.getByText('1 × 20GP', { exact: true })).toBeVisible();
+  await expect(page.locator('.load-facts')).toContainText('21.6'); // 200 × 0.108
+  await row.getByLabel('箱数').fill('900');
+  await expect(page.getByText('2 × 40HQ', { exact: true })).toBeVisible(); // 97.2 立方米,一个 40HQ 装不下
+  await shot(page, '装柜计算');
+});
+
 test('录退税率和进项发票,勾选为退税', async () => {
   const { page } = finance;
   await page.goto('/refund-rates?open=new');
@@ -198,12 +246,46 @@ test('退税跟踪 → 申报 → 审核 → 到账', async () => {
   await expect(head(finance).getByText('已到账')).toBeVisible();
   await expect(drawer(page).getByText('TAX-CNY 示例银行')).toBeVisible();
   await shot(page, '退税申报单');
+  // 导出默认只有老板能用
+  const claim = (await boss.get('/refund-claims?status=all')).items[0];
+  await boss.page.goto(`/refund-claims?status=all&open=${claim.id}`);
+  const [file] = await Promise.all([boss.page.waitForEvent('download'), button(boss.page, '导出申报明细').click()]);
+  await expect(boss.page.getByText('已导出 2 条')).toBeVisible(); // 出口一行,进货一行
+  await file.saveAs('test-results/claim-lines.xlsx');
   const href = await drawer(page).getByRole('link', { name: /备案单证目录$/ }).getAttribute('href');
   await drawer(page).getByRole('link', { name: /^BK/ }).click();
   await expect(page.getByRole('row', { name: /出口退税/ })).toContainText('12,480');
   await page.goto(href!);
   await expect(page.locator('.sheet')).toContainText(DECLARATION_NO);
   await shot(page, '备案单证目录');
+});
+
+test('从税务平台的清单导入发票:录过的跳过,对上采购单', async () => {
+  const maker = (await boss.get('/master/suppliers?q=SUP-KET')).items[0];
+  const cup = await boss.make('products', { code: 'CUP-88', type: 'FINISHED', nameZh: '玻璃水杯', nameEn: 'Glass tumbler', unitCode: 'PCS' });
+  const poId = randomUUID();
+  await boss.send('post', '/purchase/orders', { id: poId, date: today(), supplierId: maker.id, currencyCode: 'CNY', paymentTermId: maker.paymentTermId, deliveryDate: today(), lines: [{ id: randomUUID(), productId: cup.id, quantity: '100', unitPrice: '11.3' }] });
+  let po = await boss.send('post', `/purchase/orders/${poId}/status`, { version: 1, action: 'SUBMIT' });
+  if (po.status === 'PENDING') po = await boss.send('post', `/purchase/orders/${poId}/status`, { version: po.version, action: 'APPROVE' });
+  await boss.send('post', `/purchase/receiving/${poId}/receive`, { id: randomUUID(), date: today(), lines: [{ lineId: po.lines[0].id, locationId: bin, quantity: '100' }] });
+  const { page } = finance;
+  await page.goto('/tax-invoices');
+  await button(page, '导入').click();
+  const line = (no: string, name: string, quantity: string, amount: string, tax: string) => ['', no, '', maker.name, today(), name, '个', quantity, amount, '13%', tax, '数电票（增值税专用发票）', '正常'].join('\t');
+  await drawer(page).getByLabel('或者把 Excel 里的表格', { exact: false }).fill(
+    [
+      '序号 数电发票号码 销方识别号 销方名称 开票日期 货物或应税劳务名称 单位 数量 金额 税率 税额 发票票种 发票状态'.replaceAll(' ', '\t'),
+      line('26990000000000000001', '不锈钢保温壶', '2400', '96000', '12480'),
+      line('26990000000000000088', '*玻璃制品*玻璃水杯', '100', '1000', '130'),
+    ].join('\n'),
+  );
+  await expect(drawer(page).getByText('已经录过 1')).toBeVisible();
+  await expect(drawer(page).getByText('对上了 1')).toBeVisible();
+  await shot(page, '导入发票');
+  await button(page, '录入 1 张').click();
+  await expect(drawer(page).getByText('已录入 1')).toBeVisible();
+  await drawer(page).locator('.drawer-foot').getByRole('button', { name: '关闭' }).click();
+  await expect(page.getByRole('row', { name: /26990000000000000088/ })).toContainText(po.code);
 });
 
 test('首页提醒和搜索;仓库看不到报关和退税', async ({ browser }) => {

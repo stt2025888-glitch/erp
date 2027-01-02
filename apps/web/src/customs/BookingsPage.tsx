@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Col, Form, Input, InputNumber, Modal, Row as GridRow, Select, Table } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { BL_TYPES, BOOKING_SHIPMENT_FIELDS, BOOKING_STATUSES, bookingSchema, CONTAINER_TYPES, FORWARDER_FEE_TYPES, forwarderBillSchema, FREIGHT_TERMS, fromInteger, toInteger, TRANSPORT_MODES } from '@erp/shared';
 import { api, newId, useCan, useMe, type Row } from '../api';
 import { FailureAlert, useSubmit } from '../forms';
@@ -34,6 +34,21 @@ export function BookingsPage() {
       search={t('booking.search')}
       emptyText={t('booking.empty')}
       newLabel={can('customs.edit') ? t('booking.new') : undefined}
+      tools={(tools) => (
+        <>
+          <Link to="/sailings">
+            <Button>{t('sailings')}</Button>
+          </Link>
+          <Link to="/container-loading">
+            <Button>{t('container-loading')}</Button>
+          </Link>
+          {can('customs.edit') && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => tools.change({ open: 'new' }, false)}>
+              {t('booking.new')}
+            </Button>
+          )}
+        </>
+      )}
       status={{ label: t('booking.live'), options: [{ value: 'SOON', label: t('booking.soon') }, ...BOOKING_STATUSES.map((s) => ({ value: s, label: t(`booking.status.${s}`) })), { value: 'all', label: t('ui.all') }] }}
       filters={(tools) => (
         <Select
@@ -122,6 +137,11 @@ export function BookingDrawer({ id, onOpen, onClose }: { id: string | null; onOp
         }
         actions={(r) => (
           <>
+            {r.status !== 'VOID' && can('shipment.view') && (
+              <Link to={`/container-loading?from=shipments&id=${r.shipmentId}`}>
+                <Button>{t('container-loading')}</Button>
+              </Link>
+            )}
             {r.status !== 'VOID' && (
               <Button icon={<PrinterOutlined />} href={`/print/bookings/${id}`} target="_blank">
                 {t('booking.print')}

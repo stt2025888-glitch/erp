@@ -11,7 +11,7 @@ import { Prisma, type SalesReceipt, type SalesRefund } from '../generated/prisma
 import { checkOpenDate } from '../stock/ledger.js';
 import { agingOf } from '../finance/aging.js';
 import { receivedByOrder } from './follow.js';
-import { RECEIVABLE_COLUMNS, receivableRows, shippedOf, type Receivable } from './receivable.js';
+import { paymentHabit, RECEIVABLE_COLUMNS, receivableRows, shippedOf, type Receivable } from './receivable.js';
 import { SalesService } from './sales.js';
 
 // 订单的收款、退款和应收款。登记后不能改,录错了作废重录。规则见 docs/sales.md
@@ -382,14 +382,15 @@ export class ReceiptsService {
     if (!idField().safeParse(customerId).success) throw notFound();
     const customer = await this.db.customer.findFirst({
       where: { AND: [{ id: customerId }, ownerScope(actor, 'customer')] },
-      select: { id: true, currencyCode: true },
+      select: { id: true, currencyCode: true, holdReason: true },
     });
     if (!customer) throw notFound();
-    const [{ totals }, credit] = await Promise.all([
+    const [{ totals }, credit, habit] = await Promise.all([
       this.receivables(actor, { customerId, pageSize: 1 }),
       this.sales.customerCredit(customer),
+      paymentHabit(this.db, customerId, dayOf(new Date())!),
     ]);
-    return { totals, credit };
+    return { totals, credit, habit, hold: customer.holdReason };
   }
 
   /** 给客户的对账单:一段时间里的订单和收款,每种币种一本账,接着之前的余额往下算 */

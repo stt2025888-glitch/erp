@@ -285,7 +285,7 @@ export class PurchaseService {
     if (!idField().safeParse(productId).success) throw notFound();
     const lines = await this.db.salesLine.findMany({
       where: { productId, document: { kind: 'ORDER', status: 'EFFECTIVE' } },
-      select: { id: true, documentId: true, document: { select: { code: true, deliveryDate: true } } },
+      select: { id: true, documentId: true, deliveryDate: true, document: { select: { code: true, deliveryDate: true } } },
       orderBy: { document: { deliveryDate: 'asc' } },
       take: 100,
     });
@@ -293,10 +293,10 @@ export class PurchaseService {
     for (const l of lines) {
       const [d] = await orderDemand(this.db, l.documentId, [l.id]);
       if (d && d.remaining !== '0') {
-        result.push({ id: l.id, code: l.document.code, deliveryDate: dayOf(l.document.deliveryDate), remaining: d.remaining, unitCode: d.unitCode });
+        result.push({ id: l.id, code: l.document.code, deliveryDate: dayOf(l.deliveryDate ?? l.document.deliveryDate), remaining: d.remaining, unitCode: d.unitCode });
       }
     }
-    return result;
+    return result.sort((a, b) => ((a.deliveryDate ?? '9') < (b.deliveryDate ?? '9') ? -1 : 1));
   }
 
   async rate(query: unknown) {

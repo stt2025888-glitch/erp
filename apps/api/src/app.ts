@@ -11,6 +11,8 @@ import { AuthService } from './auth/auth.service.js';
 import { BomController, BomService } from './bom/bom.js';
 import { config } from './config.js';
 import { BookingsController, BookingsService } from './customs/bookings.js';
+import { CreditsController, CreditsService } from './customs/credits.js';
+import { PlanningController, PlanningService } from './customs/planning.js';
 import { CustomsController, CustomsService } from './customs/common.js';
 import { DeclarationsController, DeclarationsService } from './customs/declarations.js';
 import { DocumentsController, DocumentsService } from './customs/documents.js';
@@ -27,7 +29,11 @@ import { PlanController, PlanService } from './finance/plan.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
 import { MonthCheckController, MonthCheckService } from './finance/month-check.js';
 import { PaymentRequestsController, PaymentRequestsService } from './finance/requests.js';
+import { ClaimsController, ClaimsService } from './finance/claims.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
+import { GapsController, GapsService } from './master/gaps.js';
+import { SubstitutesController, SubstitutesService } from './bom/substitutes.js';
+import { CustomerPricesController, CustomerPricesService } from './sales/customer-prices.js';
 import { PricesController, PricesService } from './sales/prices.js';
 import { InquiriesController, InquiriesService } from './sales/inquiries.js';
 import { SalesFilesController, SalesFilesService } from './sales/files.js';
@@ -77,6 +83,8 @@ import { QueriesController } from './system/queries.js';
 @Module({
   controllers: [
     BookingsController,
+    CreditsController,
+    PlanningController,
     CustomsController,
     DeclarationsController,
     DocumentsController,
@@ -87,6 +95,9 @@ import { QueriesController } from './system/queries.js';
     CompanyImagesController,
     SimilarCustomersController,
     PricesController,
+    CustomerPricesController,
+    SubstitutesController,
+    GapsController,
     InquiriesController,
     SalesFilesController,
     SamplesController,
@@ -132,6 +143,7 @@ import { QueriesController } from './system/queries.js';
     ReturnReceivingController,
     ExpensesController,
     PaymentRequestsController,
+    ClaimsController,
     MonthCheckController,
     SupplierPerformanceController,
     PaymentsController,
@@ -143,6 +155,8 @@ import { QueriesController } from './system/queries.js';
   ],
   providers: [
     BookingsService,
+    CreditsService,
+    PlanningService,
     CustomsService,
     DeclarationsService,
     DocumentsService,
@@ -154,6 +168,9 @@ import { QueriesController } from './system/queries.js';
     CompanyImagesService,
     SimilarCustomersService,
     PricesService,
+    CustomerPricesService,
+    SubstitutesService,
+    GapsService,
     InquiriesService,
     SalesFilesService,
     SamplesService,
@@ -194,6 +211,7 @@ import { QueriesController } from './system/queries.js';
     ReturnsService,
     ExpensesService,
     PaymentRequestsService,
+    ClaimsService,
     MonthCheckService,
     SupplierPerformanceService,
     PaymentsService,
