@@ -777,6 +777,28 @@ test('每周小结和追问邮件', async () => {
   await shot(sales, '追问邮件');
 });
 
+test('暂停接单和资料检查', async () => {
+  await boss.goto('/customers?q=NW-01');
+  await boss.getByRole('link', { name: /Nordwind/ }).click();
+  await button(boss, '编辑').click();
+  await drawer(boss).getByLabel('暂停接单的原因').fill('货款有争议');
+  await button(boss, '保存').click();
+  await sales.goto('/orders?open=new');
+  await pick(sales, '客户', 'NW-01');
+  await expect(drawer(sales).getByText('已暂停接单：货款有争议')).toBeVisible();
+  await shot(sales, '暂停接单');
+  await button(boss, '编辑').click();
+  await drawer(boss).getByLabel('暂停接单的原因').fill('');
+  await button(boss, '保存').click();
+  await expect(drawer(boss).getByText('货款有争议')).toHaveCount(0);
+  await boss.goto('/products');
+  await button(boss, '资料检查').click();
+  await expect(boss.getByRole('row', { name: /TB-350.*装箱资料/ })).toBeVisible();
+  await shot(boss, '资料检查');
+  await boss.getByRole('link', { name: /^参考成本/ }).click();
+  await expect(boss).toHaveURL(/missing=cost/);
+});
+
 test('列表和首页搜索', async () => {
   await sales.goto('/orders');
   await expect(sales.getByRole('button', { name: /导出$/ })).toHaveCount(0);

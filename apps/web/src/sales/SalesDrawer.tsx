@@ -205,6 +205,9 @@ export function SalesDrawer({
   const notices = row && !editing && (
     <>
       <SameRef rows={row.sameRef} />
+      {row.rateDrop && (
+        <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('rateDrop.text', { ...row.rateDrop, rate: grouped(row.rateDrop.rate), less: grouped(row.rateDrop.less), base: row.baseCurrencyCode })} />
+      )}
       {row.status === 'PENDING' && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }} title={t('sales.pendingInfo')} description={<><Reasons reasons={row.approvalReasons} /><CreditLine credit={row.credit} /><OverdueLine overdue={row.overdue} /></>} />
       )}

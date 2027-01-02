@@ -56,6 +56,7 @@ export function HomePage() {
           <AtRisk />
           <SalesDue />
           <Chase />
+          <RateDrops />
           <Expiring />
           <Inquiries />
           <ToContact />
@@ -609,6 +610,32 @@ function Chase() {
         <Link className="news" key={r.id} to={`/customers?open=${r.customerId}&tab=follow`}>
           <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
           <span className="push muted num nowrap">{t('chase.days', { n: daysBetween(r.date, today) })}</span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 报价以后汇率变差的,成交前可能要重新报 */
+function RateDrops() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['sales', 'quotations', 'list', 'home-rate', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales/quotations?status=RATE&pageSize=3&today=${today}`),
+    enabled: can('quotation.edit'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('rateDrop.title')} (${list.data.total})`} to="/quotations?status=RATE" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/quotations?open=${r.id}`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+          <span className="push">
+            <DaysLeft date={r.validUntil} />
+          </span>
         </Link>
       ))}
     </section>

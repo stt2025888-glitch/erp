@@ -29,6 +29,7 @@ import { diff, toAuditEntry, writeAudit, type Actor, type Changes } from '../aud
 import { CurrentActor, SignedIn } from '../auth/auth.guard.js';
 import { ownerScope, ownerScopeSql } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
+import { rateDrops } from '../rates.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { stockTotals } from '../stock/ledger.js';
@@ -58,7 +59,7 @@ const listQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).default(''),
   /** 默认不列作废的。PENDING 也包括有变更等待审批的;CONFIRMED 是已生效和已完成;LOST 是没成交的报价 */
-  status: z.enum([...SALES_STATUSES, 'DUE', 'CHASE', 'SHIPPED', 'CONFIRMED', 'LOST', 'all']).optional(),
+  status: z.enum([...SALES_STATUSES, 'DUE', 'CHASE', 'RATE', 'SHIPPED', 'CONFIRMED', 'LOST', 'all']).optional(),
   /** 只有 DUE 用:以使用者那里的今天为准 */
   today: day().default(() => new Date().toISOString().slice(0, 10)),
   customerId: idField().optional(),
@@ -340,6 +341,7 @@ export class SalesService {
       kind === 'quotations'
         ? { status: 'EFFECTIVE', validUntil: { gte: toDate(today)!, lte: soon }, orders: { none: { status: { not: 'VOID' } } }, losses: { none: { status: 'VALID' } } }
         : { status: 'EFFECTIVE', id: { in: waiting.map(([id]) => id) } };
+    const dropped = kind === 'quotations' && status === 'RATE' ? await rateDrops(this.db, today) : [];
     // 该去问结果的报价:发出几天了,没下单、没标没成交、没过期,这几天也没联系过客户、没约好以后再联系
     const silent = new Date(toDate(today)!.getTime() - CHASE_DAYS * 86_400_000);
     const chase: Prisma.SalesDocumentWhereInput = {
@@ -371,6 +373,8 @@ export class SalesService {
                   ? kind === 'quotations'
                     ? chase
                     : { id: { in: [] } }
+                : status === 'RATE'
+                  ? { id: { in: dropped.map((r) => r.id) } }
                 : status === 'SHIPPED'
                   ? { id: { in: done } }
                 : status === 'LOST'
@@ -462,7 +466,7 @@ export class SalesService {
       const { quantities } = await this.orderedFrom(this.db, id);
       return { ...serialize(doc, actor), ordered: Object.fromEntries([...quantities].map(([line, n]) => [line, n.toFixed()])) };
     }
-    if (kind !== 'orders') return serialize(doc, actor);
+    if (kind !== 'orders') return { ...serialize(doc, actor), rateDrop: doc.status === 'EFFECTIVE' ? ((await rateDrops(this.db, dayOf(new Date())!, id))[0] ?? null) : null };
     // 同一个客户订单号录了两次,多半是重复录单。只提醒,不拦住,因为客户也会一张单分批下
     const sameRef =
       doc.customerRef && doc.status !== 'VOID'

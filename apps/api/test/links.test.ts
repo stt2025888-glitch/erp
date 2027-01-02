@@ -708,3 +708,22 @@ it('资料检查:列出没填的项目,用过的排前面;看不到成本的人�
   expect((await sales.get('/master-gaps/users')).status).toBe(404);
   await get('suppliers');
 });
+
+it('汇率变差的报价:低 2% 以上、还有效、没下单的才提醒', async () => {
+  await ctx.boss.make('exchange-rates', { currencyCode: 'GBP', date: dayFrom(-30), rate: '10' });
+  const c = await buyer();
+  const p = await ctx.boss.make('products', product());
+  const quote = async (validUntil: string) => {
+    const q = await ok(sales.post('/sales/quotations', { id: randomUUID(), customerId: c.id, date: dayFrom(-10), validUntil, currencyCode: 'GBP', tradeTerm: 'FOB', paymentTermId: net30, lines: [{ id: randomUUID(), productId: p.id, quantity: '10', unitPrice: '100' }] }));
+    return ok(ctx.boss.post(`/sales/quotations/${q.id}/status`, { version: q.version, action: 'SUBMIT' }));
+  };
+  const q = await quote(dayFrom(20));
+  await quote(dayFrom(-1));
+  const list = async () => (await ok(sales.get(`/sales/quotations?status=RATE&today=${today}&customerId=${c.id}`))).items.map((x: Json) => x.id);
+  expect(await list()).toEqual([]);
+  await ctx.boss.make('exchange-rates', { currencyCode: 'GBP', date: dayFrom(-5), rate: '9.9' });
+  expect(await list()).toEqual([]);
+  await ctx.boss.make('exchange-rates', { currencyCode: 'GBP', date: dayFrom(-2), rate: '9.7' });
+  expect(await list()).toEqual([q.id]);
+  expect((await ok(sales.get(`/sales/quotations/${q.id}`))).rateDrop).toEqual({ id: q.id, rate: '9.7', date: dayFrom(-2), percent: '3.0', less: '300' });
+});

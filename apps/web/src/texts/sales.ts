@@ -251,6 +251,8 @@ export const salesTexts = {
   'f.validFrom': ['开始日期', 'Valid from'],
   'f.validTo': ['结束日期', 'Valid to'],
   'err.validToEarly': ['不能早于开始日期', 'Cannot be before the start date'],
+  'rateDrop.title': ['汇率变差的报价', 'Quotations hit by exchange rate'],
+  'rateDrop.text': ['{date} 的汇率是 {rate}，比报价时低 {percent}%，整单少换 {less} {base}。成交前要不要重新报价？', 'The rate of {date} is {rate}, {percent}% lower than when quoted: {less} {base} less in total. Requote before closing?'],
   'chase.title': ['该问结果的报价', 'Quotations to chase'],
   'chase.days': ['发出 {n} 天', '{n} days ago'],
   'convert.ask': ['币种从 {from} 换成了 {to}，单价还是原来的数字', 'Currency changed from {from} to {to}; the prices are still the old figures'],

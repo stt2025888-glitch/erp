@@ -24,7 +24,7 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
     const q = new URLSearchParams(params);
     q.delete('open');
     q.delete('tab');
-    if (q.get('status') === 'DUE' || q.get('status') === 'CHASE') q.set('today', localToday());
+    if (['DUE', 'CHASE', 'RATE'].includes(q.get('status') ?? '')) q.set('today', localToday());
     q.set('pageSize', String(PAGE_SIZE));
     return q.toString();
   }, [params]);
@@ -110,7 +110,7 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
               { value: 'DUE', label: t(`sales.due.${kind}`) },
               ...(kind === 'orders'
                 ? [{ value: 'SHIPPED', label: t('sales.status.SHIPPED') }, { value: 'CONFIRMED', label: t('sales.status.CONFIRMED') }]
-                : [{ value: 'CHASE', label: t('chase.title') }, { value: 'LOST', label: t('loss.mark') }]),
+                : [{ value: 'CHASE', label: t('chase.title') }, { value: 'RATE', label: t('rateDrop.title') }, { value: 'LOST', label: t('loss.mark') }]),
               ...SALES_STATUSES.filter((s) => s !== 'DONE' || kind === 'orders').map((s) => ({
                 value: s,
                 label: t(`sales.status.${s}`),
