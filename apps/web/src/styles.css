@@ -193,6 +193,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .containers > button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 .containers > button:disabled { cursor: default; opacity: 0.6; }
 .containers em { position: absolute; top: 12px; right: 12px; font-style: normal; }
+@media (max-width: 700px) { .containers em { position: static; justify-self: start; } }
 .loading-goods .ant-table-tbody > tr > td { vertical-align: middle; }
 .loads-view h2 { margin: 18px 0 12px; font-size: 16px; font-weight: 600; }
 .load-facts { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 12px 0 0; color: var(--soft); }
@@ -865,7 +866,16 @@ small.late { color: #b0452f; }
 .load.full i { background: var(--navy); }
 @media print {
   .no-print, .rail, .topbar { display: none !important; }
+  .shell { display: block; }
+  .content { padding: 0; }
+  .panel { box-shadow: none; }
+  .load-sheet, .load-sheet.off { display: block; break-after: page; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .load-sheet:last-child { break-after: auto; }
+  .load-picture { max-height: 110mm; }
+  .load-sheet .ant-table-content > table { width: 100% !important; font-size: 12px; }
+  .load-sheet .ant-table-cell { padding: 6px !important; white-space: normal; }
 }
+@media screen { .print-only, .load-sheet.off { display: none; } }
 
 /* ── 银行账户和对账 ── */
 .bank-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 18px; }

@@ -53,6 +53,8 @@ describe('权限清单', () => {
       'refund.edit',
       'payment.edit',
       'payment.approve',
+      'claim.viewAll',
+      'claim.approve',
       'period.lock',
       'bom.cost',
       'wage.view',

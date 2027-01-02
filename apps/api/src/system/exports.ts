@@ -159,12 +159,12 @@ export class ExportsService {
       case 'refund-claims':
         if (!can(actor.permissions, 'refund.view')) throw forbidden();
         return this.refunds.list(filters, take);
-      case 'quality-cases':
-        if (!can(actor.permissions, 'quality.view')) throw forbidden();
-        return this.quality.list(actor, filters, take);
       case 'claim-lines':
         if (!can(actor.permissions, 'refund.view')) throw forbidden();
         return this.refunds.claimLines(filters);
+      case 'quality-cases':
+        if (!can(actor.permissions, 'quality.view')) throw forbidden();
+        return this.quality.list(actor, filters, take);
       default:
         return this.master.list(name, actor, filters, take);
     }

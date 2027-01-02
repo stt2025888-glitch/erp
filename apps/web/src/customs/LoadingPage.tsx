@@ -99,7 +99,7 @@ export function LoadingPage() {
         <Skeleton active />
       ) : (
         <>
-          <section className="panel panel-pad">
+          <section className="panel panel-pad no-print">
             <Table<Line>
               className="loading-goods"
               size="small"
@@ -135,7 +135,7 @@ export function LoadingPage() {
           {missing.length > 0 && <Alert type="warning" showIcon style={{ marginTop: 16 }} title={t('loading.missing', { n: missing.length })} />}
           {plan && (
             <>
-              <div className="containers" role="radiogroup" aria-label={t('f.containers')}>
+              <div className="containers no-print" role="radiogroup" aria-label={t('f.containers')}>
                 {plans.map((p) => {
                   const bad = Object.keys(p.rest).length > 0;
                   const end = p.loads.at(-1);
@@ -159,11 +159,16 @@ export function LoadingPage() {
   );
 }
 
-/** 每个柜怎么装。装法一样的几个柜合在一起 */
+interface Group {
+  load: Load;
+  from: number;
+  to: number;
+}
+/** 每个柜怎么装。装法一样的几个柜合在一起。屏幕上一次看一个,打印时全部印出来 */
 function Loads({ size, loads, lines }: { size: ContainerSize; loads: Load[]; lines: Line[] }) {
   const { t } = useI18n();
   const groups = useMemo(() => {
-    const list: { load: Load; from: number; to: number }[] = [];
+    const list: Group[] = [];
     loads.forEach((load, i) => {
       const last = list.at(-1);
       if (last && JSON.stringify(last.load.blocks) === JSON.stringify(load.blocks)) last.to = i + 1;
@@ -172,16 +177,28 @@ function Loads({ size, loads, lines }: { size: ContainerSize; loads: Load[]; lin
     return list;
   }, [loads]);
   const [at, setAt] = useState(0);
-  const group = groups[Math.min(at, groups.length - 1)]!;
-  const { load } = group;
+  const current = Math.min(at, groups.length - 1);
+  const label = (g: Group) => (g.from === g.to ? t('loading.nth', { n: g.from }) : t('loading.range', { from: g.from, to: g.to }));
+  return (
+    <section className="panel panel-pad loads-view">
+      {groups.length > 1 && <Segmented className="no-print" value={current} onChange={(v) => setAt(Number(v))} options={groups.map((g, i) => ({ value: i, label: label(g) }))} />}
+      {groups.map((g, i) => (
+        <div key={g.from} className={i === current ? 'load-sheet' : 'load-sheet off'}>
+          <h2 className="print-only">{`${size.key} ${label(g)}`}</h2>
+          <LoadSheet size={size} load={g.load} lines={lines} />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function LoadSheet({ size, load, lines }: { size: ContainerSize; load: Load; lines: Line[] }) {
+  const { t } = useI18n();
   const name = (key: string) => lines.find((l) => l.id === key)?.name || t('loading.goods');
   const color = (key: string) => colorOf(lines.findIndex((l) => l.id === key));
   const share = filled(size, load);
   return (
-    <section className="panel panel-pad loads-view">
-      {groups.length > 1 && (
-        <Segmented className="no-print" value={at} onChange={(v) => setAt(Number(v))} options={groups.map((g, i) => ({ value: i, label: g.from === g.to ? t('loading.nth', { n: g.from }) : t('loading.range', { from: g.from, to: g.to }) }))} />
-      )}
+    <>
       <p className="num load-facts">
         <span>
           {t('f.cartons')} <b>{load.cartons}</b>
@@ -213,7 +230,7 @@ function Loads({ size, loads, lines }: { size: ContainerSize; loads: Load[]; lin
           { title: t('loading.where'), render: (_, b) => <span className="num">{[t('loading.span', { from: metres(b.x), to: metres(b.x + b.nx * b.box[0]) }), b.z > 0 ? t('loading.above', { n: metres(b.z) }) : t('loading.floor')].join(t('ui.comma'))}</span> },
         ]}
       />
-    </section>
+    </>
   );
 }
 
