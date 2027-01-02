@@ -17,6 +17,7 @@ const SOURCES = [
   { key: 'customer-returns', permission: 'shipment.view', path: '/customer-returns' },
   { key: 'bookings', permission: 'customs.view', path: '/bookings', all: ['status', 'all'] },
   { key: 'declarations', permission: 'customs.view', path: '/declarations', all: ['status', 'all'] },
+  { key: 'letters-of-credit', permission: 'customs.view', path: '/letters-of-credit', all: ['status', 'all'] },
   { key: 'tax-invoices', permission: 'taxInvoice.view', path: '/tax-invoices', all: ['status', 'all'] },
   { key: 'quality-cases', permission: 'quality.view', path: '/quality/cases' },
   { key: 'purchase-orders', permission: 'purchase.view', path: '/purchase/orders' },
@@ -61,6 +62,7 @@ export function QuickSearch() {
     const product = key === 'boms' ? r.product : key === 'products' || key === 'stock' || key === 'production-orders' ? r : null;
     if (key === 'quotations' || key === 'orders' || key === 'shipments' || key === 'customer-returns' || key === 'samples') return <TitleCell mark title={r.customerName} sub={r.code} />;
     if (key === 'bookings' || key === 'declarations') return <TitleCell mark title={r.customerName} sub={[r.code, r.declarationNo || r.blNo].filter(Boolean).join(' · ')} />;
+    if (key === 'letters-of-credit') return <TitleCell mark title={r.customerName} sub={r.lcNo} />;
     if (key === 'tax-invoices') return <TitleCell mark title={r.supplierName} sub={r.invoiceNo} />;
     if (key === 'inquiries') return <TitleCell mark title={r.companyName} sub={r.code} />;
     if (key === 'quality-cases') return <TitleCell mark title={r.title} sub={`${r.code} · ${r.customerName}`} />;

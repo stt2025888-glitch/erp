@@ -1,4 +1,4 @@
-// 读 Excel 文件(.xlsx)的第一张工作表,变成一行行文字。只取内容,不管格式;日期在 Excel 里是数字,由用的人自己换算。
+// 读 Excel 文件(.xlsx)的工作表,变成一行行文字。只取内容,不管格式;日期在 Excel 里是数字,由用的人自己换算。
 
 async function inflate(data: Uint8Array<ArrayBuffer>) {
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
@@ -32,15 +32,19 @@ const columnOf = (ref: string) => [...ref.replace(/\d+$/, '')].reduce((n, c) => 
 /** Excel 里的小数是二进制存的,0.1 可能写成 0.10000000000000001,按 15 位有效数字还原 */
 const numberText = (v: string) => (v.replace(/[-.]/g, '').length > 15 || /e/i.test(v) ? String(Number(Number(v).toPrecision(15))) : v);
 
-export async function readXlsx(bytes: Uint8Array<ArrayBuffer>): Promise<string[][]> {
+/** 只要第一张工作表 */
+export const readXlsx = async (bytes: Uint8Array<ArrayBuffer>) => (await readSheets(bytes))[0]!;
+
+/** 所有工作表,按文件里的先后 */
+export async function readSheets(bytes: Uint8Array<ArrayBuffer>): Promise<string[][][]> {
   const files = await unzip(bytes, (n) => n === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
-  const first = Object.keys(files).filter((n) => n.includes('sheet') && n.includes('worksheets')).sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
-  if (!first) throw new Error('no sheet');
+  const sheets = Object.keys(files).filter((n) => n.includes('sheet') && n.includes('worksheets')).sort((a, b) => a.length - b.length || a.localeCompare(b));
+  if (sheets.length === 0) throw new Error('no sheet');
   const parse = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
   // 注音(rPh)不是内容
   const textOf = (e: Element) => [...e.getElementsByTagName('t')].filter((x) => x.parentElement?.tagName !== 'rPh').map((x) => x.textContent ?? '').join('');
   const shared = files['xl/sharedStrings.xml'] ? [...parse(files['xl/sharedStrings.xml']).getElementsByTagName('si')].map(textOf) : [];
-  return [...parse(files[first]!).getElementsByTagName('row')].map((row) => {
+  const rowsOf = (xml: string) => [...parse(xml).getElementsByTagName('row')].map((row) => {
     const cells: string[] = [];
     [...row.getElementsByTagName('c')].forEach((c, i) => {
       const at = c.getAttribute('r') ? columnOf(c.getAttribute('r')!) : i;
@@ -50,4 +54,5 @@ export async function readXlsx(bytes: Uint8Array<ArrayBuffer>): Promise<string[]
     });
     return Array.from(cells, (v) => v ?? '');
   });
+  return sheets.map((name) => rowsOf(files[name]!));
 }

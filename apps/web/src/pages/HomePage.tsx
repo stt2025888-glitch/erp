@@ -192,7 +192,7 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'stock-documents' || e.entity === 'stock-values') return `/stock-documents?open=${e.entityId}`;
   if (e.entity === 'production-orders') return `/production-orders?open=${e.entityId}`;
   if (e.entity === 'purchase-orders') return `/purchase-orders?open=${e.entityId}`;
-  if (['bookings', 'declarations', 'tax-invoices', 'refund-claims'].includes(e.entity) && e.action !== 'EXPORT') return `/${e.entity}?status=all&open=${e.entityId}`;
+  if (['bookings', 'declarations', 'letters-of-credit', 'tax-invoices', 'refund-claims'].includes(e.entity) && e.action !== 'EXPORT') return `/${e.entity}?status=all&open=${e.entityId}`;
   if (e.entity === 'trade-documents') return `/trade-documents?status=all&open=${e.entityId}`;
   if (e.entity === 'refund-settings') return '/refund-tracking';
   if (e.entity === 'purchase-settings') return '/purchase-orders';
@@ -807,6 +807,9 @@ function CustomsTodo() {
       ['declare', work?.declare, '/shipments?status=SHIPPED'],
       ['late', work?.late, '/trade-documents?status=LATE'],
       ['send', work?.send, '/trade-documents?status=SEND'],
+      ['lcShip', work?.lcShip, '/letters-of-credit?status=SHIP'],
+      ['lcPresent', work?.lcPresent, '/letters-of-credit?status=PRESENT'],
+      ['lcPay', work?.lcPay, '/letters-of-credit?status=PAY'],
       ['urgent', refunds?.urgent, '/refund-tracking'],
       ['ready', ready, '/refund-tracking?status=READY'],
       ['noInvoice', refunds?.noInvoice, '/refund-tracking?status=NO_INVOICE'],

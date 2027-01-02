@@ -7,6 +7,8 @@
   --blue: #1a5fb4;
   --brass: #d29a3a;
   --red: #c8372d;
+  /* 装柜图:每种货一个颜色,顺序固定(相邻的色弱也分得开) */
+  --sku-1: #257de0; --sku-2: #f47230; --sku-3: #00b894; --sku-4: #f2a600; --sku-5: #ee7fac; --sku-6: #008a17; --sku-7: #6a4ce2; --sku-8: #ec4647; --sku-more: #a3b0be;
   --card-shadow: 0 1px 2px rgba(11, 36, 64, 0.05), 0 4px 16px rgba(11, 36, 64, 0.04);
 }
 html, body, #root { height: 100%; margin: 0; }
@@ -179,6 +181,36 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .inline-list > span { display: inline-flex; align-items: center; gap: 4px; }
 .line-title { margin: 0 0 12px; }
 .line-title .code-chip { margin-left: 8px; }
+.tax-match { display: grid; gap: 4px; min-width: 240px; }
+.sku { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; color: var(--ink); font-size: 10px; font-style: normal; }
+.containers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
+.containers > button { position: relative; display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--card-shadow); color: var(--soft); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.containers > button b { color: var(--ink); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.containers > button[aria-checked='true'] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.containers > button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.containers > button:disabled { cursor: default; opacity: 0.6; }
+.containers em { position: absolute; top: 12px; right: 12px; font-style: normal; }
+.loading-goods .ant-table-tbody > tr > td { vertical-align: middle; }
+.loads-view h2 { margin: 18px 0 12px; font-size: 16px; font-weight: 600; }
+.load-facts { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 12px 0 0; color: var(--soft); }
+.load-facts b { color: var(--ink); font-weight: 600; }
+.load-picture { display: block; width: 100%; max-height: 440px; margin-top: 8px; }
+.load-picture .wall { fill: #f3f6fa; stroke: #c6d2df; stroke-width: 12; }
+.load-picture .frame { fill: none; stroke: #8fa3b8; stroke-width: 12; stroke-dasharray: 60 50; pointer-events: none; }
+.load-picture text { fill: var(--soft); }
+.load-block polygon { stroke: #fff; stroke-width: 16; stroke-linejoin: round; }
+.load-block .dim { fill: rgba(11, 36, 64, 0.12); }
+.load-block .dark { fill: rgba(11, 36, 64, 0.26); }
+.load-block path { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 9; }
+.load-block:hover path { stroke: #fff; stroke-width: 16; }
+.gantt-cut { position: absolute; top: 50%; width: 9px; height: 9px; margin: -5px 0 0 -5px; transform: rotate(45deg); border: 1px solid #fff; background: var(--ink); }
+.gantt-cut.late { background: var(--red); }
+@media (max-width: 760px) { .containers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lc-issues { margin: 0; padding-left: 18px; }
+.lc-issues .error { color: var(--red); }
+.lc-pre { white-space: pre-line; }
+.lc-docs { display: grid; gap: 8px; justify-items: start; }
+.lc-docs > div { display: grid; grid-template-columns: 190px 130px minmax(0, 1fr) 32px; gap: 8px; width: 100%; }
 .customs-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .customs-cards p { margin: 0 0 10px; }
 .customs-cards .ant-btn { margin-bottom: 14px; }
@@ -815,6 +847,8 @@ small.late { color: #b0452f; }
 .gantt-today { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--soft); opacity: 0.6; }
 .gantt-due { position: absolute; top: 4px; bottom: 4px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--ink); }
 .gantt-due.late { background: var(--red); }
+.two-legend i.plan { margin-left: 12px; background: #a9c5e6; }
+.two-legend i.cut { width: 8px; height: 8px; margin: 0 3px 0 14px; border-radius: 0; transform: rotate(45deg); background: var(--ink); }
 .two-legend i.due { width: 2px; height: 12px; margin-left: 12px; border-radius: 2px; background: var(--ink); vertical-align: -2px; }
 .chip-button { border: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
 .chip-button:hover { box-shadow: 0 0 0 1px var(--blue); }

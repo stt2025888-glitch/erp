@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import { Link, useSearchParams } from 'react-router';
 import { CASH_PERMISSIONS, CLAIM_FROM, CLAIM_STATUSES, claimSchema, compareDecimal, DOC_TYPE_KEYS, DOC_TYPES, FILING_DAYS, fromInteger, toInteger, type ClaimAction } from '@erp/shared';
 import { api, useCan, useMe, type Row } from '../api';
+import { ExportButton } from '../ExportButton';
 import { Money } from '../finance/common';
 import { useI18n, type Key } from '../i18n';
 import { ListPage, OpenLink } from '../ListPage';
@@ -125,6 +126,7 @@ function ClaimDrawer({ id, onOpen, onClose }: { id: string | null; onOpen: (id: 
                 {t('claim.print')}
               </Button>
             )}
+            {r.status !== 'VOID' && <ExportButton name="claim-lines" query={`claimId=${id}`} label={t('claimLines.export')} />}
             {button(r, 'REOPEN')}
             {button(r, 'UNREFUND')}
             {button(r, 'NOTE')}

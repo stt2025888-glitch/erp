@@ -10,6 +10,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { receivedByLine } from '../purchase/progress.js';
 import { lockBaseCurrency } from '../system/company.js';
 import { historyOf, like, lockRefunds, optionQuery, pageQuery, supplierOptions } from './common.js';
+import { matchInput, matchLines, plain } from './invoice-match.js';
 
 // 进项发票。规则见 docs/customs.md
 
@@ -176,6 +177,47 @@ export class TaxInvoicesService {
         left: D.max(got.minus(invoiced.get(r.id) ?? 0), 0).toFixed(),
       };
     });
+  }
+
+  /** 从税务平台导入前先对一遍:录过没有、是哪家供应商、每行是哪张采购单的货。只查不改 */
+  async match(body: unknown) {
+    const { invoices } = parse(matchInput, body);
+    const [recorded, suppliers] = await Promise.all([
+      this.db.taxInvoice.findMany({ where: { status: 'VALID', invoiceNo: { in: invoices.map((i) => i.invoiceNo) } }, select: { id: true, invoiceNo: true } }),
+      this.db.supplier.findMany({ select: { id: true, code: true, name: true, taxNo: true, active: true }, orderBy: [{ active: 'desc' }, { code: 'asc' }] }),
+    ]);
+    const supplierOf = (i: (typeof invoices)[number]) =>
+      i.supplierId
+        ? suppliers.find((s) => s.id === i.supplierId)
+        : (suppliers.find((s) => s.taxNo && plain(s.taxNo) === plain(i.sellerTaxNo)) ?? suppliers.find((s) => plain(s.name) === plain(i.sellerName)));
+    const found = invoices.map((i) => ({ i, recorded: recorded.find((r) => r.invoiceNo === i.invoiceNo), supplier: supplierOf(i) }));
+    const open = found.filter((f) => !f.recorded && f.supplier);
+    // 收了货还没开完票的采购明细,先下单的在前
+    const rows = open.length
+      ? await this.db.$queryRaw<{ id: string; supplierId: string; orderCode: string; productId: string; productCode: string; nameZh: string; spec: string; unitCode: string; unitPrice: D | null; left: D }[]>`
+        WITH invoiced AS (${invoicedSql}), moved AS (
+          SELECT s."refId", sum(s.quantity) AS quantity FROM "StockMove" s JOIN "StockDocument" d ON d.id = s."documentId"
+          WHERE d.kind IN ('PURCHASE', 'PURCHASE_RETURN') AND s."refId" IS NOT NULL GROUP BY 1)
+        SELECT l.id, o."supplierId", o.code AS "orderCode", l."productId", l."productCode", l."nameZh", l.spec, l."unitCode",
+          CASE WHEN o."currencyCode" = o."baseCurrencyCode" THEN l."unitPrice" END AS "unitPrice", m.quantity - COALESCE(i.quantity, 0) AS left
+        FROM "PurchaseLine" l JOIN "PurchaseOrder" o ON o.id = l."orderId" JOIN moved m ON m."refId" = l.id LEFT JOIN invoiced i ON i."purchaseLineId" = l.id
+        WHERE o.status IN ('EFFECTIVE', 'DONE') AND o."supplierId" = ANY(${[...new Set(open.map((f) => f.supplier!.id))]}::uuid[]) AND m.quantity > COALESCE(i.quantity, 0)
+        ORDER BY o.date, o.code, l.position`
+      : [];
+    const candidates = rows.map((r) => ({ ...r, unitPrice: r.unitPrice && new D(r.unitPrice).toFixed(), left: new D(r.left).toFixed() }));
+    // 先开的发票先配
+    const queue = open.flatMap((f) => f.i.lines.map((l, at) => ({ ...l, at, invoiceNo: f.i.invoiceNo, date: f.i.date, supplierId: f.supplier!.id }))).sort((a, b) => a.date.localeCompare(b.date) || a.invoiceNo.localeCompare(b.invoiceNo) || a.at - b.at);
+    const matched = new Map(matchLines(queue, candidates).map((m, n) => [`${queue[n]!.invoiceNo}|${queue[n]!.at}`, m]));
+    return found.map(({ i, recorded: r, supplier: s }) => ({
+      invoiceNo: i.invoiceNo,
+      recordedId: r?.id ?? null,
+      supplier: s ? { id: s.id, code: s.code, name: s.name } : null,
+      lines: i.lines.map((_, at) => {
+        const m = matched.get(`${i.invoiceNo}|${at}`);
+        const c = m && candidates.find((x) => x.id === m.purchaseLineId)!;
+        return m && c ? { ...m, productId: c.productId, productCode: c.productCode, orderCode: c.orderCode, nameZh: c.nameZh, unitCode: c.unitCode } : null;
+      }),
+    }));
   }
 
   products(query: unknown) {
@@ -396,6 +438,13 @@ export class TaxInvoicesController {
   @Post()
   create(@CurrentActor() actor: Actor, @Body() body: unknown) {
     return this.invoices.create(actor, body);
+  }
+
+  @Need('taxInvoice.edit')
+  @Post('match')
+  @HttpCode(200)
+  match(@Body() body: unknown) {
+    return this.invoices.match(body);
   }
 
   @Need('taxInvoice.edit')

@@ -12,6 +12,7 @@ import { DateItem, localToday } from '../sales/common';
 import { SalesFiles } from '../sales/SalesFiles';
 import { DaysLeft, TitleCell } from '../ui';
 import { ActionModal, History, StateTag } from './common';
+import { ShipmentCredits } from './CreditsPage';
 
 export const docName = (t: T, d: { type: string; name?: string }) => (d.type === 'OTHER' && d.name ? d.name : t(`doc.type.${d.type as DocType}`));
 const isOpen = (d: Row) => DOC_OPEN.includes(d.status as DocStatus);
@@ -355,6 +356,7 @@ export function ShipmentCustoms({ id, status }: { id: string; status: string }) 
           {row.declarations.length === 0 && !(canEdit && ready) && <p className="muted">{t(ready ? 'declaration.noneYet' : 'err.declareNotReady')}</p>}
         </section>
       </div>
+      <ShipmentCredits shipmentId={id} />
       {ready ? <ShipmentDocuments shipmentId={id} /> : <Alert type="info" showIcon title={t('doc.notReady')} />}
     </>
   );

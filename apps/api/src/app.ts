@@ -11,6 +11,8 @@ import { AuthService } from './auth/auth.service.js';
 import { BomController, BomService } from './bom/bom.js';
 import { config } from './config.js';
 import { BookingsController, BookingsService } from './customs/bookings.js';
+import { CreditsController, CreditsService } from './customs/credits.js';
+import { PlanningController, PlanningService } from './customs/planning.js';
 import { CustomsController, CustomsService } from './customs/common.js';
 import { DeclarationsController, DeclarationsService } from './customs/declarations.js';
 import { DocumentsController, DocumentsService } from './customs/documents.js';
@@ -78,6 +80,8 @@ import { QueriesController } from './system/queries.js';
 @Module({
   controllers: [
     BookingsController,
+    CreditsController,
+    PlanningController,
     CustomsController,
     DeclarationsController,
     DocumentsController,
@@ -144,6 +148,8 @@ import { QueriesController } from './system/queries.js';
   ],
   providers: [
     BookingsService,
+    CreditsService,
+    PlanningService,
     CustomsService,
     DeclarationsService,
     DocumentsService,

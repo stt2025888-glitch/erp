@@ -34,6 +34,9 @@ import { ProductionPrint } from './production/ProductionPrint';
 import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
 import { BookingsPage } from './customs/BookingsPage';
+import { CreditsPage } from './customs/CreditsPage';
+import { LoadingPage } from './customs/LoadingPage';
+import { SailingsPage } from './customs/SailingsPage';
 import { BookingPrint, DeclarationPrint, FilingPrint } from './customs/CustomsPrint';
 import { DeclarationsPage } from './customs/DeclarationsPage';
 import { DocumentsPage as TradeDocumentsPage } from './customs/Documents';
@@ -103,6 +106,8 @@ interface Page {
   key: Key;
   /** 几个权限都要有才看得到 */
   permission: Permission | readonly Permission[];
+  /** 有其中一个权限就能打开,例如从别的模块也会点进来的工具。只有这种页面的模块不放在左边 */
+  any?: true;
   element: React.ReactNode;
   /** 从哪一页点进来的。这样的页面顶部不单独列,免得太多 */
   inside?: Key;
@@ -195,8 +200,11 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <SendOutlined />,
     pages: [
       { key: 'bookings', permission: 'customs.view', element: <BookingsPage /> },
+      { key: 'sailings', permission: 'customs.view', element: <SailingsPage />, inside: 'bookings' },
+      { key: 'container-loading', permission: ['customs.view', 'shipment.view', 'order.view', 'quotation.view'], any: true, element: <LoadingPage />, inside: 'bookings' },
       { key: 'declarations', permission: 'customs.view', element: <DeclarationsPage /> },
       { key: 'trade-documents', permission: 'customs.view', element: <TradeDocumentsPage /> },
+      { key: 'letters-of-credit', permission: 'customs.view', element: <CreditsPage /> },
       { key: 'tax-invoices', permission: 'taxInvoice.view', element: <TaxInvoicesPage /> },
       { key: 'missing-invoices', permission: 'taxInvoice.view', element: <MissingInvoicesPage />, inside: 'tax-invoices' },
       { key: 'refund-tracking', permission: 'refund.view', element: <RefundTrackingPage /> },
@@ -321,16 +329,14 @@ function Shell() {
   const { pathname } = useLocation();
   const [passwordOpen, setPasswordOpen] = useState(false);
 
-  const groups = useMemo(
-    () =>
-      MENU.map((g) => ({ ...g, pages: g.pages.filter((p) => [p.permission].flat().every((x) => can(me.permissions, x))) })).filter(
-        (g) => g.pages.length > 0,
-      ),
-    [me.permissions],
-  );
+  const allowed = useMemo(() => {
+    const has = (x: Permission) => can(me.permissions, x);
+    return MENU.map((g) => ({ ...g, pages: g.pages.filter((p) => (p.any ? [p.permission].flat().some(has) : [p.permission].flat().every(has))) }));
+  }, [me.permissions]);
+  const groups = allowed.filter((g) => g.pages.some((p) => !p.any));
   const isCurrent = (p: Page) => pathname === `/${p.key}`;
   const group = groups.find((g) => g.pages.some(isCurrent));
-  const current = group?.pages.find(isCurrent);
+  const current = allowed.flatMap((g) => g.pages).find(isCurrent);
   useEffect(() => {
     document.title = `${t(current?.key ?? 'nav.home')} · ${t('app.name')}`;
     // 手机上页面多、放不下时,把当前这一页移到看得见的地方
@@ -402,7 +408,7 @@ function Shell() {
         <main className="content">
           <Routes>
             <Route path="/" element={<HomePage />} />
-            {groups
+            {allowed
               .flatMap((g) => g.pages)
               .map((p) => (
                 <Route key={p.key} path={`/${p.key}`} element={p.element} />
