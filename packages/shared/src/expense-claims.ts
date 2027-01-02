@@ -6,8 +6,9 @@ import { EXPENSE_TYPES, type ExpenseType } from './finance.js';
 
 export const EXPENSE_CLAIM_STATUSES = ['DRAFT', 'PENDING', 'APPROVED', 'VOID'] as const;
 export type ExpenseClaimStatus = (typeof EXPENSE_CLAIM_STATUSES)[number];
-/** 外加工费要对上生产工序,不能报销 */
-export const EXPENSE_CLAIM_TYPES = EXPENSE_TYPES.filter((v): v is Exclude<ExpenseType, 'PROCESSING'> => v !== 'PROCESSING');
+const OFTEN = ['TRAVEL', 'TRANSPORT', 'ENTERTAIN', 'OFFICE', 'TELECOM', 'EXPRESS'] as const;
+/** 员工常报的排在前面。外加工费要对上生产工序,不能报销 */
+export const EXPENSE_CLAIM_TYPES = [...OFTEN, ...EXPENSE_TYPES.filter((v): v is Exclude<ExpenseType, 'PROCESSING' | (typeof OFTEN)[number]> => v !== 'PROCESSING' && !(OFTEN as readonly string[]).includes(v))];
 
 const claimLine = z.object({
   id: id(),

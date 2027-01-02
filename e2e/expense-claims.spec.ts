@@ -22,13 +22,15 @@ test('填报销单,传票据,提交', async () => {
   await button(page, '加一行').click();
   await drawer(page).getByLabel('用途').nth(1).fill('客户 3 人午餐');
   await drawer(page).getByLabel('金额').nth(1).fill('420');
+  await drawer(page).getByLabel('费用类型').nth(1).click();
+  await page.locator('.ant-select-dropdown:visible').getByText('招待费').click();
   await drawer(page).getByLabel('钱打到哪里').fill('示例银行 6222 0000 2222 林小青');
   await expect(drawer(page)).toContainText('606.5 CNY');
   await shot(page, '80-填报销单');
   await button(page, '保存，接着传票据').click();
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   await drawer(page).locator('input[type=file]').setInputFiles({ name: '打车发票.png', mimeType: 'image/png', buffer: png });
-  await expect(drawer(page)).toContainText('打车发票');
+  await expect(drawer(page).getByRole('img', { name: '打车发票.png' })).toBeVisible();
   await button(page, '提交').click();
   await confirm(page, '提交');
   await expect(drawer(page).locator('.ant-drawer-extra .status')).toHaveText('等批准');

@@ -72,10 +72,10 @@ export function ExpenseClaimPrint() {
           </table>
           {d.currencyCode === 'CNY' && (
             <p>
-              人民币大写:<b>{chineseAmount(d.amount)}</b>
+              人民币大写：<b>{chineseAmount(d.amount)}</b>
             </p>
           )}
-          {d.remark && <p>{`备注:${d.remark}`}</p>}
+          {d.remark && <p>{`备注：${d.remark}`}</p>}
           <table className="sign-row">
             <tbody>
               <tr>

@@ -7,7 +7,7 @@ import type { Permission } from './permissions.js';
 /** 资金流水里有全部客户的收款,几个权限都要有 */
 export const CASH_PERMISSIONS = ['payment.view', 'order.view', 'customer.viewAll'] as const satisfies readonly Permission[];
 
-export const EXPENSE_TYPES = ['PROCESSING', 'FREIGHT', 'CUSTOMS', 'INSURANCE', 'COMMISSION', 'INSPECTION', 'EXPRESS', 'TRAVEL', 'OTHER'] as const;
+export const EXPENSE_TYPES = ['PROCESSING', 'FREIGHT', 'CUSTOMS', 'INSURANCE', 'COMMISSION', 'INSPECTION', 'EXPRESS', 'TRAVEL', 'TRANSPORT', 'ENTERTAIN', 'OFFICE', 'TELECOM', 'OTHER'] as const;
 export type ExpenseType = (typeof EXPENSE_TYPES)[number];
 
 const amount = () => decimal(18, 4).refine((v) => !isZero(v), 'positive');
