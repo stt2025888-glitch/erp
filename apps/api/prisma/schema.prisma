@@ -457,6 +457,7 @@ model Product {
   categoryId        String?              @db.Uuid
   category          ProductCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   certificates      Certificate[]
+  inspections Inspection[]
 
   @@index([categoryId])
 }
@@ -1205,6 +1206,7 @@ model PurchaseOrder {
   payments         PaymentLine[]
   requestLines     PriceRequestLine[]
   files            OperationFile[]
+  inspections Inspection[]
 
   @@index([date])
   @@index([supplierId])
@@ -1334,6 +1336,7 @@ model Shipment {
   bookings          Booking[]
   declarations      CustomsDeclaration[]
   tradeDocuments    TradeDocument[]
+  inspections Inspection[]
 
   @@index([date])
   @@index([customerId])
@@ -1591,6 +1594,7 @@ model ProductionOrder {
   operations ProductionOperation[]
   reports    ProductionReport[]
   schedule   ProductionSchedule?
+  inspections Inspection[]
 
   @@index([status, dueDate])
   @@index([productId])
@@ -2489,4 +2493,101 @@ model SupplierQuoteLine {
 
   @@id([quoteId, lineId])
   @@index([lineId])
+}
+
+// ───────────── 验货 ─────────────
+
+model Inspection {
+  id                String    @id @db.Uuid
+  code              String    @unique
+  // DRAFT 在验;DONE 有结论;VOID 已作废
+  status            String    @default("DRAFT")
+  // INCOMING 来料;PROCESS 生产中;FINAL 出货前
+  kind              String
+  // PASS 合格;ACCEPTED 让步接收;FAIL 不合格
+  result            String?
+  date              DateTime  @db.Date
+  purchaseOrderId   String?   @db.Uuid
+  productionOrderId String?   @db.Uuid
+  shipmentId        String?   @db.Uuid
+  // 当时的单号。来料的另外抄下供应商名称
+  sourceCode        String    @default("")
+  supplierName      String    @default("")
+  productId         String    @db.Uuid
+  productCode       String
+  nameZh            String
+  nameEn            String    @default("")
+  spec              String    @default("")
+  unitCode          String
+  batchNo           String    @default("")
+  lotQuantity       Decimal   @db.Decimal(18, 4)
+  inspector         String
+  place             String    @default("")
+  // 抽样标准和当时算出来的样本量、接收数
+  level             String
+  aqlMajor          String
+  aqlMinor          String
+  letter            String    @default("")
+  sampleSize        Int
+  acceptMajor       Int
+  acceptMinor       Int
+  // [{ name, result: OK | NG | NA | null, note }]
+  checks            Json      @default("[]")
+  remark            String    @default("")
+  conclusion        String    @default("")
+  version           Int       @default(1)
+  createdById       String?   @db.Uuid
+  createdByName     String
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+  doneByName        String    @default("")
+  doneAt            DateTime? @db.Timestamptz(3)
+  voidReason        String    @default("")
+  voidedByName      String    @default("")
+  voidedAt          DateTime? @db.Timestamptz(3)
+
+  product         Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  purchaseOrder   PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  productionOrder ProductionOrder?   @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
+  shipment        Shipment?          @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  defects         InspectionDefect[]
+  files           InspectionFile[]
+
+  @@index([date])
+  @@index([status])
+  @@index([productId, batchNo])
+  @@index([purchaseOrderId])
+  @@index([productionOrderId])
+  @@index([shipmentId])
+}
+
+model InspectionDefect {
+  id           BigInt     @id @default(autoincrement())
+  inspectionId String     @db.Uuid
+  position     Int
+  name         String
+  // CRITICAL 致命;MAJOR 主要;MINOR 次要
+  severity     String
+  quantity     Int
+  note         String     @default("")
+  inspection   Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+
+  @@index([inspectionId])
+}
+
+model InspectionFile {
+  id            String     @id @db.Uuid
+  inspectionId  String     @db.Uuid
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String     @db.Uuid
+  createdByName String
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+  removedAt     DateTime?  @db.Timestamptz(3)
+  removedByName String     @default("")
+  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+
+  @@index([inspectionId, createdAt])
 }

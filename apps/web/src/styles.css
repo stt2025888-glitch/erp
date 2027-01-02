@@ -341,6 +341,15 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .case-go small { min-width: 38px; text-align: center; }
 
 /* 看板 */
+/* 验货:一项检查或一种缺陷一行,手机上换行 */
+.qc-row { display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(150px, 1.4fr) 32px; gap: 0 12px; align-items: start; }
+.qc-row.defect { grid-template-columns: minmax(150px, 1fr) auto 84px minmax(130px, 1.2fr) 32px; }
+.qc-row .ant-form-item { margin-bottom: 12px; }
+.qc-row .ant-input-number { width: 100%; }
+.qc-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.qc-photos figure { margin: 0; break-inside: avoid; }
+.qc-photos img { display: block; width: 100%; height: 62mm; object-fit: contain; background: #f4f7fa; }
+.qc-photos figcaption { color: #5b6b7c; font-size: 11px; text-align: center; }
 /* 分类和筛选排成一行,下面接着是看板,都在同一张白卡里 */
 .board-tools { display: flex; flex-direction: column; min-height: calc(100vh - 176px); }
 .board-tools .case-tabs { gap: 6px; padding: 14px 16px 0; border: 0; }
@@ -604,6 +613,9 @@ small.rate-stale { color: #96660f; }
 }
 /* 手机:模块栏移到底部 */
 @media (max-width: 720px) {
+  .qc-row, .qc-row.defect { grid-template-columns: minmax(0, 1fr) 32px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .qc-row > .ant-form-item:not(:first-child) { grid-column: 1 / -1; grid-row: auto; }
+  .qc-row > .ant-btn { grid-column: 2; grid-row: 1; }
   .customs-cards { grid-template-columns: minmax(0, 1fr); }
   .fee-row, .fee-row.rated { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
   .money { grid-template-columns: 1fr; }

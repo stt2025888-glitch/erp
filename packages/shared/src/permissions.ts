@@ -35,6 +35,9 @@ export const PERMISSION_MODULES = {
     'quality.edit': { needs: ['quality.view'] }, // 登记反馈,确认方案,结案
     'quality.solve': { needs: ['quality.view'] }, // 接受指派,写原因和解决方案
     'quality.viewAll': { needs: ['quality.view'], sensitive: true }, // 看所有客户的质量反馈
+    'inspection.view': {}, // 验货记录,不含价格和客户名称
+    'inspection.edit': { needs: ['inspection.view'] }, // 验货和下结论
+    'inspection.accept': { needs: ['inspection.edit'], sensitive: true }, // 不合格的货让步接收
   },
   partners: {
     'customer.view': {}, // 只看自己负责的

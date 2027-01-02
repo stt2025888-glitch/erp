@@ -1,7 +1,7 @@
 /** 能导出到 Excel 的列表 */
 export const EXPORTS = [
   'customers', 'suppliers', 'products', 'quotations', 'orders', 'receivables', 'inquiries', 'samples', 'sales-compare',
-  'stock', 'stock-aging', 'purchase-orders', 'shipments', 'payables', 'payments', 'expenses', 'order-profit', 'cash-flow',
+  'stock', 'stock-aging', 'stock-report', 'purchase-orders', 'shipments', 'payables', 'payments', 'expenses', 'order-profit', 'cash-flow',
   'declarations', 'tax-invoices', 'refund-tracking', 'refund-claims', 'refund-rates',
   'quality-cases',
 ] as const;

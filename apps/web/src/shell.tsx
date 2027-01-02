@@ -80,8 +80,11 @@ import { ShipmentPrint } from './shipping/ShipmentPrint';
 import { DocumentsPage } from './stock/DocumentsPage';
 import { LabelsPage } from './stock/LabelsPage';
 import { StockAgingPage } from './stock/StockAgingPage';
+import { StockReportPage } from './stock/StockReportPage';
 import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
+import { InspectionPrint } from './inspection/InspectionPrint';
+import { InspectionsPage } from './inspection/InspectionsPage';
 import { SamplePrint } from './sales/SamplePrint';
 import { CatalogPrint } from './sales/CatalogPrint';
 import { StatementPrint } from './sales/StatementPrint';
@@ -131,6 +134,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     pages: [
       { key: 'quality-cases', permission: 'quality.view', element: <QualityPage /> },
       { key: 'quality-stats', permission: 'quality.view', element: <StatsPage /> },
+      { key: 'inspections', permission: 'inspection.view', element: <InspectionsPage /> },
     ],
   },
   {
@@ -150,6 +154,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'stock', permission: 'stock.view', element: <StockPage /> },
       { key: 'stock-documents', permission: 'stock.view', element: <DocumentsPage /> },
       { key: 'stock-aging', permission: 'stock.view', element: <StockAgingPage />, inside: 'stock' },
+      { key: 'stock-report', permission: 'stock.view', element: <StockReportPage />, inside: 'stock' },
       { key: 'labels', permission: 'stock.view', element: <LabelsPage />, inside: 'stock' },
       { key: 'receiving', permission: 'purchase.receive', element: <ReceivingPage /> },
       { key: 'deliveries', permission: 'shipment.ship', element: <DeliveryPage /> },
@@ -273,6 +278,7 @@ export function Root() {
     <Routes>
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/price-requests/:id" element={<RequestPrint />} />
+      <Route path="/print/inspections/:id" element={<InspectionPrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
       <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />

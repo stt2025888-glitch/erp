@@ -7,6 +7,7 @@ import { rejectDeclared } from '../customs/links.js';
 import { Db, type Tx } from '../db.js';
 import { D, dayOf, sum, toDate } from '../decimal.js';
 import { AppError, fieldError, notFound, parse } from '../errors.js';
+import { failedFinal } from '../inspection/inspection.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { autoReserve } from '../sales/follow.js';
 import { postOnce, postStock, reverseStock, type NewMove } from '../stock/ledger.js';
@@ -88,6 +89,8 @@ export class DeliveryService {
       containerNo: s.containerNo,
       sealNo: s.sealNo,
       remark: s.remark,
+      /** 最近一次验货不合格的产品,重验合格或让步接收以前不能出 */
+      failed: s.status === 'READY' ? (await failedFinal(this.db, id)).map((f) => f.productId) : [],
       lines: s.lines.map((l) => ({
         id: l.id,
         productId: l.productId,
@@ -117,6 +120,7 @@ export class DeliveryService {
       const products = await tx.product.findMany({ where: { id: { in: shipment.lines.map((l) => l.productId) } }, select: { id: true, unitCode: true } });
       if (shipment.lines.some((l) => products.find((p) => p.id === l.productId)?.unitCode !== l.unitCode)) throw new AppError(422, 'unitChanged');
       await checkShippable(tx, id, shipment.lines);
+      if ((await failedFinal(tx, id)).length) throw new AppError(422, 'inspectionFailed');
       const moves: NewMove[] = [];
       const picked = new Map<string, D[]>();
       for (const [i, l] of input.lines.entries()) {
