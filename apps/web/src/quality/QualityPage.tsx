@@ -220,7 +220,15 @@ export function QualityPage() {
             </Button>
           )}
         </div>
-        {board ? null : list.error ? (
+        {board ? (
+          <Board
+            query={base.toString()}
+            only={status as '' | 'TODO' | 'OVERDUE'}
+            onOpen={openCase}
+            onMore={(s) => change({ status: s })}
+            empty={<EmptyList name={t('quality.kind')} filtered={filtered} onNew={create} onClear={clear} />}
+          />
+        ) : list.error ? (
           <Result
             status="warning"
             title={t('ui.loadFailed')}
@@ -330,15 +338,6 @@ export function QualityPage() {
           />
         )}
       </div>
-      {board && (
-        <Board
-          query={base.toString()}
-          only={status as '' | 'TODO' | 'OVERDUE'}
-          onOpen={openCase}
-          onMore={(s) => change({ status: s })}
-          empty={<EmptyList name={t('quality.kind')} filtered={filtered} onNew={create} onClear={clear} />}
-        />
-      )}
       {open === 'new' && canEdit && (
         <NewCase
           orderId={params.get('orderId')}

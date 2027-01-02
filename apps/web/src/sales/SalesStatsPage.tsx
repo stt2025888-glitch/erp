@@ -145,7 +145,7 @@ export function SalesStatsPage() {
         <>
           <section className="hero stat-hero">
             {s.quotations && <Ring share={won} text={s.quotations.count ? `${Math.round(won * 100)}%` : '–'} name={t('sales.stat.rate')} />}
-            <div className="stats">
+            <div className="stats amounts">
               <Stat to={orders()} value={grouped(s.amount)} name={t('sales.stat.amount', { base })} />
               {s.shipped && <Stat to="/shipments?status=SHIPPED" value={grouped(s.shipped.amount)} name={t('sales.stat.shipped', { base })} />}
               <Stat to={orders()} value={s.count} name={t('sales.stat.count')} />
