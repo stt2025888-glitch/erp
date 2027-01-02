@@ -8,6 +8,7 @@ import { purchaseSchema, text, type AuditEntry, type SalesAction } from '@erp/sh
 import { api, newId, useCan, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
+import { SourceInspections } from '../inspection/InspectionsPage';
 import { errorText, useI18n, type Key } from '../i18n';
 import { localToday, SalesStatusTag } from '../sales/common';
 import { SalesFiles } from '../sales/SalesFiles';
@@ -281,6 +282,7 @@ export function PurchaseDrawer({ id, onOpen, onClose }: { id: string | null; onO
               ? [{ key: 'payments', label: t('payments'), children: <PaymentRecords query={`purchaseOrderId=${id}`} target={id} /> }]
               : []),
             ...(row!.changes.length ? [{ key: 'versions', label: t('sales.versions'), children: <Versions row={row!} /> }] : []),
+            ...(['EFFECTIVE', 'DONE'].includes(row!.status) ? [{ key: 'inspections', label: t('inspections'), children: <SourceInspections kind="INCOMING" id={id} /> }] : []),
             { key: 'files', label: t('sales.files'), children: <SalesFiles kind="purchase-orders" row={row!} canEdit={canEdit} /> },
             { key: 'history', label: t('ui.history'), children: <History id={id} /> },
           ]}

@@ -20,6 +20,7 @@ export const AUDIT_ACCESS = {
   'product-prices': ['product.view', 'quotation.view'],
   'sales-settings': ['sales.margin'],
   'quality-cases': ['quality.view', 'quality.viewAll'],
+  inspections: ['inspection.view'],
   suppliers: ['supplier.view'],
   products: ['product.view'],
   warehouses: ['warehouse.view'],

@@ -16,7 +16,7 @@
 
 ```
 packages/shared   字段校验、权限清单、接口类型,前后端共用。先改这里
-apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/bom 物料清单,src/sales 询盘、报价、订单、样品、收款和汇总,src/stock 库存,src/purchase 采购和收货,src/shipping 发货和退货,src/production 生产,src/finance 应付、付款、费用、利润和经营概况,src/customs 订舱、报关、单证、进项发票和退税,src/quality 质量反馈,src/auth 登录
+apps/api          后端。src/master 基础资料,src/system 公司、用户、角色、记录,src/bom 物料清单,src/sales 询盘、报价、订单、样品、收款和汇总,src/stock 库存,src/purchase 采购和收货,src/shipping 发货和退货,src/production 生产,src/finance 应付、付款、费用、利润和经营概况,src/customs 订舱、报关、单证、进项发票和退税,src/quality 质量反馈,src/inspection 验货,src/auth 登录
 apps/web          前端。src/master 基础资料通用页面,src/bom 物料清单,src/sales 询盘、报价、订单、样品、收款、汇总和打印,src/stock、src/purchase、src/shipping、src/production、src/finance、src/customs 对应的模块,src/quality 质量反馈和汇总,src/pages 其他页面,src/i18n.ts 界面文字(后来的模块放在 src/texts,一个模块一个文件)
 e2e               在真实浏览器里走完整流程
 scripts           升级演练、压力测试,demo-operations.mjs 往演示系统放一年的虚构业务,demo-customs.mjs 接着放订舱、报关和退税的例子
@@ -45,6 +45,7 @@ scripts           升级演练、压力测试,demo-operations.mjs 往演示系�
 - 会影响同一个客户欠款或订单数量的操作(订单、发货、退货、收款、退款)先 `lockCustomer`,一个一个来。锁账日期以前的单据不能再增加或作废(`checkOpenDate`)。
 - 单据列表用 `web/src/ListPage.tsx`,打印页用 `PrintFrame`,提交表单用 `useSubmit`。
 - 汇总类的查询要按几万行数据考虑:用一条 SQL 算完,不要逐张单据查。数据库连接关掉了 JIT(`api/src/db.ts`),不然小查询会慢几百毫秒。
+- 验货(来料、生产、出货前)和 AQL 抽样的规则在 `docs/inspection.md`,抽样表在 `shared/inspection.ts`。
 - 质量反馈的规则在 `docs/quality.md`。状态流程在 `shared/quality.ts` 的 `QUALITY_FLOW`,前后端共用。照片存在数据库里,只按文件内容判断格式。使用者决定先不接 AI,没有要求前不要加。
 - 错误只返回代码,文字在 `i18n.ts` 的 `err.*`,中英文都要有。文字的名称不能和别的模块重复,后面的会盖掉前面的(有测试)。
 
