@@ -50,6 +50,7 @@ let boss: Page;
 let sales: Page;
 let tech: Page;
 let orderCode: string;
+let bottleId: string;
 
 test.beforeAll(async ({ browser }) => {
   const open = async () => {
@@ -90,6 +91,7 @@ test.beforeAll(async ({ browser }) => {
   const buyer = await make('customers', { code: 'HL-01', name: 'Harbor Living Ltd.', country: 'GB', currencyCode: 'USD', ownerId, contacts: [{ id: randomUUID(), name: 'Emma Clark' }] });
   const second = await make('customers', { code: 'OB-02', name: 'Olive & Birch AB', country: 'SE', currencyCode: 'USD', ownerId });
   const bottle = await make('products', { code: 'VB-500', type: 'FINISHED', nameZh: '保温杯 500ml', nameEn: 'Vacuum bottle 500ml', unitCode: 'PCS' });
+  bottleId = bottle.id;
   const box = await make('products', { code: 'LB-900', type: 'FINISHED', nameZh: '玻璃饭盒 900ml', nameEn: 'Glass lunch box 900ml', unitCode: 'PCS' });
   await make('exchange-rates', { currencyCode: 'USD', date: '2026-01-03', rate: '7.1' }).catch(() => undefined);
   const today = new Date().toISOString().slice(0, 10);
@@ -261,6 +263,33 @@ test('给客户的处理报告:填英文,内部内容不印;导出 Excel', async
   const file = boss.waitForEvent('download');
   await boss.getByRole('button', { name: '导出' }).click();
   expect((await stat((await (await file).path())!)).size).toBeGreaterThan(3000);
+});
+
+test('开生产单和打印任务单时,提醒以前出过的质量问题', async () => {
+  await boss.goto('/production-orders?open=new');
+  await pick(boss, '产品', 'VB-500');
+  const card = drawer(boss).locator('.lessons');
+  await expect(card.locator('li').first()).toContainText('功能和性能2 条反馈');
+  await expect(card.locator('li').first()).toContainText('来料每批抽检 20 个');
+  await card.scrollIntoViewIfNeeded();
+  await shot(boss, '11-以前出过的问题');
+  // 真的开一张来打印,用完作废,不影响别的测试
+  const request = boss.context().request;
+  const order = randomUUID();
+  const date = new Date().toISOString().slice(0, 10);
+  const made = await request.post('/api/production/orders', { data: { id: order, date, productId: bottleId, quantity: '100', materials: [], operations: [{ id: randomUUID(), name: '装配', type: 'INHOUSE' }] } });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  const step = async (action: string, note = '') => {
+    const { version } = await (await request.get(`/api/production/orders/${order}`)).json();
+    const res = await request.post(`/api/production/orders/${order}/status`, { data: { version, action, note } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
+  await step('RELEASE');
+  await boss.goto(`/print/production-orders/${order}`);
+  await expect(boss.locator('.sheet')).toContainText('功能和性能：来料每批抽检 20 个');
+  await shot(boss, '12-生产任务单');
+  await step('WITHDRAW', '测试');
+  await step('VOID', '测试');
 });
 
 test('列表、汇总和权限', async () => {

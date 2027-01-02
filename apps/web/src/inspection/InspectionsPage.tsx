@@ -13,6 +13,7 @@ import { DateRange } from '../finance/common';
 import { FailureAlert, useSubmit } from '../forms';
 import { errorText, localName, useI18n } from '../i18n';
 import { ListPage, OpenLink } from '../ListPage';
+import { Lessons } from '../quality/Lessons';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 import { DateItem, localToday } from '../sales/common';
 import { SalesFiles } from '../sales/SalesFiles';
@@ -309,6 +310,7 @@ function Fields({ known, onKind }: { known?: Source; onKind: (kind: InspectionKi
   const { t, locale } = useI18n();
   const form = Form.useFormInstance();
   const kind: InspectionKind = Form.useWatch('kind') ?? 'FINAL';
+  const productId: string | undefined = Form.useWatch('productId');
   const [lot, level, major, minor]: [string | undefined, InspectionLevel, Aql, Aql] = [Form.useWatch('lotQuantity'), Form.useWatch('level'), Form.useWatch('aqlMajor'), Form.useWatch('aqlMinor')];
   const plan = Number(lot) > 0 && level && major && minor ? samplingPlan(Number(lot), level, major, minor) : null;
   const types = (useLookups().data?.defectTypes ?? []).filter((d) => d.active).map((d) => localName(locale, d));
@@ -407,6 +409,7 @@ function Fields({ known, onKind }: { known?: Source; onKind: (kind: InspectionKi
           )}
         </Form.List>
       </section>
+      <Lessons productId={productId} />
       <section className="form-card">
         <h2>{t('qc.defects')}</h2>
         <Form.List name="defects">
@@ -474,6 +477,7 @@ function InspectionView({ row }: { row: Row }) {
           </Info>
         </dl>
       </section>
+      {row.status === 'DRAFT' && <Lessons productId={row.productId} />}
       <section className="form-card">
         <h2>{t('qc.defects')}</h2>
         <dl className="infos tight">

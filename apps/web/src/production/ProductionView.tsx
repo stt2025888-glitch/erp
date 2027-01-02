@@ -6,6 +6,7 @@ import type { ReportKind } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
 import { localName, useI18n } from '../i18n';
 import { Money } from '../finance/common';
+import { Lessons } from '../quality/Lessons';
 import { Quantity, ReasonModal } from '../stock/common';
 import { grouped, Info, TitleCell } from '../ui';
 import { FinishProgress } from './common';
@@ -35,6 +36,7 @@ export function ProductionView({ doc }: { doc: Row }) {
           </Info>
         </dl>
       </section>
+      <Lessons productId={doc.productId} />
       <section className="form-card">
         <h2 style={{ display: 'flex', justifyContent: 'space-between' }}>
           {t('bom.lines')}

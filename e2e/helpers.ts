@@ -34,8 +34,12 @@ export async function pick(page: Page, label: string, search: string, nth = 0, w
   if (!(await box.evaluate((el) => el.closest('.ant-select-multiple') !== null))) return chooseOption(page, search);
   // 多选的下拉框选完还开着,再点一次会变成取消
   await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
-  await box.blur();
-  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+  // 机器忙的时候,第一次离开输入框可能收不起来
+  await expect(async () => {
+    await box.focus();
+    await box.blur();
+    await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0, { timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
 }
 export async function setDate(page: Page, label: string, value: string, within = drawer(page)) {
   const box = within.getByLabel(label);

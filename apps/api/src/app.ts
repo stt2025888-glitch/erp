@@ -60,7 +60,7 @@ import { PriceRequestsController, PriceRequestsService } from './purchase/reques
 import { PurchasePricesController, PurchasePricesService } from './purchase/prices.js';
 import { PurchaseController, PurchaseService } from './purchase/purchase.js';
 import { ReceivingController, ReceivingService } from './purchase/receiving.js';
-import { QualityController, QualityService } from './quality/quality.js';
+import { QualityController, QualityLessonController, QualityService } from './quality/quality.js';
 import { CostsController, CostsService } from './sales/costs.js';
 import { LossController, LossService } from './sales/loss.js';
 import { ReceiptsController, ReceiptsService } from './sales/receipts.js';
@@ -122,6 +122,7 @@ import { QueriesController } from './system/queries.js';
     ReceiptsController,
     LossController,
     QualityController,
+    QualityLessonController,
     ScanController,
     InspectionController,
     StockAgingController,
