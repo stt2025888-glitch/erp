@@ -83,6 +83,9 @@ import { StockAgingPage } from './stock/StockAgingPage';
 import { StockReportPage } from './stock/StockReportPage';
 import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
+import { MonthCheckPage } from './finance/MonthCheckPage';
+import { SupplierPerformancePage } from './purchase/SupplierPerformancePage';
+import { PaymentRequestsPage } from './finance/PaymentRequestsPage';
 import { PieceRatesPage } from './production/PieceRatesPage';
 import { WagePrint } from './production/WagePrint';
 import { WagesPage } from './production/WagesPage';
@@ -147,6 +150,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'purchase-orders', permission: 'purchase.view', element: <PurchasePage /> },
       { key: 'purchase-needs', permission: 'purchase.view', element: <NeedsPage /> },
       { key: 'price-requests', permission: 'purchase.view', element: <PriceRequestsPage /> },
+      { key: 'supplier-performance', permission: 'purchase.view', element: <SupplierPerformancePage /> },
     ],
   },
   { group: 'nav.partners', icon: <TeamOutlined />, pages: [master('customers'), { key: 'follow-ups', permission: 'customer.view', element: <FollowUpsPage /> }, master('suppliers')] },
@@ -206,7 +210,9 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'money-plan', permission: CASH_PERMISSIONS, element: <PlanPage /> },
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
+      { key: 'payment-requests', permission: 'payment.request', element: <PaymentRequestsPage /> },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
+      { key: 'month-check', permission: 'period.lock', element: <MonthCheckPage />, inside: 'payments' },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
       { key: 'bank', permission: CASH_PERMISSIONS, element: <BankPage /> },
       { key: 'bank-entries', permission: CASH_PERMISSIONS, element: <BankEntriesPage />, inside: 'bank' },

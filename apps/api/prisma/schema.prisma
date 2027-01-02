@@ -385,6 +385,7 @@ model Supplier {
   taxInvoices          TaxInvoice[]
   quotes               SupplierQuote[]
   certificates         Certificate[]
+  paymentRequests PaymentRequest[]
 }
 
 // 产品分类
@@ -1209,6 +1210,7 @@ model PurchaseOrder {
   requestLines     PriceRequestLine[]
   files            OperationFile[]
   inspections Inspection[]
+  paymentRequests PaymentRequestLine[]
 
   @@index([date])
   @@index([supplierId])
@@ -1490,6 +1492,7 @@ model Payment {
   supplier         Supplier?       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   lines            PaymentLine[]
   files            OperationFile[]
+  requests PaymentRequest[]
 
   @@index([date])
   @@index([supplierId])
@@ -1549,6 +1552,7 @@ model Expense {
   operation        ProductionOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
   payments         PaymentLine[]
   files            OperationFile[]
+  paymentRequests PaymentRequestLine[]
 
   @@index([date])
   @@index([supplierId])
@@ -2680,4 +2684,55 @@ model WageAdjustment {
   sheet WageSheet @relation(fields: [sheetId], references: [id], onDelete: Restrict)
 
   @@index([sheetId])
+}
+
+// 付款申请:采购申请,老板批准,财务按它付款
+model PaymentRequest {
+  id             String    @id @db.Uuid
+  code           String    @unique
+  // PENDING 等批准;APPROVED 等付款;PAID 已付款;REJECTED 没批准;VOID 已撤回
+  status         String    @default("PENDING")
+  date           DateTime  @db.Date
+  payBy          DateTime? @db.Date
+  supplierId     String?   @db.Uuid
+  payeeName      String
+  payeeAccount   String    @default("")
+  currencyCode   String
+  amount         Decimal   @db.Decimal(18, 4)
+  remark         String    @default("")
+  // 付了的那笔付款。付款作废以后清空,变回等付款
+  paymentId      String?   @db.Uuid
+  version        Int       @default(1)
+  createdById    String?   @db.Uuid
+  createdByName  String
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+  reviewedByName String    @default("")
+  reviewedAt     DateTime? @db.Timestamptz(3)
+  reason         String    @default("")
+
+  supplier Supplier?            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  payment  Payment?             @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  lines    PaymentRequestLine[]
+
+  @@index([status])
+  @@index([paymentId])
+  @@index([supplierId])
+}
+
+model PaymentRequestLine {
+  id              BigInt  @id @default(autoincrement())
+  requestId       String  @db.Uuid
+  purchaseOrderId String? @db.Uuid
+  expenseId       String? @db.Uuid
+  code            String
+  amount          Decimal @db.Decimal(18, 4)
+
+  request       PaymentRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  expense       Expense?       @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@index([requestId])
+  @@index([purchaseOrderId])
+  @@index([expenseId])
 }

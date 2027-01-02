@@ -381,3 +381,84 @@ describe('附件和导出', () => {
     expect(log).toMatchObject({ action: 'EXPORT', entityId: 'export' });
   });
 });
+
+describe('付款申请', () => {
+  const request = (client: Client, lines: [string, string][], extra: Json = {}) => client.post('/finance/requests', { id: randomUUID(), date: today, lines: lines.map(([targetId, amount]) => ({ targetId, amount })), ...extra });
+  const review = (client: Client, r: Json, action: string, reason = '') => client.post(`/finance/requests/${r.id}/status`, { version: r.version, action, reason });
+
+  it('采购申请,老板批准,财务按它付款;付款作废后申请变回等付款', async () => {
+    const buyer = await ctx.as('PURCHASE');
+    const vendor = await ctx.boss.make('suppliers', supplier({ bankAccounts: [{ id: randomUUID(), currencyCode: 'CNY', accountName: '某厂', accountNo: '123', bankName: '示例银行' }] }));
+    const [a, b] = [await bought(vendor, '100', '10', '60'), await bought(vendor, '10', '10', '0')];
+    const targets = async (q: string) => (await ok(buyer.get(`/finance/requests/targets?q=${q}`))) as Json[];
+    // 收了 600 的货;另一张还没到货,先要 30% 定金
+    expect((await targets(a.code))[0]).toMatchObject({ left: '1000', suggested: '600', accounts: [{ accountNo: '123' }] });
+    expect((await targets(b.code))[0]).toMatchObject({ left: '100', suggested: '30' });
+
+    const input = { id: randomUUID(), date: today, remark: '月底前付', lines: [{ targetId: a.id, amount: '600' }, { targetId: b.id, amount: '30' }] };
+    const sent = await Promise.all([buyer.post('/finance/requests', input), buyer.post('/finance/requests', input)]);
+    expect(new Set(sent.map((r) => r.body.code)).size).toBe(1);
+    let r = sent[0]!.body;
+    expect(r).toMatchObject({ status: 'PENDING', amount: '630', payeeName: vendor.name });
+    expect(await failed(request(buyer, [[a.id, '400.01']]))).toEqual({ path: 'lines.0.amount', code: 'overRequested' });
+    expect((await payableOf(a.code)).requests).toEqual([{ id: r.id, code: r.code, status: 'PENDING', amount: '600' }]);
+
+    const lines = [{ purchaseOrderId: a.id, amount: '600' }, { purchaseOrderId: b.id, amount: '30' }];
+    expect(await failed(pay(vendor, lines, { requestId: r.id }))).toBe('requestNotApproved');
+    expect(await failed(review(buyer, r, 'APPROVE'))).toBe('forbidden');
+    expect(await failed(review(finance, r, 'APPROVE'))).toBe('forbidden');
+    expect(await failed(review(ctx.boss, r, 'REJECT'))).toEqual({ path: 'reason', code: 'required' });
+    expect((await Promise.all([review(ctx.boss, r, 'APPROVE'), review(ctx.boss, r, 'REJECT', '不付')])).map((x) => x.status).sort()).toEqual([200, 409]);
+    r = await ok(buyer.get(`/finance/requests/${r.id}`));
+    if (r.status === 'REJECTED') r = await ok(review(ctx.boss, await ok(buyer.post('/finance/requests', { ...input, id: randomUUID() })), 'APPROVE'));
+    // 不能多付,也不能付别的单
+    expect(await failed(pay(vendor, [{ purchaseOrderId: a.id, amount: '601' }], { requestId: r.id }))).toEqual({ path: 'lines.0.amount', code: 'overRequest' });
+    const paid = await ok(pay(vendor, lines, { requestId: r.id }));
+    r = await ok(buyer.get(`/finance/requests/${r.id}`));
+    expect(r).toMatchObject({ status: 'PAID', payment: { code: paid.code } });
+    expect(await failed(pay(vendor, [{ purchaseOrderId: a.id, amount: '1' }], { requestId: r.id }))).toBe('requestNotApproved');
+    await ok(finance.post(`/finance/payments/${paid.id}/void`, { version: 1, reason: '付错账户' }));
+    r = await ok(buyer.get(`/finance/requests/${r.id}`));
+    expect(r).toMatchObject({ status: 'APPROVED', payment: null });
+    await ok(review(buyer, r, 'VOID', '供应商改了金额'));
+    await expect(ctx.db.paymentRequest.update({ where: { id: r.id }, data: { status: 'PENDING' } })).rejects.toThrow('record is locked');
+  });
+
+  it('一次只能申请付给一家;两个人同时申请不会超过总额;只看得到自己的申请和有权限看的单据', async () => {
+    await ok(ctx.boss.post('/roles', { id: randomUUID(), code: 'CLERK', nameZh: '跑腿', nameEn: 'Clerk', permissions: ['payment.request', 'expense.view'] }));
+    const [buyer, clerk] = [await ctx.as('PURCHASE'), await ctx.as('CLERK')];
+    const [one, two] = [await ctx.boss.make('suppliers', supplier()), await ctx.boss.make('suppliers', supplier())];
+    const [a, b] = [await bought(one, '10', '10', '10'), await bought(two, '10', '10', '10')];
+    const e = await ok(expense({ payeeName: '顺达货代', amount: '80' }));
+    expect(await failed(request(buyer, [[a.id, '100'], [b.id, '100']]))).toEqual({ path: 'lines.1.targetId', code: 'paymentTarget' });
+    const both = await Promise.all([request(buyer, [[a.id, '60']]), request(ctx.boss, [[a.id, '60']])]);
+    expect(both.map((x) => x.status).sort()).toEqual([201, 422]);
+    // 看得到费用,看不到采购单
+    expect(await failed(request(clerk, [[b.id, '10']]))).toEqual({ path: 'lines.0.targetId', code: 'reference' });
+    const mine = await ok(request(clerk, [[e.id, '80']]));
+    expect((await ok(clerk.get('/finance/requests'))).items.map((x: Json) => x.code)).toEqual([mine.code]);
+    expect((await clerk.get(`/finance/requests/${both.find((x) => x.status === 201)!.body.id}`)).status).toBe(404);
+    expect((await ok(finance.get('/finance/requests'))).items.map((x: Json) => x.code)).toContain(mine.code);
+    expect((await (await ctx.as('SALES')).get('/finance/requests')).status).toBe(403);
+  });
+});
+
+describe('月结检查', () => {
+  it('列出没做完的事,做完就不见;只有能锁账的人看得到', async () => {
+    const check = async () => Object.fromEntries((await ok(finance.get(`/finance/month-check?month=${today.slice(0, 7)}`))).items.map((i: Json) => [i.key, i]));
+    const before = await check();
+    const vendor = await ctx.boss.make('suppliers', supplier());
+    const po = await bought(vendor, '10', '10', '10', { currencyCode: 'CNY' });
+    const r = await ok(ctx.boss.post('/finance/requests', { id: randomUUID(), date: today, lines: [{ targetId: po.id, amount: '100' }] }));
+    await ok(ctx.boss.post(`/finance/requests/${r.id}/status`, { version: 1, action: 'APPROVE' }));
+    const free = await ctx.boss.make('products', product());
+    await ok(ctx.boss.post('/stock/documents', { id: randomUUID(), kind: 'IN', date: today, remark: '赠品', lines: [{ productId: free.id, locationId: shelf, quantity: '5', unitCost: '0' }] }));
+    const after = await check();
+    expect(after.requests.count).toBe(before.requests.count + 1);
+    expect(after.costs.samples).toContainEqual({ id: free.id, code: free.code });
+    expect(JSON.stringify(after)).not.toContain(vendor.name);
+    await ok(pay(vendor, [{ purchaseOrderId: po.id, amount: '100' }], { requestId: r.id }));
+    expect((await check()).requests.count).toBe(before.requests.count);
+    expect((await (await ctx.as('PURCHASE')).get(`/finance/month-check?month=${today.slice(0, 7)}`)).status).toBe(403);
+  });
+});

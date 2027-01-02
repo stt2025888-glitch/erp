@@ -246,6 +246,7 @@ export function PurchaseDrawer({ id, onOpen, onClose }: { id: string | null; onO
                 {t('sales.change')}
               </Button>
             )}
+            {live && !changing && can('payment.request') && <Button onClick={() => void navigate('/payment-requests?open=new', { state: { targets: [id] } })}>{t('payreq.new')}</Button>}
             {row?.status === 'EFFECTIVE' && !changing && can('purchase.receive') && (
               <Button type="primary" onClick={() => void navigate(`/receiving?open=${id}`)}>
                 {t('purchase.goReceive')}

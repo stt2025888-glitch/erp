@@ -64,6 +64,7 @@ export function HomePage() {
           <Deposits />
           <OverduePayables />
           <PurchaseTodo />
+          <PaymentTodo />
           <QualityTodo />
           <QualityTasks />
           <Drafts />
@@ -664,6 +665,33 @@ function PurchaseTodo() {
         {data.items.map((r) => (
           <Link className="news" key={r.id} to={`/purchase-orders?open=${r.id}`}>
             <TitleCell mark title={r.supplierName} sub={`${r.code} · ${status === 'LATE' ? r.deliveryDate : `${grouped(r.total)} ${r.currencyCode}`}`} />
+          </Link>
+        ))}
+      </section>
+    );
+  });
+}
+
+/** 等我批准的付款申请,和批准了等付款的 */
+function PaymentTodo() {
+  const { t } = useI18n();
+  const can = useCan();
+  const kinds = [...(can('payment.approve') ? ['PENDING'] : []), ...(can('payment.edit') && can('payment.request') ? ['APPROVED'] : [])];
+  const lists = useQueries({
+    queries: kinds.map((status) => ({
+      queryKey: ['list', '/finance/requests', 'home', status],
+      queryFn: () => api<{ items: Row[]; total: number }>('GET', `/finance/requests?status=${status}&pageSize=3`),
+    })),
+  });
+  return kinds.map((status, i) => {
+    const data = lists[i]?.data;
+    if (!data?.total) return null;
+    return (
+      <section className="panel panel-pad" key={status}>
+        <Head title={`${t(status === 'PENDING' ? 'payreq.homeApprove' : 'payreq.homePay')} (${data.total})`} to={`/payment-requests?status=${status}`} />
+        {data.items.map((r) => (
+          <Link className="news" key={r.id} to={`/payment-requests?open=${r.id}`}>
+            <TitleCell mark title={r.payeeName} sub={`${r.code} · ${grouped(r.amount)} ${r.currencyCode}${r.payBy ? ` · ${r.payBy}` : ''}`} />
           </Link>
         ))}
       </section>
