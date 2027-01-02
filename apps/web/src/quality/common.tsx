@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { CloseOutlined, FilePdfOutlined, PaperClipOutlined } from '@ant-design/icons';
+import { CloseOutlined, FileExcelOutlined, FilePdfOutlined, FileWordOutlined, PaperClipOutlined } from '@ant-design/icons';
 import { App, Image, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { QUALITY_FILE_MAX, QUALITY_FILE_TYPES, type QualityFileStage, type QualityStatus, type Severity } from '@erp/shared';
-import { api, ApiFailure, newId, type Row } from '../api';
+import { api, newId, upload, type Row } from '../api';
 import { useAction } from '../forms';
 import { errorText, localName, useI18n } from '../i18n';
+import { readAsUrl, shrink } from '../images';
+import { DaysLeft } from '../ui';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 
 export const localToday = () => dayjs().format('YYYY-MM-DD');
@@ -29,13 +31,7 @@ export function DueDate({ row }: { row: Row }) {
     return <span className="due num nowrap muted">{t('quality.closedOn', { date: dayjs(row.closedAt).format('MM-DD') })}</span>;
   }
   if (!row.dueDate || !['OPEN', 'PROCESSING'].includes(row.status)) return null;
-  const left = dayjs(row.dueDate).diff(localToday(), 'day');
-  const text = left < 0 ? t('quality.overdue', { n: -left }) : left === 0 ? t('quality.dueToday') : t('quality.daysLeft', { n: left });
-  return (
-    <span className={`due num nowrap${left < 0 ? ' late' : left <= 2 ? ' soon' : ''}`} title={row.dueDate}>
-      {text}
-    </span>
-  );
+  return <DaysLeft date={row.dueDate} />;
 }
 
 export interface CustomerOption {
@@ -88,12 +84,12 @@ export function ProductSelect({ orderId, ...props }: RemoteSelectProps<ProductOp
   );
 }
 
-/** 有处理权限的同事 */
-export function SolverSelect(props: { id?: string; value?: string | null; onChange?: (v: string | null) => void; allowClear?: boolean; placeholder?: string; style?: React.CSSProperties; 'aria-label'?: string }) {
+/** 同事。默认只列有处理权限的;who="helpers" 列所有能看质量反馈的,用来分整改事项 */
+export function SolverSelect({ who = 'solvers', ...props }: { who?: 'solvers' | 'helpers';  id?: string; value?: string | null; onChange?: (v: string | null) => void; allowClear?: boolean; placeholder?: string; style?: React.CSSProperties; 'aria-label'?: string }) {
   const { t, locale } = useI18n();
   const list = useQuery({
-    queryKey: ['options', 'solvers'],
-    queryFn: () => api<{ id: string; name: string; department: { nameZh: string; nameEn: string } | null }[]>('GET', '/quality/options/solvers'),
+    queryKey: ['options', who],
+    queryFn: () => api<{ id: string; name: string; department: { nameZh: string; nameEn: string } | null }[]>('GET', `/quality/options/${who}`),
   });
   return (
     <Select
@@ -121,54 +117,16 @@ export interface PendingFile {
   preview: string | null;
 }
 
-const readAsUrl = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('read'));
-    reader.readAsDataURL(blob);
-  });
-
-/** 手机照片很大,先缩到最长边 1800 像素再传。浏览器打不开的格式原样交给后端判断 */
-async function shrink(file: File): Promise<Blob> {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 400_000) return file;
-  try {
-    const image = await createImageBitmap(file);
-    const scale = Math.min(1, 1800 / Math.max(image.width, image.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(image.width * scale);
-    canvas.height = Math.round(image.height * scale);
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = '#fff'; // JPEG 没有透明,底色用白的
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const small = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
-    return small && small.size < file.size ? small : file;
-  } catch {
-    return file;
-  }
-}
-
 export async function uploadFile(caseId: string, stage: QualityFileStage, file: PendingFile) {
   const params = new URLSearchParams({ id: file.id, name: file.name, stage });
-  let res: Response;
-  try {
-    res = await fetch(`/api/quality/cases/${caseId}/files?${params}`, {
-      method: 'POST',
-      headers: { 'content-type': file.blob.type },
-      body: file.blob,
-    });
-  } catch {
-    throw new ApiFailure(0, { code: 'network' });
-  }
-  if (res.ok) return;
-  const body = await res.json().catch(() => null);
-  throw new ApiFailure(res.status, body?.code ? body : { code: res.status === 413 ? 'tooLarge' : 'server' });
+  await upload(`/quality/cases/${caseId}/files?${params}`, file.blob);
 }
 
 /** 照片墙:可以选文件、拖进来,也可以截图后直接粘贴。onAdd 不传就是只看 */
 export function Photos({
-  caseId,
+  base,
+  types = QUALITY_FILE_TYPES,
+  typeError = 'fileType',
   files = [],
   pending = [],
   paste,
@@ -176,7 +134,11 @@ export function Photos({
   onAdd,
   onRemove,
 }: {
-  caseId?: string;
+  /** 已上传文件的网址前缀 */
+  base?: string;
+  /** 收哪些格式,以及格式不对时的错误代码 */
+  types?: readonly string[];
+  typeError?: string;
   files?: Row[];
   pending?: PendingFile[];
   /** 接收粘贴。同一时间只让一处接收 */
@@ -191,8 +153,8 @@ export function Photos({
   const [over, setOver] = useState(false);
 
   const add = async (list: File[], pasted = false) => {
-    const good = list.filter((f) => (QUALITY_FILE_TYPES as readonly string[]).includes(f.type));
-    if (good.length < list.length) void message.error(errorText(t, 'fileType'));
+    const good = list.filter((f) => types.includes(f.type));
+    if (good.length < list.length) void message.error(errorText(t, typeError));
     if (!onAdd || good.length === 0 || busy) return;
     setBusy(true);
     try {
@@ -239,7 +201,7 @@ export function Photos({
   });
 
   const items = [
-    ...files.map((f) => ({ id: f.id as string, name: f.name as string, url: `/api/quality/cases/${caseId}/files/${f.id}`, image: f.mime !== 'application/pdf' })),
+    ...files.map((f) => ({ id: f.id as string, name: f.name as string, url: `/api${base}/${f.id}`, image: f.mime.startsWith('image/') })),
     ...pending.map((f) => ({ id: f.id, name: f.name, url: f.preview ?? undefined, image: f.preview !== null })),
   ];
   if (items.length === 0 && !onAdd) return null;
@@ -252,7 +214,7 @@ export function Photos({
               <Image src={f.url} alt={f.name} width={148} height={148} />
             ) : (
               <a className="photo-file" href={f.url} title={f.name}>
-                <FilePdfOutlined />
+                {/\.xlsx$/i.test(f.name) ? <FileExcelOutlined /> : /\.docx$/i.test(f.name) ? <FileWordOutlined /> : <FilePdfOutlined />}
                 <span>{f.name}</span>
               </a>
             )}
@@ -285,7 +247,7 @@ export function Photos({
           <input
             type="file"
             multiple
-            accept={QUALITY_FILE_TYPES.join(',')}
+            accept={types.join(',')}
             onChange={(e) => {
               void add([...(e.target.files ?? [])]);
               e.target.value = '';
@@ -304,7 +266,7 @@ export function CasePhotos({ row, stage, editable, paste }: { row: Row; stage: Q
   const act = useAction();
   return (
     <Photos
-      caseId={row.id}
+      base={`/quality/cases/${row.id}/files`}
       files={row.files.filter((f: Row) => f.stage === stage)}
       paste={paste}
       onAdd={

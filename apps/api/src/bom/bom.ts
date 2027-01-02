@@ -5,22 +5,31 @@ import {
   BOM_PRODUCT_TYPES,
   BOM_STATUSES,
   bomFeesSchema,
+  bomReplaceSchema,
   bomSchema,
   can,
   decimal,
   id as idField,
   isZero,
   requiredQuantity,
+  type BomCost,
   type BomExplosion,
   type BomNode,
   type BomProduct,
+  type BomReplaceResult,
   type BomTotal,
+  type OperationTime,
 } from '@erp/shared';
 import { z } from 'zod';
 import { diff, toAuditEntry, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { incomingByProduct } from '../purchase/progress.js';
+import { stockTotals } from '../stock/ledger.js';
+import { substitutesOf } from './substitutes.js';
+import { D } from '../decimal.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, notFound, parse } from '../errors.js';
+import { hourlyRates, laborPerUnit } from '../production/times.js';
 import { Prisma } from '../generated/prisma/client.js';
 
 // 物料清单。业务规则见 docs/bom.md,字段和算法在 @erp/shared 的 bom.ts
@@ -40,6 +49,8 @@ const listQuery = z.object({
   status: z.enum([...BOM_STATUSES, 'all']).optional(),
   /** 用到这种料的 BOM */
   componentId: idField().optional(),
+  /** 做这个产品的 BOM */
+  productId: idField().optional(),
 });
 const productQuery = z.object({
   q: z.string().trim().max(100).default(''),
@@ -56,6 +67,7 @@ const productFields = {
   nameEn: true,
   spec: true,
   type: true,
+  imageId: true,
   unitCode: true,
   active: true,
 } as const;
@@ -128,10 +140,11 @@ export class BomService {
   constructor(private readonly db: Db) {}
 
   async list(query: unknown) {
-    const { page, pageSize, q, status, componentId } = parse(listQuery, query);
+    const { page, pageSize, q, status, componentId, productId } = parse(listQuery, query);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where: Prisma.BomWhereInput = {
       ...(status === undefined ? { status: { in: ['DRAFT', 'ACTIVE'] } } : status !== 'all' && { status }),
+      productId,
       ...(componentId && { lines: { some: { productId: componentId } } }),
       ...(q && { product: { OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }] } }),
     };
@@ -216,14 +229,53 @@ export class BomService {
 
   /** 从任何一个没作废的版本复制出一份草稿,加工费一起复制 */
   async copy(actor: Actor, sourceId: string, body: unknown) {
-    const { id } = parse(newIdInput, body);
+    return this.copyAs(actor, sourceId, parse(newIdInput, body).id);
+  }
+
+  /** 批量换料。每张 BOM 一个事务:换不了的说明原因,不影响其他的 */
+  async replace(actor: Actor, body: unknown): Promise<BomReplaceResult[]> {
+    const { fromId, toId, ratio, boms } = parse(bomReplaceSchema, body);
+    const results: BomReplaceResult[] = [];
+    for (const { id, draftId } of boms) {
+      try {
+        await this.copyAs(actor, id, draftId, { fromId, toId, ratio });
+        results.push({ id, draftId, error: null });
+      } catch (e) {
+        if (!(e instanceof AppError)) throw e;
+        results.push({ id, draftId: null, error: e.fields?.[0]?.code ?? e.code });
+      }
+    }
+    return results;
+  }
+
+  private async copyAs(actor: Actor, sourceId: string, id: string, swap?: { fromId: string; toId: string; ratio: string }) {
     return this.db.$transaction(async (tx) => {
-      const source = await this.find(tx, sourceId);
-      if (source.status === 'VOID') throw new AppError(422, 'bomStatus');
+      const original = await this.find(tx, sourceId);
+      if (original.status === 'VOID' || (swap && original.status !== 'ACTIVE')) throw new AppError(422, 'bomStatus');
+      const source = swap
+        ? {
+            ...original,
+            lines: original.lines.map((l) =>
+              l.productId === swap.fromId
+                ? { ...l, productId: swap.toId, quantity: l.quantity.times(swap.ratio).toDecimalPlaces(6, Prisma.Decimal.ROUND_UP) }
+                : l,
+            ),
+          }
+        : original;
       const products = await this.lockProducts(tx, source);
       const created = await this.alreadyCreated(tx, actor, id);
       if (created) return created;
-      const { revision } = await this.prepareNew(tx, source.productId, products);
+      const { units, revision } = await this.prepareNew(tx, source.productId, products);
+      if (swap) {
+        if (!original.lines.some((l) => l.productId === swap.fromId)) throw fieldError('fromId', 'bomNotUsed');
+        // 换完以后和手工修改一样检查:新料要启用、不能重复、不能绕圈
+        const input = parse(bomSchema, {
+          ...source,
+          outputQty: source.outputQty.toFixed(),
+          lines: source.lines.map((l) => ({ ...l, quantity: l.quantity.toFixed(), scrapPercent: l.scrapPercent.toFixed() })),
+        });
+        await this.checkInput(tx, input, products, units, original);
+      }
       await tx.bom.create({
         data: {
           id,
@@ -375,7 +427,7 @@ export class BomService {
   }
 
   /** 做 quantity 个要用多少料,一层一层往下算。顶层用指定的版本,下面各层用生效的版本 */
-  async explode(id: string, query: unknown): Promise<BomExplosion> {
+  async explode(actor: Actor, id: string, query: unknown): Promise<BomExplosion> {
     const { quantity } = parse(quantityQuery, query);
     const root = await this.find(this.db, id);
     const active = await this.loadActive(this.db, root.lines.map((l) => l.productId));
@@ -418,7 +470,111 @@ export class BomService {
         };
       });
     const tree = expand(root, quantity, [root.productId], '');
+    if (can(actor.permissions, 'stock.view')) {
+      const ids = [...totals.keys()];
+      const [stock, incoming] = await Promise.all([stockTotals(this.db, ids), incomingByProduct(this.db, ids)]);
+      const free = (from: typeof stock, productId: string) => {
+        const s = from.get(productId);
+        return s ? D.max(new D(s.usable).minus(s.reserved), 0) : new D(0);
+      };
+      for (const [productId, total] of totals) {
+        const available = free(stock, productId);
+        total.available = available.toFixed();
+        total.incoming = (incoming.get(productId) ?? new D(0)).toFixed();
+        total.short = D.max(new D(total.required).minus(available), 0).toFixed();
+      }
+      const others = await substitutesOf(this.db, ids.filter((x) => totals.get(x)!.short !== '0'));
+      const otherStock = await stockTotals(this.db, others.map((x) => x.substitute.id));
+      for (const { materialId, ratio, substitute } of others) {
+        const total = totals.get(materialId)!;
+        (total.substitutes ??= []).push({
+          product: substitute,
+          required: ratio.times(total.short!).toDecimalPlaces(decimals.get(substitute.unitCode)!, D.ROUND_UP).toFixed(),
+          available: free(otherStock, substitute.id).toFixed(),
+        });
+      }
+    }
     return { tree, totals: [...totals.values()].sort((a, b) => (a.product.code < b.product.code ? -1 : 1)) };
+  }
+
+  /**
+   * 按生效的 BOM 估算做一个产品的成本,本位币:每一层的用料加上加工费,损耗算进去。
+   * 半成品有生效的 BOM 就往下算,没有才用它自己的参考成本。这里不取整,因为算的是平均到每一个的成本。
+   */
+  async estimate(productId: string): Promise<BomCost> {
+    if (!idField().safeParse(productId).success) throw notFound();
+    const boms = await this.loadActive(this.db, [productId]);
+    const root = boms.get(productId);
+    if (!root) throw new AppError(422, 'noActiveBom');
+    const { baseCurrencyCode } = await this.db.company.findUniqueOrThrow({ where: { id: 1 } });
+    const parts = [...new Set([...boms.values()].flatMap((b) => b.lines.map((l) => l.productId)))];
+    const costs = new Map(
+      (await this.db.productCost.findMany({ where: { productId: { in: parts }, baseCurrencyCode, cost: { not: null } } })).map((c) => [c.productId, c.cost!]),
+    );
+    const rates = new Map<string, Prisma.Decimal | null>([[baseCurrencyCode, new Prisma.Decimal(1)]]);
+    for (const currencyCode of new Set([...boms.values()].flatMap((b) => b.operations.flatMap((o) => o.currencyCode ?? [])))) {
+      if (rates.has(currencyCode)) continue;
+      const row = await this.db.exchangeRate.findFirst({ where: { currencyCode, baseCurrencyCode, active: true }, orderBy: { date: 'desc' } });
+      rates.set(currencyCode, row?.rate ?? null);
+    }
+
+    // 自己做的工序没有写加工费的,按标准工时和工作中心每小时的成本估算(docs/production.md)
+    const times = new Map((await this.db.productTime.findMany({ where: { productId: { in: [...boms.keys()] } } })).map((t) => [t.productId, t.operations as OperationTime[]]));
+    const labor = await hourlyRates(this.db);
+    const laborOf = (bom: FullBom, o: FullBom['operations'][number]) =>
+      o.type === 'INHOUSE' ? laborPerUnit(times.get(bom.productId)?.find((t) => t.operationId === o.id), labor) : null;
+    const missing = new Map<string, BomProduct>();
+    const missingRates = new Set<string>();
+    const noFee = new Set<string>();
+    const known = new Map<string, Prisma.Decimal>();
+    const feeOf = (bom: FullBom, o: FullBom['operations'][number]) => {
+      const worked = o.unitFee === null ? laborOf(bom, o) : null;
+      if (worked) return worked;
+      if (o.unitFee === null) noFee.add(`${bom.product.code} ${o.name}`);
+      const rate = o.currencyCode === null ? null : rates.get(o.currencyCode);
+      if (o.unitFee !== null && !rate) missingRates.add(o.currencyCode!);
+      return o.unitFee === null || !rate ? null : o.unitFee.times(rate);
+    };
+    const each = (bom: FullBom, l: FullBom['lines'][number]) => l.quantity.times(l.scrapPercent.div(100).plus(1)).div(bom.outputQty);
+    const costOf = (product: BomProduct, path: string[]): Prisma.Decimal => {
+      const done = known.get(product.id);
+      if (done) return done;
+      if (path.includes(product.id)) throw new AppError(422, 'bomCycle');
+      const bom = boms.get(product.id);
+      let cost = new Prisma.Decimal(0);
+      if (!bom) {
+        const own = costs.get(product.id);
+        if (own) cost = own;
+        else missing.set(product.id, product);
+      } else {
+        for (const l of bom.lines) cost = cost.plus(each(bom, l).times(costOf(l.product, [...path, product.id])));
+        for (const o of bom.operations) cost = cost.plus(feeOf(bom, o) ?? 0);
+      }
+      known.set(product.id, cost);
+      return cost;
+    };
+    const cost = costOf(root.product, []);
+    return {
+      revision: root.revision,
+      unitCode: root.unitCode,
+      baseCurrencyCode,
+      cost: cost.toDecimalPlaces(4).toFixed(),
+      lines: root.lines.map((l) => {
+        const [quantity, unitCost] = [each(root, l), known.get(l.productId)!];
+        return {
+          product: l.product,
+          quantity: quantity.toDecimalPlaces(6).toFixed(),
+          unitCode: l.unitCode,
+          unitCost: missing.has(l.productId) ? null : unitCost.toDecimalPlaces(4).toFixed(),
+          amount: quantity.times(unitCost).toDecimalPlaces(4).toFixed(),
+          fromBom: boms.has(l.productId),
+        };
+      }),
+      operations: root.operations.map((o) => ({ id: o.id, name: o.name, amount: feeOf(root, o)?.toDecimalPlaces(4).toFixed() ?? null })),
+      missing: [...missing.values()],
+      missingRates: [...missingRates],
+      noFee: [...noFee],
+    };
   }
 
   // ───────────── 内部 ─────────────
@@ -625,6 +781,13 @@ export class BomController {
     return this.boms.create(actor, body);
   }
 
+  @Need('bom.edit')
+  @Post('replace')
+  @HttpCode(200)
+  replace(@CurrentActor() actor: Actor, @Body() body: unknown) {
+    return this.boms.replace(actor, body);
+  }
+
   @Need('bom.view')
   @Get(':id')
   get(@CurrentActor() actor: Actor, @Param('id') id: string) {
@@ -639,8 +802,8 @@ export class BomController {
 
   @Need('bom.view')
   @Get(':id/explosion')
-  explode(@Param('id') id: string, @Query() query: unknown) {
-    return this.boms.explode(id, query);
+  explode(@CurrentActor() actor: Actor, @Param('id') id: string, @Query() query: unknown) {
+    return this.boms.explode(actor, id, query);
   }
 
   @Need('bom.edit')

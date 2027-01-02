@@ -1,8 +1,12 @@
 import { Tag } from 'antd';
 import {
   BALANCE_TRIGGERS,
+  CALENDAR_KINDS,
+  CUSTOMER_LEVELS,
+  CUSTOMER_SOURCES,
   INCOTERMS,
   PRODUCT_TYPES,
+  REST_RULES,
   can,
   type Locale,
   type Me,
@@ -18,7 +22,7 @@ import { Person, ProductMark, TitleCell } from '../ui';
 
 export type Source =
   | { lookup: LookupName; by: 'id' | 'code'; filter?: (o: Option, me: Me) => boolean }
-  | { enum: readonly string[]; prefix?: 'type' | 'trigger' }
+  | { enum: readonly string[]; prefix?: 'type' | 'trigger' | 'source' | 'rest' | 'calendar' }
   | 'countries';
 
 export interface Field {
@@ -54,6 +58,9 @@ export interface PageConfig {
   searchHint?: Key;
   /** 新建时的初始值 */
   defaults?: Row;
+  /** 标题下面的说明,和官方查询的链接 */
+  hint?: Key;
+  link?: { label: Key; url: string };
   /** 作废/恢复,而不是停用/启用 */
   voidable?: boolean;
   /** 系统维护、不能手工改的行 */
@@ -69,7 +76,7 @@ const inScope = (o: Option, me: Me) =>
 const colleagues = byId('users', inScope);
 
 /** 新选的负责人还必须看得到客户。筛选时不限,才找得到以前交错人的客户 */
-const owners = byId('users', (o, me) => o.canOwnCustomers === true && inScope(o, me));
+export const owners = byId('users', (o, me) => o.canOwnCustomers === true && inScope(o, me));
 
 /** 第一栏:名称加编号。mark 会在前面加一个彩色字头,用于客户、供应商这类有很多家的资料 */
 const title = (name: 'name' | 'local', mark?: boolean): Column => ({
@@ -115,15 +122,19 @@ const remark: Field = { name: 'remark', kind: 'area', span: 24 };
 export const PAGES: Record<ResourceKey, PageConfig> = {
   customers: {
     title: (r) => `${r.code} ${r.name}`,
+    searchHint: 'ui.searchParty',
     columns: [
       title('name', true),
       country,
+      { name: 'level', width: 90 },
       currency,
       { name: 'paymentTermId', render: (r, { locale }) => r.paymentTerm && localName(locale, r.paymentTerm) },
       { name: 'ownerId', width: 150, render: (r) => <Person name={r.owner?.name} /> },
     ],
     filters: [
       { name: 'country', kind: 'select', source: 'countries' },
+      { name: 'level', kind: 'select', source: { enum: CUSTOMER_LEVELS } },
+      { name: 'source', kind: 'select', source: { enum: CUSTOMER_SOURCES, prefix: 'source' } },
       { name: 'ownerId', kind: 'select', source: colleagues, permission: ['customer.viewDept', 'customer.viewAll'] },
     ],
     sections: [
@@ -135,6 +146,8 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'shortName' },
           { name: 'country', kind: 'select', source: 'countries', required: true },
           { name: 'ownerId', kind: 'select', source: owners, required: true, permission: ['customer.viewDept', 'customer.viewAll'] },
+          { name: 'source', kind: 'select', source: { enum: CUSTOMER_SOURCES, prefix: 'source' } },
+          { name: 'level', kind: 'select', source: { enum: CUSTOMER_LEVELS } },
           { name: 'taxNo' },
           { name: 'website' },
         ],
@@ -147,6 +160,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'tradeTerm', kind: 'select', source: { enum: INCOTERMS } },
           { name: 'destinationPortId', kind: 'select', source: byId('ports') },
           { name: 'creditLimit', kind: 'decimal', permission: ['customer.credit'], hint: 'hint.credit' },
+          { name: 'holdReason', permission: ['customer.credit'], hint: 'hint.hold' },
         ],
       },
       { title: 'sec.contacts', fields: [contacts] },
@@ -170,6 +184,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
 
   suppliers: {
     title: (r) => `${r.code} ${r.name}`,
+    searchHint: 'ui.searchParty',
     columns: [
       title('name', true),
       {
@@ -239,7 +254,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
       {
         name: 'name',
         render: (r, { locale }) => (
-          <TitleCell title={localName(locale, r)} sub={r.code} mark={<ProductMark type={r.type} />} />
+          <TitleCell title={localName(locale, r)} sub={r.code} mark={<ProductMark type={r.type} imageId={r.imageId} />} />
         ),
       },
       { name: 'nameEn' },
@@ -259,7 +274,7 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
         ),
       },
     ],
-    filters: [{ name: 'type', kind: 'select', source: { enum: PRODUCT_TYPES, prefix: 'type' } }],
+    filters: [{ name: 'categoryId', kind: 'select', source: byId('productCategories') }, { name: 'type', kind: 'select', source: { enum: PRODUCT_TYPES, prefix: 'type' } }],
     defaults: { type: 'FINISHED', unitCode: 'PCS', trackBatch: false, trackSerial: false },
     sections: [
       {
@@ -269,17 +284,23 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'nameEn' },
           codeField(true),
           { name: 'type', kind: 'select', source: { enum: PRODUCT_TYPES, prefix: 'type' }, required: true },
+          { name: 'categoryId', kind: 'select', source: byId('productCategories') },
           { name: 'spec', kind: 'area' },
           { name: 'specEn', kind: 'area' },
           { name: 'unitCode', kind: 'select', source: byCode('units'), required: true },
           { name: 'hsCode' },
           { name: 'barcode' },
+          { name: 'minStock', kind: 'decimal' },
+          { name: 'minOrder', kind: 'decimal' },
         ],
       },
       {
         title: 'sec.packing',
         fields: [
           { name: 'qtyPerCarton', kind: 'decimal' },
+          { name: 'cartonLength', kind: 'decimal' },
+          { name: 'cartonWidth', kind: 'decimal' },
+          { name: 'cartonHeight', kind: 'decimal' },
           { name: 'cartonVolume', kind: 'decimal' },
           { name: 'cartonGrossWeight', kind: 'decimal' },
           { name: 'cartonNetWeight', kind: 'decimal' },
@@ -377,6 +398,41 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
           { name: 'currencyCode', kind: 'select', source: byCode('currencies'), required: true },
           { name: 'date', kind: 'date', required: true },
           { name: 'rate', kind: 'decimal', required: true, span: 24, hint: 'hint.rate' },
+          remark,
+        ],
+      },
+    ],
+  },
+
+  'refund-rates': {
+    title: (r) => `${r.hsCode} ${r.nameZh}`,
+    voidable: true,
+    searchHint: 'rates.search',
+    hint: 'rates.hint',
+    link: { label: 'rates.lookup', url: 'https://hd.chinatax.gov.cn/nszx2023/cktslcx2023.html' },
+    columns: [
+      { name: 'hsCode', width: 150, render: (r) => <span className="num">{r.hsCode}</span> },
+      { name: 'nameZh' },
+      { name: 'effectiveFrom', width: 120, render: (r) => <span className="num nowrap">{r.effectiveFrom}</span> },
+      { name: 'vatRate', width: 110, align: 'right', render: (r) => <span className="num">{`${r.vatRate}%`}</span> },
+      { name: 'refundRate', width: 110, align: 'right', render: (r) => <b className="num">{`${r.refundRate}%`}</b> },
+      { name: 'basis' },
+      { name: 'unit1', width: 90 },
+    ],
+    defaults: { vatRate: '13' },
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          { name: 'hsCode', required: true, hint: 'rates.codeHint' },
+          { name: 'nameZh', required: true },
+          { name: 'vatRate', kind: 'decimal', required: true },
+          { name: 'refundRate', kind: 'decimal', required: true },
+          { name: 'effectiveFrom', kind: 'date', required: true, hint: 'rates.fromHint' },
+          { name: 'basis', hint: 'rates.basisHint' },
+          { name: 'unit1', hint: 'rates.unitHint' },
+          { name: 'unit2' },
+          { name: 'elements', kind: 'area', span: 24, hint: 'rates.elementsHint' },
           remark,
         ],
       },
@@ -483,10 +539,60 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
     ],
   },
 
+  'product-categories': {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [title('local'), { name: 'nameEn' }, { name: 'remark' }],
+    sections: [{ title: 'sec.basic', fields: [codeField(true), ...names, remark] }],
+  },
   'defect-types': {
     title: (r) => `${r.code} ${r.nameZh}`,
     columns: [title('local'), { name: 'remark' }],
     sections: [{ title: 'sec.basic', fields: [codeField(false), ...names, remark] }],
+  },
+  'work-centers': {
+    title: (r) => `${r.code} ${r.nameZh}`,
+    columns: [
+      title('local'),
+      { name: 'dailyHours', width: 150, align: 'right' },
+      { name: 'rest', width: 150, render: (r, { t }) => t(`rest.${r.rest}` as Key) },
+      { name: 'remark' },
+    ],
+    defaults: { dailyHours: '8', rest: 'SUN' },
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          codeField(false),
+          { name: 'dailyHours', kind: 'decimal', required: true, hint: 'hint.dailyHours' },
+          { name: 'nameZh', required: true },
+          { name: 'nameEn' },
+          { name: 'rest', kind: 'select', source: { enum: REST_RULES, prefix: 'rest' }, required: true },
+          remark,
+        ],
+      },
+    ],
+  },
+  'calendar-days': {
+    title: (r) => r.date,
+    searchHint: 'f.remark',
+    voidable: true,
+    columns: [
+      { name: 'date', width: 150, render: (r) => <span className="num">{r.date}</span> },
+      { name: 'kind', label: 'f.calendarKind', width: 180, render: (r, { t }) => <span className={`code-chip kind-${r.kind === 'REST' ? 'out' : 'in'}`}>{t(`calendar.${r.kind}` as Key)}</span> },
+      { name: 'remark' },
+    ],
+    defaults: { kind: 'REST' },
+    filters: [{ name: 'kind', label: 'f.calendarKind', kind: 'select', source: { enum: CALENDAR_KINDS, prefix: 'calendar' } }],
+    sections: [
+      {
+        title: 'sec.basic',
+        fields: [
+          { name: 'date', kind: 'date', required: true },
+          { name: 'kind', label: 'f.calendarKind', kind: 'select', source: { enum: CALENDAR_KINDS, prefix: 'calendar' }, required: true, hint: 'hint.calendarKind' },
+          remark,
+        ],
+      },
+    ],
   },
   departments: {
     title: (r) => `${r.code} ${r.nameZh}`,

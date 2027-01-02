@@ -43,7 +43,12 @@ export const companySchema = z.object({
   email: email(),
   taxNo: optionalText(50),
   baseCurrencyCode: currencyCode(),
+  /** 新报价单和新订单自动带出的备注 */
+  quotationRemark: optionalText(2000),
+  orderRemark: optionalText(2000),
 });
+/** 打印单据用的公司标志和印章 */
+export const COMPANY_IMAGES = ['LOGO', 'SEAL'] as const;
 
 export const userSchema = z.object({
   username: username(),
@@ -65,6 +70,24 @@ export const roleSchema = z.object({
 });
 
 /** 同事离职或换岗时,把他负责的客户全部交给另一个人 */
+/** 临时授权最长几天 */
+export const GRANT_DAYS = 90;
+/** 能临时给的权限。管理用户和角色的不能,不然拿到的人可以再给别人 */
+export const GRANTABLE = PERMISSIONS.filter((p) => !/^(user|role)\./.test(p));
+export const grantSchema = z
+  .object({
+    id: id(),
+    permissions: z
+      .array(z.enum(PERMISSIONS, { error: 'invalid' }).refine((p) => GRANTABLE.includes(p), 'invalid'), { error: 'required' })
+      .min(1, 'required')
+      .transform(completePermissions),
+    startsAt: z.iso.datetime({ error: 'required' }),
+    endsAt: z.iso.datetime({ error: 'required' }),
+    note: optionalText(500),
+  })
+  .refine((v) => v.endsAt > v.startsAt, { path: ['endsAt'], error: 'grantOver' })
+  .refine((v) => Date.parse(v.endsAt) - Date.parse(v.startsAt) <= (GRANT_DAYS + 1) * 86_400_000, { path: ['endsAt'], error: 'range' });
+
 export const handoverSchema = z.object({ toUserId: id() });
 
 export interface Me {
@@ -76,7 +99,7 @@ export interface Me {
   permissions: string[];
   isBoss: boolean;
   departmentId: string | null;
-  company: { nameZh: string; nameEn: string; baseCurrencyCode: string };
+  company: { nameZh: string; nameEn: string; baseCurrencyCode: string; quotationRemark: string; orderRemark: string };
 }
 
 export interface AuditEntry {

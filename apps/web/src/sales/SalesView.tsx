@@ -1,12 +1,14 @@
 import { Table } from 'antd';
+import { Link } from 'react-router';
 import type { SalesKind } from '@erp/shared';
 import type { Row } from '../api';
 import { countryName } from '../countries';
 import { localName, useI18n } from '../i18n';
-import { grouped, Info, TitleCell } from '../ui';
+import { grouped, Info, ProductMark, TitleCell } from '../ui';
+import { OldRate } from './common';
 
 /** 只看不改的单据内容。现在的内容、旧版本和等待审批的变更都用它显示 */
-export function SalesView({ kind, doc }: { kind: SalesKind; doc: Row }) {
+export function SalesView({ kind, doc, ordered }: { kind: SalesKind; doc: Row; ordered?: Record<string, string> }) {
   const { t, locale } = useI18n();
   const money = (v: string) => <span className="num">{`${grouped(v)} ${doc.currencyCode}`}</span>;
   const showCost = doc.lines.some((l: Row) => l.unitCost);
@@ -54,15 +56,30 @@ export function SalesView({ kind, doc }: { kind: SalesKind; doc: Row }) {
             {
               title: t('f.product'),
               render: (_, l) => (
-                <TitleCell title={localName(locale, l)} sub={[l.productCode, l.spec, l.remark].filter(Boolean).join(' · ')} />
+                <TitleCell mark={l.imageId && <ProductMark type="" imageId={l.imageId} />} title={localName(locale, l)} sub={[l.productCode, l.customerItemNo && `${t('f.customerItemNo')} ${l.customerItemNo}`, l.spec, l.remark].filter(Boolean).join(' · ')} />
               ),
             },
             {
               title: t('f.salesQuantity'),
               width: 130,
               align: 'right',
-              render: (_, l) => <span className="num">{`${grouped(l.quantity)} ${l.unitCode}`}</span>,
+              render: (_, l) => (
+                <>
+                  <span className="num nowrap">{`${grouped(l.quantity)} ${l.unitCode}`}</span>
+                  {l.deliveryDate && <small className="block muted num nowrap">{t('batch.due', { date: l.deliveryDate })}</small>}
+                </>
+              ),
             },
+            ...(ordered
+              ? [
+                  {
+                    title: t('sales.orderedQuantity'),
+                    width: 110,
+                    align: 'right' as const,
+                    render: (_: unknown, l: Row) => <span className="num">{grouped(ordered[l.id] ?? '0')}</span>,
+                  },
+                ]
+              : []),
             { title: t('f.unitPrice'), width: 120, align: 'right', render: (_, l) => <span className="num">{grouped(l.unitPrice)}</span> },
             {
               title: t('f.amount'),
@@ -96,9 +113,13 @@ export function SalesView({ kind, doc }: { kind: SalesKind; doc: Row }) {
           ]}
           total={money(doc.total)}
           note={
-            doc.baseTotal !== null && doc.currencyCode !== doc.baseCurrencyCode
-              ? `${t('sales.inBase')} ${grouped(doc.baseTotal)} ${doc.baseCurrencyCode} · ${t('sales.rateLine', { rate: doc.rate, date: doc.rateDate })}`
-              : undefined
+            doc.baseTotal !== null && doc.currencyCode !== doc.baseCurrencyCode ? (
+              <>
+                {`${t('sales.inBase')} ${grouped(doc.baseTotal)} ${doc.baseCurrencyCode} · ${t('sales.rateLine', { rate: doc.rate, date: doc.rateDate })}`}
+                {/* 生效后汇率不再变,只在还能改的时候提醒 */}
+                {['DRAFT', 'PENDING'].includes(doc.status) && <OldRate rateDate={doc.rateDate} date={doc.date} />}
+              </>
+            ) : undefined
           }
         />
       </section>
@@ -156,6 +177,43 @@ export function MarginLine({ margin, base }: { margin?: Row; base: string }) {
   return (
     <div className="margin-line num">
       <span className="muted">{t('sales.margin')}</span> <b>{text}</b>
+    </div>
+  );
+}
+
+/** 估算的箱数、体积和重量。一行都算不出来时不显示 */
+/** 大概占多大的柜。常见可用体积(立方米)和载重(公斤),只用来提醒,所以可以用 Number */
+const CONTAINERS = [
+  ['20GP', 28, 21_000],
+  ['40GP', 58, 26_000],
+  ['40HQ', 68, 26_000],
+] as const;
+export function container(volume: string, weight: string) {
+  const load = ([, v, w]: (typeof CONTAINERS)[number]) => Math.max(Number(volume) / v, Number(weight) / w);
+  const fit = CONTAINERS.find((c) => load(c) <= 1) ?? CONTAINERS[2];
+  const share = load(fit);
+  return { type: fit[0], count: Math.max(1, Math.ceil(share)), percent: Math.max(1, Math.round(share * 100)), small: Number(volume) < 15 && Number(weight) < 10_000 };
+}
+
+/** link 是装柜计算的网址 */
+export function PackingLine({ packing, lines, link }: { packing?: Row; lines: number; link?: string }) {
+  const { t } = useI18n();
+  if (!packing || packing.missing === lines) return null;
+  const { small, ...box } = container(packing.volume, packing.grossWeight);
+  return (
+    <div className="related packing num">
+      <span className="muted">{t('sales.packing')}</span>
+      <b>
+        {t('sales.packingLine', {
+          cartons: grouped(packing.cartons),
+          volume: grouped(packing.volume),
+          gross: grouped(packing.grossWeight),
+          net: grouped(packing.netWeight),
+        })}
+      </b>
+      {Number(packing.volume) > 0 && <span className="muted">{t(box.count > 1 ? 'sales.containers' : small ? 'sales.lcl' : 'sales.container', box)}</span>}
+      {packing.missing > 0 && <span className="muted">{t('sales.packingMissing', { n: packing.missing })}</span>}
+      {link && <Link to={link}>{t('container-loading')}</Link>}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   App,
   Button,
   Col,
+  DatePicker,
   Drawer,
   Dropdown,
   Form,
@@ -22,10 +23,10 @@ import {
 import dayjs from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { handoverSchema, temporaryPasswordSchema, userSchema } from '@erp/shared';
+import { GRANT_DAYS, GRANTABLE, grantSchema, handoverSchema, temporaryPasswordSchema, userSchema, type Permission } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { FailureAlert, useAction, useSubmit } from '../forms';
-import { errorText, localName, useI18n } from '../i18n';
+import { errorText, localName, permissionText, useI18n } from '../i18n';
 import { SourceSelect } from '../master/fields';
 import { EmptyList, Info, PageHead, StatusTag, TitleCell } from '../ui';
 import { PermissionView } from './permissions';
@@ -217,7 +218,7 @@ function UserDrawer({
   // 正在编辑的那一版。别人在这期间改过,保存时会提示,不会覆盖
   const [editing, setEditing] = useState<Row | null>(user === null ? {} : null);
   const [dirty, setDirty] = useState(false);
-  const [dialog, setDialog] = useState<'password' | 'handover' | null>(null);
+  const [dialog, setDialog] = useState<'password' | 'handover' | 'grant' | null>(null);
 
   const self = user?.id === me.id;
   const editable = user && can('user.edit') && (me.isBoss || self || !user.restricted);
@@ -263,7 +264,7 @@ function UserDrawer({
     if (!u.active) return void run();
     modal.confirm({
       title: t('ui.deactivateTitle', { name: u.name }),
-      content: u.customerCount ? t('users.deactivateCustomers', { n: u.customerCount }) : t('users.deactivateText'),
+      content: u.customerCount || u.inquiryCount ? t('users.deactivateCustomers', { n: u.customerCount, m: u.inquiryCount }) : t('users.deactivateText'),
       okText: t('act.deactivate'),
       okButtonProps: { danger: true },
       onOk: run,
@@ -280,9 +281,10 @@ function UserDrawer({
   const more = !user
     ? []
     : [
-        ...(user.customerCount > 0 && can('customer.edit') && can('customer.viewAll')
+        ...((user.customerCount > 0 || user.inquiryCount > 0) && can('customer.edit') && can('customer.viewAll')
           ? [{ key: 'handover', label: t('users.handover'), onClick: () => setDialog('handover') }]
           : []),
+        ...(me.isBoss && !self && user.active && !user.roles.some((r: Row) => r.permissions.includes('*')) ? [{ key: 'grant', label: t('grant.title'), onClick: () => setDialog('grant') }] : []),
         ...(editable && !self
           ? [
               ...(isLocked(user)
@@ -360,7 +362,9 @@ function UserDrawer({
     </>
   );
 
-  const granted = [...new Set<string>(user?.roles.flatMap((r: Row) => r.permissions) ?? [])];
+  const inForce = (g: Row) => Date.parse(g.startsAt) <= Date.now();
+  const grants: Row[] = user?.grants ?? [];
+  const granted = [...new Set<string>([...(user?.roles ?? []), ...grants.filter(inForce)].flatMap((r: Row) => r.permissions))];
   const view = user && (
     <>
       {can('user.edit') && !editable && (
@@ -374,12 +378,36 @@ function UserDrawer({
           <Info label={t('f.phone')}>{user.phone}</Info>
           <Info label={t('f.email')}>{user.email}</Info>
           <Info label={t('f.customerCount')}>{user.customerCount || null}</Info>
+          <Info label={t('f.inquiryCount')}>{user.inquiryCount || null}</Info>
           <Info label={t('f.lastLoginAt')}>{user.lastLoginAt ? time(user.lastLoginAt) : t('users.neverLoggedIn')}</Info>
           <Info label={t('f.roles')} wide>
             <RoleTags roles={user.roles} />
           </Info>
         </dl>
       </section>
+      {grants.length > 0 && (
+        <section className="form-card">
+          <h2>{t('grant.title')}</h2>
+          {grants.map((g) => (
+            <div className="permission-row who-row" key={g.id}>
+              <span>
+                <span className="num">{`${time(g.startsAt)} – ${time(g.endsAt)}`}</span>
+                <small className="block muted">{[inForce(g) ? t('grant.now') : t('grant.later'), g.createdByName, g.note].filter(Boolean).join(' · ')}</small>
+              </span>
+              <span>
+                {g.permissions.map((p: Permission) => (
+                  <Tag key={p}>{permissionText(t, p)}</Tag>
+                ))}
+                {me.isBoss && (
+                  <Button type="link" size="small" danger onClick={() => modal.confirm({ title: t('grant.stopAsk', { name: user.name }), okText: t('grant.stop'), okButtonProps: { danger: true }, onOk: () => act(() => api('POST', `/users/${user.id}/grants/${g.id}/stop`)) })}>
+                    {t('grant.stop')}
+                  </Button>
+                )}
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
       <section className="form-card">
         <h2>{t('users.effective')}</h2>
         <p className="permission-note">{t('users.effectiveText')}</p>
@@ -387,9 +415,7 @@ function UserDrawer({
           permissions={granted}
           source={(p) =>
             t('roles.fromRoles', {
-              names: user.roles
-                .filter((r: Row) => r.permissions.includes(p))
-                .map((r: Row) => localName(locale, r))
+              names: [...user.roles.filter((r: Row) => r.permissions.includes(p)).map((r: Row) => localName(locale, r)), ...(grants.some((g) => inForce(g) && g.permissions.includes(p)) ? [t('grant.title')] : [])]
                 .join(t('ui.comma')),
             })
           }
@@ -454,6 +480,7 @@ function UserDrawer({
           ]}
         />
       )}
+      {dialog === 'grant' && <GrantModal user={user!} onClose={() => setDialog(null)} />}
       {dialog === 'password' && <ResetModal user={user!} onClose={() => setDialog(null)} />}
       {dialog === 'handover' && <HandoverModal user={user!} onClose={() => setDialog(null)} />}
     </Drawer>
@@ -504,6 +531,52 @@ function Logins({ id }: { id: string }) {
   );
 }
 
+/** 临时授权:选几项权限和到哪天为止。到时间自动失效,不用记得收回 */
+function GrantModal({ user, onClose }: { user: Row; onClose: () => void }) {
+  const { t } = useI18n();
+  const [form] = Form.useForm();
+  const [id] = useState(newId);
+  const { submit, busy, failure, clearErrors } = useSubmit(form);
+  const has = new Set<string>([...user.roles, ...user.grants].flatMap((r: Row) => r.permissions));
+  const options = GRANTABLE.filter((p) => !has.has(p)).map((p) => ({ value: p, label: permissionText(t, p) }));
+  const save = async (v: Row) => {
+    const body = {
+      id,
+      permissions: v.permissions,
+      note: v.note,
+      startsAt: v.from && v.from.isAfter(dayjs()) ? v.from.startOf('day').toISOString() : new Date().toISOString(),
+      endsAt: v.endsAt?.endOf('day').toISOString(),
+    };
+    if (await submit(grantSchema, body, () => api('POST', `/users/${user.id}/grants`, body))) onClose();
+  };
+  return (
+    <Modal open title={`${t('grant.title')} · ${user.name}`} okText={t('grant.give')} confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose}>
+      <FailureAlert code={failure === 'validation' ? null : failure} />
+      <p className="muted">{t('grant.hint')}</p>
+      <Form form={form} layout="vertical" onFinish={save} onValuesChange={clearErrors} initialValues={{ from: dayjs(), permissions: [] }}>
+        <Form.Item name="permissions" label={t('grant.what')} required>
+          <Select mode="multiple" options={options} showSearch={{ optionFilterProp: 'label' }} />
+        </Form.Item>
+        <GridRow gutter={16}>
+          <Col span={12}>
+            <Form.Item name="from" label={t('grant.from')}>
+              <DatePicker allowClear={false} style={{ width: '100%' }} disabledDate={(d) => d.isBefore(dayjs(), 'day')} />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item name="endsAt" label={t('grant.to')} required extra={t('grant.toHint')}>
+              <DatePicker style={{ width: '100%' }} disabledDate={(d) => d.isBefore(dayjs(), 'day') || d.isAfter(dayjs().add(GRANT_DAYS, 'day'))} />
+            </Form.Item>
+          </Col>
+        </GridRow>
+        <Form.Item name="note" label={t('f.note')}>
+          <Input maxLength={500} placeholder={t('grant.noteExample')} />
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
 function ResetModal({ user, onClose }: { user: Row; onClose: () => void }) {
   const { t } = useI18n();
   const [form] = Form.useForm();
@@ -550,7 +623,7 @@ function HandoverModal({ user, onClose }: { user: Row; onClose: () => void }) {
       onCancel={onClose}
     >
       <FailureAlert code={failure} />
-      <p>{t('users.handoverText', { name: user.name, n: user.customerCount })}</p>
+      <p>{t('users.handoverText', { name: user.name, n: user.customerCount, m: user.inquiryCount })}</p>
       <Form form={form} layout="vertical" onFinish={save}>
         <Form.Item name="toUserId" label={t('f.toUserId')} required>
           <SourceSelect source={{ lookup: 'users', by: 'id', filter: (o) => o.id !== user.id && o.canOwnCustomers === true }} />

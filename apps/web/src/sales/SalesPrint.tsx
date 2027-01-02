@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
-import { PrinterOutlined } from '@ant-design/icons';
-import { Alert, Button, Result, Spin } from 'antd';
+import { useEffect, useState } from 'react';
+import { MailOutlined, PrinterOutlined } from '@ant-design/icons';
+import { Alert, Button, Checkbox, Result, Spin } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { amountInWords, SALES_KINDS, type SalesKind } from '@erp/shared';
@@ -8,14 +8,8 @@ import { api, useLookups, type Row } from '../api';
 import { countryName } from '../countries';
 import { errorText, useI18n, type Key } from '../i18n';
 import { grouped } from '../ui';
-
-/** 固定小数位,例:2.5 → 2.50。直接处理字符串,不经过浮点数 */
-const fixed = (v: string, decimals: number) => {
-  const [whole = '0', fraction = ''] = v.split('.');
-  return grouped(decimals ? `${whole}.${fraction.padEnd(decimals, '0')}` : whole);
-};
-const englishDate = (d: string) =>
-  new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
+import { englishDate, fixed, SheetHead } from './common';
+import { EmailModal } from './EmailModal';
 
 /** 给客户的英文单据,A4 纸。内容全部来自单据当时保存的内容,不读基础资料 */
 export function SalesPrint() {
@@ -29,6 +23,9 @@ export function SalesPrint() {
   });
   const lookups = useLookups();
   const doc = record.data;
+  const [writing, setWriting] = useState(false);
+  const [seal, setSeal] = useState(true);
+  const [pictures, setPictures] = useState(true);
   useEffect(() => {
     if (doc) document.title = `${doc.code}${doc.revision > 1 ? ` Rev.${doc.revision}` : ''}`; // 存成 PDF 时的文件名
   }, [doc]);
@@ -66,6 +63,20 @@ export function SalesPrint() {
         <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>
           {t('sales.print')}
         </Button>
+        <Button icon={<MailOutlined />} onClick={() => setWriting(true)}>
+          {t('email.title')}
+        </Button>
+        {writing && <EmailModal kind={kind} doc={doc} onClose={() => setWriting(false)} />}
+        {lines.some((l: Row) => l.imageId) && (
+          <Checkbox checked={pictures} onChange={(e) => setPictures(e.target.checked)}>
+            {t('photo.print')}
+          </Checkbox>
+        )}
+        {seller.sealId && (
+          <Checkbox checked={seal} onChange={(e) => setSeal(e.target.checked)}>
+            {t('photo.seal')}
+          </Checkbox>
+        )}
         <span className="muted">{t('sales.printHint')}</span>
         {missing.length > 0 && (
           <Alert
@@ -77,11 +88,7 @@ export function SalesPrint() {
         )}
       </div>
       <article className="sheet" lang="en">
-        <header>
-          <h1>{seller.nameEn || seller.nameZh}</h1>
-          <p>{seller.addressEn || seller.addressZh}</p>
-          <p>{[seller.phone && `Tel: ${seller.phone}`, seller.email && `Email: ${seller.email}`].filter(Boolean).join('   ')}</p>
-        </header>
+        <SheetHead seller={seller} />
         <h2>{kind === 'orders' ? 'PROFORMA INVOICE' : 'QUOTATION'}</h2>
         <div className="sheet-two">
           <div>
@@ -132,8 +139,10 @@ export function SalesPrint() {
               <tr key={l.id}>
                 <td>{i + 1}</td>
                 <td>
+                  {pictures && l.imageId && <img src={`/api/product-images/${l.imageId}`} alt="" />}
                   <b>{l.nameEn || l.nameZh}</b>
-                  <small>{[l.productCode, l.specEn || l.spec, l.hsCode && `HS ${l.hsCode}`].filter(Boolean).join(' · ')}</small>
+                  <small>{[l.productCode, l.customerItemNo && `Your item ${l.customerItemNo}`, l.specEn || l.spec, l.hsCode && `HS ${l.hsCode}`].filter(Boolean).join(' · ')}</small>
+                  {l.deliveryDate && <small>Delivery: {englishDate(l.deliveryDate)}</small>}
                   {l.remark && <small>{l.remark}</small>}
                 </td>
                 <td className="r">{`${grouped(l.quantity)} ${l.unitCode}`}</td>
@@ -215,7 +224,10 @@ export function SalesPrint() {
           </div>
         )}
         <footer className="sheet-two keep">
-          <div>For and on behalf of the Seller</div>
+          <div>
+            For and on behalf of the Seller
+            {seller.sealId && seal && <img src={`/api/company-images/${seller.sealId}`} alt="" />}
+          </div>
           <div>{kind === 'orders' ? 'Confirmed by the Buyer' : ''}</div>
         </footer>
       </article>

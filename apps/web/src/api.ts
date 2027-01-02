@@ -34,6 +34,19 @@ export async function api<T = Row>(method: string, path: string, body?: unknown)
   return data as T;
 }
 
+/** 直接上传一个文件,不包成 JSON */
+export async function upload(path: string, blob: Blob) {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
+  } catch {
+    throw new ApiFailure(0, { code: 'network' });
+  }
+  if (res.ok) return;
+  const body = await res.json().catch(() => null);
+  throw new ApiFailure(res.status, body?.code ? body : { code: res.status === 413 ? 'tooLarge' : 'server' });
+}
+
 /** crypto.randomUUID 只在 HTTPS 下可用,内网 HTTP 部署也要能用,所以自己生成 */
 export function newId() {
   const b = crypto.getRandomValues(new Uint8Array(16));
@@ -64,7 +77,7 @@ export interface Option {
   /** 角色带有敏感权限,只有老板能分配 */
   restricted?: boolean;
 }
-export type LookupName = 'currencies' | 'units' | 'ports' | 'paymentTerms' | 'warehouses' | 'departments' | 'users' | 'roles' | 'defectTypes';
+export type LookupName = 'currencies' | 'units' | 'ports' | 'paymentTerms' | 'warehouses' | 'departments' | 'users' | 'roles' | 'defectTypes' | 'productCategories' | 'workCenters';
 export const useLookups = () =>
   useQuery({
     queryKey: ['lookups'],

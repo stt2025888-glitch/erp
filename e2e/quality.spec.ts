@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { chooseOption } from './helpers';
 
 // 业务员从订单登记反馈 → 指派 → 技术套用以前的方案并提交 → 客户不接受 → 再提交 → 结案 → 汇总。单独跑也可以
 test.describe.configure({ mode: 'serial' });
@@ -13,8 +15,7 @@ const confirm = (page: Page, name: string) => page.locator('.ant-modal').getByRo
 const pick = async (page: Page, label: string, search: string, scope = drawer(page)) => {
   await scope.getByRole('combobox', { name: label }).click();
   await scope.getByRole('combobox', { name: label }).fill(search);
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
-  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+  await chooseOption(page, search);
 };
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
@@ -49,6 +50,7 @@ let boss: Page;
 let sales: Page;
 let tech: Page;
 let orderCode: string;
+let bottleId: string;
 
 test.beforeAll(async ({ browser }) => {
   const open = async () => {
@@ -89,6 +91,7 @@ test.beforeAll(async ({ browser }) => {
   const buyer = await make('customers', { code: 'HL-01', name: 'Harbor Living Ltd.', country: 'GB', currencyCode: 'USD', ownerId, contacts: [{ id: randomUUID(), name: 'Emma Clark' }] });
   const second = await make('customers', { code: 'OB-02', name: 'Olive & Birch AB', country: 'SE', currencyCode: 'USD', ownerId });
   const bottle = await make('products', { code: 'VB-500', type: 'FINISHED', nameZh: '保温杯 500ml', nameEn: 'Vacuum bottle 500ml', unitCode: 'PCS' });
+  bottleId = bottle.id;
   const box = await make('products', { code: 'LB-900', type: 'FINISHED', nameZh: '玻璃饭盒 900ml', nameEn: 'Glass lunch box 900ml', unitCode: 'PCS' });
   await make('exchange-rates', { currencyCode: 'USD', date: '2026-01-03', rate: '7.1' }).catch(() => undefined);
   const today = new Date().toISOString().slice(0, 10);
@@ -205,11 +208,88 @@ test('客户不接受就退回,改好再确认结案', async () => {
 
   await sales.reload();
   await expect(drawer(sales).getByText('换成 60 度硅胶圈，并补发 46 个')).toBeVisible();
+  // 方案改过,回复也要跟着改
+  await expect(drawer(sales).getByText('方案又重新提交过')).toBeVisible();
+  await shot(sales, '10-回复要核对');
+  await button(sales, '按新方案重新生成').click();
+  await expect(drawer(sales).getByLabel('回复内容')).toHaveValue(/补发 46 个/);
+  await drawer(sales).locator('.card-head').getByRole('button', { name: '保存' }).click();
+  await expect(drawer(sales).getByText('方案又重新提交过')).toHaveCount(0);
   await button(sales, '客户已确认，结案').click();
   await confirm(sales, '客户已确认，结案');
   await expect(drawer(sales).locator('.case-extra > .status')).toHaveText('已结案');
   await shot(sales, '5-已结案');
   await expect(drawer(sales).getByRole('button', { name: '编辑' })).toHaveCount(0);
+});
+
+test('整改事项:分给人,做的人在首页看到并点做好了', async () => {
+  const card = drawer(sales).locator('.quality-tasks');
+  await card.getByLabel('要做的事').fill('来料检验单增加密封圈内径');
+  await card.getByRole('button', { name: '加上' }).click();
+  await expect(card.locator('.tasks')).toContainText('来料检验单增加密封圈内径周工');
+  await expect(card).toContainText('0 / 1 做好');
+  await tech.goto('/');
+  await expect(tech.getByText('等我做的整改事项 (1)')).toBeVisible();
+  await tech.getByText('来料检验单增加密封圈内径').click();
+  const mine = drawer(tech).locator('.quality-tasks');
+  await mine.scrollIntoViewIfNeeded();
+  await shot(tech, '8-整改事项');
+  await mine.getByRole('button', { name: '做好了' }).click();
+  await expect(mine).toContainText('1 / 1 做好');
+  await expect(mine.locator('.tasks')).toContainText(/周工 在 \d{4}-\d\d-\d\d 做好/);
+});
+
+test('给客户的处理报告:填英文,内部内容不印;导出 Excel', async () => {
+  const id = new URL(sales.url()).searchParams.get('open')!;
+  await sales.goto(`/print/quality-report/${id}`);
+  const sheet = sales.locator('.quality-report');
+  await expect(sheet).toContainText('QUALITY REPORT');
+  await button(sales, '填写英文内容').click();
+  await sales.getByLabel('英文标题').fill('Lid leaks when the bottle is upside down');
+  await sales.getByLabel('英文解决方案').fill('New 60 Shore A silicone ring. 46 replacements shipped.');
+  await sales.locator('.ant-modal').getByRole('button', { name: '保存' }).click();
+  await expect(sheet).toContainText('New 60 Shore A silicone ring.');
+  await expect(sheet).toContainText('Vacuum bottle 500ml');
+  await expect(sheet).not.toContainText('补发的 46 个已经装箱');
+  await expect(sheet).not.toContainText('36 of 200 bottles');
+  await expect(sheet).not.toContainText('来料检验单增加密封圈内径');
+  await expect(sheet.locator('.report-photos img')).toHaveCount(2);
+  await shot(sales, '9-处理报告');
+  await sales.getByText('中文', { exact: true }).click();
+  await expect(sheet).toContainText('换成 60 度硅胶圈，并补发 46 个');
+
+  // 业务员默认不能导出
+  await boss.goto('/quality-cases');
+  const file = boss.waitForEvent('download');
+  await boss.getByRole('button', { name: '导出' }).click();
+  expect((await stat((await (await file).path())!)).size).toBeGreaterThan(3000);
+});
+
+test('开生产单和打印任务单时,提醒以前出过的质量问题', async () => {
+  await boss.goto('/production-orders?open=new');
+  await pick(boss, '产品', 'VB-500');
+  const card = drawer(boss).locator('.lessons');
+  await expect(card.locator('li').first()).toContainText('功能和性能2 条反馈');
+  await expect(card.locator('li').first()).toContainText('来料每批抽检 20 个');
+  await card.scrollIntoViewIfNeeded();
+  await shot(boss, '11-以前出过的问题');
+  // 真的开一张来打印,用完作废,不影响别的测试
+  const request = boss.context().request;
+  const order = randomUUID();
+  const date = new Date().toISOString().slice(0, 10);
+  const made = await request.post('/api/production/orders', { data: { id: order, date, productId: bottleId, quantity: '100', materials: [], operations: [{ id: randomUUID(), name: '装配', type: 'INHOUSE' }] } });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  const step = async (action: string, note = '') => {
+    const { version } = await (await request.get(`/api/production/orders/${order}`)).json();
+    const res = await request.post(`/api/production/orders/${order}/status`, { data: { version, action, note } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
+  await step('RELEASE');
+  await boss.goto(`/print/production-orders/${order}`);
+  await expect(boss.locator('.sheet')).toContainText('功能和性能：来料每批抽检 20 个');
+  await shot(boss, '12-生产任务单');
+  await step('WITHDRAW', '测试');
+  await step('VOID', '测试');
 });
 
 test('列表、汇总和权限', async () => {
@@ -246,6 +326,6 @@ test('列表、汇总和权限', async () => {
   await tech.goto('/quality-stats?range=all');
   await expect(tech.locator('.stat').first()).toContainText('5');
   await shot(tech, '7-汇总分析');
-  await tech.locator('.bar').filter({ hasText: '运输损坏' }).click();
+  await tech.locator('.bar').filter({ hasText: '运输损坏' }).first().click();
   await expect(tech.locator('.ant-table-row')).toHaveCount(2);
 });

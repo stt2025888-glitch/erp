@@ -21,13 +21,16 @@ import {
   QUALITY_ACTIONS,
   QUALITY_FILE_COUNT,
   QUALITY_FILE_STAGES,
-  QUALITY_FILE_TYPES,
   QUALITY_FLOW,
+  QUALITY_REPORT_FIELDS,
   QUALITY_STATUSES,
+  QUALITY_TASK_MAX,
   qualityAssignSchema,
   qualityFeedbackSchema,
   qualityReplySchema,
+  qualityReportSchema,
   qualitySolutionSchema,
+  qualityTaskSchema,
   SEVERITIES,
   text,
   type Permission,
@@ -36,10 +39,12 @@ import {
 import type { Request } from 'express';
 import { z } from 'zod';
 import { diff, toAuditEntry, writeAudit, type Actor, type Changes } from '../audit.js';
-import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { CurrentActor, Need, SignedIn } from '../auth/auth.guard.js';
 import { ownerScope } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
+import { disposition, sniff } from '../files.js';
+import { canSeePartner } from '../stock/stock.js';
 import { Prisma } from '../generated/prisma/client.js';
 
 // 客户质量反馈。业务规则见 docs/quality.md,字段和状态流程在 @erp/shared 的 quality.ts
@@ -52,6 +57,9 @@ const newIdInput = z.object({ id: idField() });
 const versionInput = z.object({ version: z.number().int().min(1) });
 const statusInput = versionInput.extend({ action: z.enum(QUALITY_ACTIONS), note: optionalText(2000) });
 const createAssign = qualityAssignSchema.extend({ assigneeId: idField().nullish().transform((v) => v ?? null) });
+const taskStatusInput = versionInput.extend({ action: z.enum(['DONE', 'REOPEN', 'VOID']), doneDate: day().optional() });
+const reportInput = qualityReportSchema.extend({ version: z.number().int().min(0) });
+const batchQuery = z.object({ customerId: idField(), productId: idField(), orderId: idField().optional() });
 const noteInput = newIdInput.extend({ text: text(5000) });
 const fileQuery = z.object({
   id: idField(),
@@ -64,11 +72,13 @@ const optionQuery = z.object({
   customerId: idField().optional(),
   orderId: idField().optional(),
 });
+/** 追溯里最多列几行发货 */
+const TRACE_LINES = 8;
 const today = () => new Date().toISOString().slice(0, 10);
 const filterQuery = z.object({
   q: z.string().trim().max(100).default(''),
-  /** 默认不列作废的。UNFINISHED 没结案;TODO 轮到我处理;OVERDUE 过了期限 */
-  status: z.enum([...QUALITY_STATUSES, 'UNFINISHED', 'TODO', 'OVERDUE', 'all']).optional(),
+  /** 默认不列作废的。UNFINISHED 没结案;TODO 轮到我处理;OVERDUE 过了期限;ACTIONS 整改事项没做完 */
+  status: z.enum([...QUALITY_STATUSES, 'UNFINISHED', 'TODO', 'OVERDUE', 'ACTIONS', 'all']).optional(),
   customerId: idField().optional(),
   productId: idField().optional(),
   orderId: idField().optional(),
@@ -99,6 +109,7 @@ const full = {
   assignee: { select: { name: true } },
   customer: { select: { owner: { select: { name: true } } } },
   notes: { orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] },
+  tasks: { where: { status: { not: 'VOID' } }, include: { assignee: { select: { name: true } } }, orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }] },
   files: { where: { removedAt: null }, select: fileFields, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
 } as const satisfies Prisma.QualityCaseInclude;
 type FullCase = Prisma.QualityCaseGetPayload<{ include: typeof full }>;
@@ -111,6 +122,9 @@ const serialize = ({ customer, assignee, ...c }: FullCase) => ({
   date: dayOf(c.date)!,
   dueDate: dayOf(c.dueDate),
   quantity: c.quantity?.toFixed() ?? null,
+  /** 写好回复以后,方案又重新提交过 */
+  replyOutdated: !!c.customerReply && !!c.repliedAt && !!c.submittedAt && c.repliedAt < c.submittedAt,
+  tasks: c.tasks.map(({ assignee, ...k }) => ({ ...k, dueDate: dayOf(k.dueDate), doneDate: dayOf(k.doneDate), assigneeName: assignee.name })),
   ownerName: customer.owner.name,
   assigneeName: assignee?.name ?? null,
 });
@@ -140,22 +154,11 @@ const describe = (c: FullCase) => ({
   customerReply: c.customerReply,
 });
 
-/** 只看自己客户的,加上指派给自己的。有 quality.viewAll 的看全部 */
+/** 只看自己客户的,加上指派给自己的、有整改事项要自己做的。有 quality.viewAll 的看全部 */
 const customerScope = (actor: Actor): Prisma.CustomerWhereInput =>
   can(actor.permissions, 'quality.viewAll') ? {} : ownerScope(actor, 'customer');
 const scope = (actor: Actor): Prisma.QualityCaseWhereInput =>
-  can(actor.permissions, 'quality.viewAll') ? {} : { OR: [{ customer: customerScope(actor) }, { assigneeId: actor.id }] };
-
-/** 只按文件内容判断格式,不相信文件名和浏览器说的类型 */
-function sniff(b: Buffer): (typeof QUALITY_FILE_TYPES)[number] | null {
-  const ascii = (from: number, to: number) => b.toString('latin1', from, to);
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
-  if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return 'image/png';
-  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
-  if (['GIF87a', 'GIF89a'].includes(ascii(0, 6))) return 'image/gif';
-  if (ascii(0, 5) === '%PDF-') return 'application/pdf';
-  return null;
-}
+  can(actor.permissions, 'quality.viewAll') ? {} : { OR: [{ customer: customerScope(actor) }, { assigneeId: actor.id }, { tasks: { some: { assigneeId: actor.id, status: { not: 'VOID' } } } }] };
 
 @Injectable()
 export class QualityService {
@@ -180,6 +183,8 @@ export class QualityService {
           return { OR: todo };
         case 'OVERDUE':
           return { status: { in: ['OPEN', 'PROCESSING'] }, dueDate: { lt: toDate(f.today)! } };
+        case 'ACTIONS':
+          return { status: { not: 'VOID' }, tasks: { some: { status: 'TODO' } } };
         default:
           return { status: f.status };
       }
@@ -210,7 +215,8 @@ export class QualityService {
     };
   }
 
-  async list(actor: Actor, query: unknown) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(actor: Actor, query: unknown, take?: number) {
     const { page, pageSize, ...filter } = parse(listQuery, query);
     const where = this.where(actor, filter);
     const [rows, total] = await Promise.all([
@@ -222,10 +228,11 @@ export class QualityService {
           productCode: true, productNameZh: true, productNameEn: true,
           defectTypeZh: true, defectTypeEn: true, causeType: true,
           assignee: { select: { name: true } },
+          ...(take && { description: true, quantity: true, unitCode: true, batchNo: true, containment: true, rootCause: true, corrective: true, preventive: true }),
         },
         orderBy: [{ date: 'desc' }, { code: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       this.db.qualityCase.count({ where }),
     ]);
@@ -234,6 +241,7 @@ export class QualityService {
         ...r,
         date: dayOf(r.date),
         dueDate: dayOf(r.dueDate),
+        ...(take && { quantity: r.quantity?.toFixed() ?? null }),
         assigneeName: assignee?.name ?? null,
       })),
       total,
@@ -250,6 +258,8 @@ export class QualityService {
         defectTypeId: true, defectTypeZh: true, defectTypeEn: true,
         customerId: true, customerName: true,
         productId: true, productCode: true, productNameZh: true, productNameEn: true,
+        assigneeId: true, assignee: { select: { name: true } },
+        tasks: { where: { status: { not: 'VOID' } }, select: { status: true, dueDate: true, doneDate: true } },
       },
       // 名称以最近一次的为准
       orderBy: [{ date: 'asc' }, { code: 'asc' }],
@@ -271,7 +281,40 @@ export class QualityService {
     }
     const closed = rows.filter((r) => r.status === 'CLOSED');
     const days = closed.map((r) => Math.max(0, r.closedAt!.getTime() - r.date.getTime()) / 86_400_000);
+    // 只有指派给自己的才看得到的人,发货次数和反馈对不上,不算
+    const counted = can(actor.permissions, 'quality.viewAll') || can(actor.permissions, 'quality.edit');
+    const shipments = counted
+      ? await this.db.shipment.count({
+          where: {
+            status: 'SHIPPED',
+            customer: customerScope(actor),
+            customerId: filter.customerId,
+            ...(filter.productId && { lines: { some: { productId: filter.productId } } }),
+            shippedOn: { gte: toDate(filter.from ?? null) ?? undefined, lte: toDate(filter.to ?? null) ?? undefined },
+          },
+        })
+      : 0;
+    const tasks = rows.flatMap((r) => r.tasks);
     return {
+      /** 整改事项:按时是在期限当天或以前做好 */
+      actions: {
+        total: tasks.length,
+        done: tasks.filter((k) => k.status === 'DONE').length,
+        onTime: tasks.filter((k) => k.status === 'DONE' && k.doneDate! <= k.dueDate).length,
+        overdue: tasks.filter((k) => k.status === 'TODO' && dayOf(k.dueDate)! < filter.today).length,
+      },
+      shipments,
+      /** 每 100 次发货有几条反馈 */
+      perHundred: shipments ? ((rows.length / shipments) * 100).toFixed(1) : null,
+      /** 同一个产品、同一种问题出现两次以上 */
+      repeats: top(
+        (r) => r.productId && `${r.productId}|${r.defectTypeId}`,
+        (r) => ({
+          nameZh: `${r.productCode} ${r.productNameZh} · ${r.defectTypeZh}`,
+          nameEn: `${r.productCode} ${r.productNameEn || r.productNameZh} · ${r.defectTypeEn}`,
+        }),
+      ).filter((g) => g.count > 1),
+      solvers: top((r) => r.assigneeId, (r) => same(r.assignee!.name)),
       total: rows.length,
       closed: closed.length,
       unfinished: rows.length - closed.length,
@@ -322,6 +365,210 @@ export class QualityService {
     const product = productId && both.length < 5 ? await search({ productId, defectTypeId: { not: defectTypeId } }, 5) : [];
     const type = await search({ defectTypeId, ...(productId && { OR: [{ productId: null }, { productId: { not: productId } }] }) }, 5);
     return [...both, ...product, ...type].slice(0, 5).map((r) => ({ ...r, date: dayOf(r.date) }));
+  }
+
+  /**
+   * 这个产品以前出过的质量问题,给做生产和验货的人看,免得再犯。按问题类型合并,次数多的在前。
+   * 不返回客户、标题和描述;看得到反馈的人另外给一个 id,可以点进去。
+   */
+  async lessons(actor: Actor, id: string) {
+    this.any(actor, ['quality.view', 'production.view', 'inspection.view']);
+    const { id: productId } = parse(newIdInput, { id });
+    const rows = await this.db.qualityCase.findMany({
+      where: { productId, status: { not: 'VOID' } },
+      select: {
+        id: true, date: true, status: true, severity: true, defectTypeId: true, defectTypeZh: true, defectTypeEn: true,
+        rootCause: true, corrective: true, preventive: true,
+      },
+      orderBy: [{ date: 'desc' }, { code: 'desc' }],
+      take: 200,
+    });
+    const groups = new Map<string, typeof rows>();
+    for (const r of rows) groups.set(r.defectTypeId, [...(groups.get(r.defectTypeId) ?? []), r]);
+    const items = [...groups.values()]
+      .sort((a, b) => b.length - a.length)
+      .slice(0, 5)
+      .map((list) => {
+        // 提交过的方案才算数,取最近的一条
+        const solved = list.find((r) => r.status === 'REVIEW' || r.status === 'CLOSED');
+        const shown = solved ?? list[0]!;
+        return {
+          caseId: shown.id,
+          defectTypeZh: list[0]!.defectTypeZh,
+          defectTypeEn: list[0]!.defectTypeEn,
+          count: list.length,
+          open: list.filter((r) => r.status !== 'CLOSED').length,
+          serious: list.some((r) => r.severity === 'CRITICAL'),
+          date: dayOf(list[0]!.date),
+          rootCause: solved?.rootCause ?? '',
+          corrective: solved?.corrective ?? '',
+          preventive: solved?.preventive ?? '',
+        };
+      });
+    const visible = can(actor.permissions, 'quality.view')
+      ? await this.db.qualityCase.findMany({ where: { AND: [scope(actor), { id: { in: items.map((i) => i.caseId) } }] }, select: { id: true } })
+      : [];
+    return items.map((i) => ({ ...i, caseId: visible.some((v) => v.id === i.caseId) ? i.caseId : null }));
+  }
+
+  // ───────────── 追溯 ─────────────
+
+  /**
+   * 这批货从哪里来、怎么出的:发货单、批次、生产单、退货扣款,还有同一个产品的同类反馈。
+   * 能看到反馈的人都能看单号和数量,不返回价格;供应商名称和库存页面的规则一样。
+   */
+  async trace(actor: Actor, id: string) {
+    const c = await this.find(this.db, actor, id);
+    const repeats = c.productId
+      ? await this.db.qualityCase.count({
+          where: { AND: [scope(actor), { id: { not: id }, productId: c.productId, defectTypeId: c.defectTypeId, status: { not: 'VOID' } }] },
+        })
+      : 0;
+    if (!c.orderId && !c.productId) return { repeats, shipments: [], more: false, productions: [] };
+    const match = { productId: c.productId ?? undefined, orderId: c.orderId ?? undefined };
+    const [lines, productions] = await Promise.all([
+      this.db.shipmentLine.findMany({
+        where: { ...match, shipment: { status: 'SHIPPED', customerId: c.customerId, shippedOn: { lte: c.date } } },
+        select: {
+          id: true, productId: true, productCode: true, nameZh: true, nameEn: true, quantity: true, unitCode: true, orderCode: true,
+          shipment: { select: { id: true, code: true, shippedOn: true } },
+          returnLines: {
+            where: { return: { status: { not: 'VOID' } } },
+            select: { quantity: true, return: { select: { id: true, code: true, status: true, goodsBack: true, replace: true } } },
+          },
+        },
+        orderBy: [{ shipment: { shippedOn: 'desc' } }, { shipment: { code: 'desc' } }, { position: 'asc' }],
+        take: TRACE_LINES + 1,
+      }),
+      c.orderId
+        ? this.db.productionOrder.findMany({
+            where: { status: { not: 'VOID' }, productId: match.productId, salesLine: { documentId: c.orderId } },
+            select: { id: true, code: true, status: true, productCode: true, quantity: true, unitCode: true },
+            orderBy: { code: 'asc' },
+            take: 20,
+          })
+        : [],
+    ]);
+    const shown = lines.slice(0, TRACE_LINES);
+    const moves = await this.shippedBatches(shown.map((l) => l.id));
+    const batches = await this.db.stockBatch.findMany({
+      where: { OR: [...new Map(moves.map((m) => [`${m.productId}|${m.batchNo}`, { productId: m.productId, batchNo: m.batchNo }])).values()] },
+      select: { productId: true, batchNo: true, sourceCode: true, partnerName: true, date: true },
+    });
+    const supplier = canSeePartner(actor, 'PURCHASE');
+    return {
+      repeats,
+      more: lines.length > TRACE_LINES,
+      shipments: shown.map(({ shipment, returnLines, quantity, ...l }) => ({
+        ...l,
+        quantity: quantity.toFixed(),
+        shipmentId: shipment.id,
+        code: shipment.code,
+        shippedOn: dayOf(shipment.shippedOn),
+        batches: moves
+          .filter((m) => m.refId === l.id)
+          .map((m) => {
+            const from = batches.find((b) => b.productId === m.productId && b.batchNo === m.batchNo);
+            return {
+              batchNo: m.batchNo,
+              quantity: m.quantity.toFixed(),
+              date: dayOf(from?.date ?? null),
+              sourceCode: from?.sourceCode ?? '',
+              partnerName: supplier ? (from?.partnerName ?? '') : '',
+            };
+          }),
+        returns: returnLines.map((r) => ({ ...r.return, quantity: r.quantity.toFixed() })),
+      })),
+      productions: productions.map((p) => ({ ...p, quantity: p.quantity.toFixed() })),
+    };
+  }
+
+  /** 发货单的这几行各出了哪些批次 */
+  private async shippedBatches(lineIds: string[]) {
+    if (lineIds.length === 0) return [];
+    const rows = await this.db.stockMove.groupBy({
+      by: ['refId', 'productId', 'batchNo'],
+      where: { refId: { in: lineIds }, batchNo: { not: '' }, document: { kind: 'SHIPMENT', reversalOfId: null, reversedBy: null } },
+      _sum: { quantity: true },
+      orderBy: { batchNo: 'asc' },
+    });
+    return rows.map(({ _sum, ...r }) => ({ ...r, quantity: _sum.quantity!.abs() }));
+  }
+
+  /** 登记时可以直接选:给这个客户出过的批次,新的在前 */
+  async batches(actor: Actor, query: unknown) {
+    const { customerId, productId, orderId } = parse(batchQuery, query);
+    const lines = await this.db.shipmentLine.findMany({
+      where: { productId, orderId, shipment: { status: 'SHIPPED', customerId, customer: customerScope(actor) } },
+      select: { id: true, shipment: { select: { code: true, shippedOn: true } } },
+      orderBy: { shipment: { shippedOn: 'desc' } },
+      take: 50,
+    });
+    const moves = await this.shippedBatches(lines.map((l) => l.id));
+    const found = new Map<string, { batchNo: string; code: string; shippedOn: string | null }>();
+    for (const l of lines) {
+      for (const m of moves) {
+        if (m.refId === l.id && !found.has(m.batchNo)) found.set(m.batchNo, { batchNo: m.batchNo, code: l.shipment.code, shippedOn: dayOf(l.shipment.shippedOn) });
+      }
+    }
+    return [...found.values()];
+  }
+
+  // ───────────── 给客户的处理报告 ─────────────
+
+  async report(actor: Actor, id: string) {
+    return this.reportOf(this.db, await this.find(this.db, actor, id));
+  }
+
+  private async reportOf(client: Db | Tx, c: FullCase) {
+    const [company, english] = [
+      await client.company.findUniqueOrThrow({
+        where: { id: 1 },
+        select: { nameZh: true, nameEn: true, addressZh: true, addressEn: true, phone: true, email: true, logoId: true },
+      }),
+      await client.qualityReport.findUnique({ where: { caseId: c.id } }),
+    ];
+    const basis = english?.basis as Record<string, string> | undefined;
+    // 只给打印用得到的。客户原话、责任归类、跟进和处理人是内部的
+    return {
+      id: c.id, code: c.code, status: c.status, date: dayOf(c.date), closedAt: c.closedAt, submittedAt: c.submittedAt,
+      customerName: c.customerName, contactName: c.contactName, orderCode: c.orderCode,
+      productCode: c.productCode, productNameZh: c.productNameZh, productNameEn: c.productNameEn, productSpec: c.productSpec,
+      batchNo: c.batchNo, quantity: c.quantity?.toFixed() ?? null, unitCode: c.unitCode,
+      defectTypeZh: c.defectTypeZh, defectTypeEn: c.defectTypeEn,
+      ...Object.fromEntries(QUALITY_REPORT_FIELDS.map((f) => [f, c[f]])),
+      files: c.files.filter((f) => f.mime.startsWith('image/')),
+      seller: { ...company, logoId: company.logoId ?? '' },
+      english: {
+        version: english?.version ?? 0,
+        ...Object.fromEntries(QUALITY_REPORT_FIELDS.map((f) => [f, english?.[f] ?? ''])),
+      },
+      /** 写了英文以后,中文又改过的几段 */
+      outdated: QUALITY_REPORT_FIELDS.filter((f) => english?.[f] && basis?.[f] !== c[f]),
+    };
+  }
+
+  /** 写英文内容。结案以后也可以写,不影响反馈单本身 */
+  async saveReport(actor: Actor, id: string, body: unknown) {
+    this.any(actor, ['quality.edit', 'quality.solve']);
+    const { version, ...input } = parse(reportInput, body);
+    return this.db.$transaction(async (tx) => {
+      const c = await this.lock(tx, actor, id);
+      if (c.status === 'VOID') throw new AppError(422, 'qualityStatus');
+      const before = await tx.qualityReport.findUnique({ where: { caseId: id } });
+      if (version !== (before?.version ?? 0)) throw conflict();
+      const named = (v: Record<string, unknown> | null) => v && Object.fromEntries(QUALITY_REPORT_FIELDS.map((f) => [`english.${f}`, v[f]]));
+      const basis = Object.fromEntries(QUALITY_REPORT_FIELDS.map((f) => [f, c[f]]));
+      const data = { ...input, basis, updatedByName: actor.name };
+      await tx.qualityReport.upsert({
+        where: { caseId: id },
+        create: { ...data, caseId: id },
+        update: { ...data, version: { increment: 1 } },
+      });
+      const changes = diff(named(before), named(input)!);
+      if (Object.keys(changes).length) await this.audit(tx, actor, c, 'UPDATE', changes);
+      return this.reportOf(tx, c);
+    });
   }
 
   // ───────────── 填单时的选项 ─────────────
@@ -387,7 +634,7 @@ export class QualityService {
               : { active: true }),
             OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }],
           },
-      select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, active: true },
+      select: { id: true, code: true, nameZh: true, nameEn: true, spec: true, type: true, unitCode: true, active: true, imageId: true },
       orderBy: { code: 'asc' },
       take: 30,
     });
@@ -495,7 +742,7 @@ export class QualityService {
       if (!from.includes(existing.status)) throw new AppError(422, 'qualityStatus');
       const data = await prepare(tx, existing);
       if (Object.keys(diff({ ...existing }, { ...data })).length === 0) return serialize(existing);
-      await this.bump(tx, existing, data);
+      await this.bump(tx, existing, data.customerReply === undefined ? data : { ...data, repliedAt: new Date() });
       if (action === 'ASSIGN') {
         const { name } = await tx.user.findUniqueOrThrow({ where: { id: data.assigneeId as string } });
         await this.note(tx, actor, id, 'ASSIGN', [name, dayOf(data.dueDate as Date | null)].filter(Boolean).join(' · '));
@@ -575,10 +822,7 @@ export class QualityService {
     if (!idField().safeParse(fileId).success) throw notFound();
     const file = await this.db.qualityFile.findFirst({ where: { id: fileId, caseId, removedAt: null } });
     if (!file) throw notFound();
-    return new StreamableFile(file.content, {
-      type: file.mime,
-      disposition: `${file.mime === 'application/pdf' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16)}`)}`,
-    });
+    return new StreamableFile(file.content, { type: file.mime, disposition: disposition(file) });
   }
 
   async removeFile(actor: Actor, caseId: string, fileId: string) {
@@ -592,6 +836,116 @@ export class QualityService {
       await this.audit(tx, actor, c, 'FILE_REMOVE', { file: [file.name, null] });
       return serialize(await this.find(tx, actor, caseId));
     });
+  }
+
+  // ───────────── 整改事项 ─────────────
+
+  /** 可以做整改事项的人:启用的、能看质量反馈的 */
+  async helpers() {
+    return this.db.user.findMany({
+      where: this.helper,
+      select: { id: true, name: true, department: { select: { nameZh: true, nameEn: true } } },
+      orderBy: { name: 'asc' },
+    });
+  }
+  private readonly helper = {
+    active: true,
+    roles: { some: { role: { active: true, permissions: { hasSome: ['quality.view', '*'] } } } },
+  } satisfies Prisma.UserWhereInput;
+
+  /** 首页提醒:自己还没做好的 */
+  async myTasks(actor: Actor) {
+    const where = { assigneeId: actor.id, status: 'TODO', case: { status: { not: 'VOID' } } } satisfies Prisma.QualityTaskWhereInput;
+    const [items, total] = await Promise.all([
+      this.db.qualityTask.findMany({
+        where,
+        select: { id: true, title: true, dueDate: true, caseId: true, case: { select: { code: true, title: true } } },
+        orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
+        take: 5,
+      }),
+      this.db.qualityTask.count({ where }),
+    ]);
+    return { items: items.map((k) => ({ ...k, dueDate: dayOf(k.dueDate) })), total };
+  }
+
+  async addTask(actor: Actor, caseId: string, body: unknown) {
+    this.any(actor, ['quality.edit', 'quality.solve']);
+    const { id } = parse(newIdInput, body);
+    const input = parse(qualityTaskSchema, body);
+    return this.db.$transaction(async (tx) => {
+      const c = await this.lock(tx, actor, caseId);
+      const same = await tx.qualityTask.findUnique({ where: { id } });
+      if (same) {
+        if (same.caseId !== caseId || same.createdById !== actor.id) throw conflict();
+        return serialize(c);
+      }
+      if (c.status === 'VOID') throw new AppError(422, 'qualityStatus');
+      if (c.tasks.length >= QUALITY_TASK_MAX) throw new AppError(422, 'qualityTaskMax');
+      const name = await this.checkHelper(tx, input.assigneeId);
+      await tx.qualityTask.create({
+        data: { id, caseId, ...input, dueDate: toDate(input.dueDate)!, createdById: actor.id, createdByName: actor.name },
+      });
+      await this.audit(tx, actor, c, 'ACTION_ADD', diff(null, { taskTitle: input.title, assigneeId: name, dueDate: input.dueDate }));
+      return serialize(await this.find(tx, actor, caseId));
+    });
+  }
+
+  /** 改内容、换人或改日期。做好的要先改回没做好 */
+  updateTask(actor: Actor, caseId: string, id: string, body: unknown) {
+    this.any(actor, ['quality.edit', 'quality.solve']);
+    const input = parse(qualityTaskSchema, body);
+    return this.changeTask(actor, caseId, id, body, async (tx, c, k) => {
+      if (k.status !== 'TODO') throw conflict();
+      const name = input.assigneeId === k.assigneeId ? k.assignee.name : await this.checkHelper(tx, input.assigneeId);
+      const changes = diff(
+        { taskTitle: k.title, assigneeId: k.assignee.name, dueDate: dayOf(k.dueDate) },
+        { taskTitle: input.title, assigneeId: name, dueDate: input.dueDate },
+      );
+      if (Object.keys(changes).length === 0) return null;
+      await this.audit(tx, actor, c, 'ACTION_UPDATE', changes);
+      return { ...input, dueDate: toDate(input.dueDate)! };
+    });
+  }
+
+  /** 做好了、还没做好、不做了。做的人自己也能点“做好了” */
+  taskStatus(actor: Actor, caseId: string, id: string, body: unknown) {
+    const { action, doneDate } = parse(taskStatusInput, body);
+    return this.changeTask(actor, caseId, id, body, async (tx, c, k) => {
+      if (action === 'VOID' || k.assigneeId !== actor.id) this.any(actor, ['quality.edit', 'quality.solve']);
+      if (k.status !== (action === 'REOPEN' ? 'DONE' : 'TODO')) throw conflict();
+      await this.audit(tx, actor, c, `ACTION_${action}`, { taskTitle: [k.title, k.title] });
+      if (action === 'DONE') return { status: 'DONE', doneDate: toDate(doneDate ?? today())!, doneByName: actor.name };
+      if (action === 'REOPEN') return { status: 'TODO', doneDate: null, doneByName: '' };
+      return { status: 'VOID' };
+    });
+  }
+
+  private changeTask(
+    actor: Actor,
+    caseId: string,
+    id: string,
+    body: unknown,
+    prepare: (tx: Tx, c: FullCase, k: FullCase['tasks'][number]) => Promise<Prisma.QualityTaskUncheckedUpdateInput | null>,
+  ) {
+    const { version } = parse(versionInput, body);
+    return this.db.$transaction(async (tx) => {
+      const c = await this.lock(tx, actor, caseId);
+      const k = c.tasks.find((x) => x.id === id);
+      if (!k) throw notFound();
+      if (c.status === 'VOID') throw new AppError(422, 'qualityStatus');
+      if (k.version !== version) throw conflict();
+      const data = await prepare(tx, c, k);
+      if (data) await tx.qualityTask.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
+      // 不做了以后,原来做的人可能就看不到这张反馈了
+      const row = data ? await tx.qualityCase.findUniqueOrThrow({ where: { id: caseId }, include: full }) : c;
+      return serialize(row);
+    });
+  }
+
+  private async checkHelper(tx: Tx, id: string) {
+    const user = await tx.user.findFirst({ where: { ...this.helper, id }, select: { name: true } });
+    if (!user) throw fieldError('assigneeId', 'notHelper');
+    return user.name;
   }
 
   // ───────────── 内部 ─────────────
@@ -713,6 +1067,18 @@ export class QualityService {
   }
 }
 
+/** 做生产和验货的人也要看以前出过的问题,不含客户。三种权限有一种就行,所以在服务里判断 */
+@Controller('quality/products')
+@SignedIn()
+export class QualityLessonController {
+  constructor(private readonly quality: QualityService) {}
+
+  @Get(':id/lessons')
+  lessons(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.quality.lessons(actor, id);
+  }
+}
+
 /** 看得到哪些由 QualityService 按范围判断;谁能做哪个操作见 shared 的 QUALITY_FLOW */
 @Controller('quality')
 @Need('quality.view')
@@ -744,9 +1110,24 @@ export class QualityController {
     return this.quality.products(actor, query);
   }
 
+  @Get('options/batches')
+  batches(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.quality.batches(actor, query);
+  }
+
   @Get('options/solvers')
   solvers() {
     return this.quality.solvers();
+  }
+
+  @Get('options/helpers')
+  helpers() {
+    return this.quality.helpers();
+  }
+
+  @Get('tasks/mine')
+  myTasks(@CurrentActor() actor: Actor) {
+    return this.quality.myTasks(actor);
   }
 
   @Need('quality.edit')
@@ -770,6 +1151,21 @@ export class QualityController {
     return this.quality.similar(actor, id);
   }
 
+  @Get('cases/:id/trace')
+  trace(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.quality.trace(actor, id);
+  }
+
+  @Get('cases/:id/report')
+  report(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.quality.report(actor, id);
+  }
+
+  @Patch('cases/:id/report')
+  saveReport(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
+    return this.quality.saveReport(actor, id, body);
+  }
+
   @Need('quality.edit')
   @Patch('cases/:id')
   update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
@@ -791,6 +1187,22 @@ export class QualityController {
   @HttpCode(200)
   setStatus(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
     return this.quality.setStatus(actor, id, body);
+  }
+
+  @Post('cases/:id/tasks')
+  addTask(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
+    return this.quality.addTask(actor, id, body);
+  }
+
+  @Patch('cases/:id/tasks/:taskId')
+  updateTask(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('taskId') taskId: string, @Body() body: unknown) {
+    return this.quality.updateTask(actor, id, taskId, body);
+  }
+
+  @Post('cases/:id/tasks/:taskId/status')
+  @HttpCode(200)
+  taskStatus(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('taskId') taskId: string, @Body() body: unknown) {
+    return this.quality.taskStatus(actor, id, taskId, body);
   }
 
   @Post('cases/:id/notes')

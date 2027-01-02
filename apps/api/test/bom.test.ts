@@ -199,6 +199,27 @@ describe('用料展开', () => {
     expect(body.totals).toMatchObject([{ missingBom: true, required: '1' }]);
   });
 
+  it('替代料:缺料时列出来;重复提交只登记一次,同一对不能重复,停用后不再提示,数据库不许改', async () => {
+    const [cup, steel, other] = [await make('FINISHED'), await make('MATERIAL'), await make('MATERIAL')];
+    const bom = await active({ productId: cup.id, lines: [line(steel.id, '2')] });
+    const body = { id: randomUUID(), substituteId: other.id, ratio: '1.25', note: '客户同意过' };
+    const add = (extra: Json = {}, client: Client = production) => client.post(`/substitutes/${steel.id}`, { ...body, ...extra });
+    expect((await Promise.all([add(), add(), add()])).map((r) => r.status)).toEqual([201, 201, 201]);
+    expect(await app.db.auditLog.count({ where: { entity: 'substitutes', entityId: steel.id } })).toBe(1);
+    expect(fieldCode(await add({ id: randomUUID() }), 'substituteId')).toBe('duplicate');
+    expect(fieldCode(await add({ id: randomUUID(), substituteId: steel.id }), 'substituteId')).toBe('bomSameMaterial');
+    expect((await add({ id: randomUUID() }, finance)).status).toBe(403);
+    const total = async () => (await app.boss.get(`/boms/${bom.id}/explosion?quantity=3`)).body.totals[0];
+    // 要 6,一件都没有;替代料要 6 × 1.25 = 7.5,按它单位的小数位进位
+    expect((await total()).substitutes).toMatchObject([{ product: { id: other.id }, available: '0' }]);
+    expect(Number((await total()).substitutes[0].required)).toBeGreaterThanOrEqual(7.5);
+    await expect(app.db.materialSubstitute.update({ where: { id: body.id }, data: { ratio: '9' } })).rejects.toThrow(/locked/);
+    expect((await production.post(`/substitutes/${steel.id}/${body.id}/stop`, {})).status).toBe(200);
+    expect((await production.post(`/substitutes/${steel.id}/${body.id}/stop`, {})).status).toBe(409);
+    expect((await total()).substitutes).toBeUndefined();
+    expect((await add({ id: randomUUID() })).status).toBe(201);
+  });
+
   it('按用到的料反查', async () => {
     const [cup, steel] = [await make('FINISHED'), await make('MATERIAL')];
     const bom = await draft({ productId: cup.id, lines: [line(steel.id, '1')] });
@@ -289,6 +310,51 @@ describe('权限和加工费', () => {
     expect((await finance.get('/audit?entity=bom-fees')).body.total).toBeGreaterThan(0);
   });
 
+  it('批量换料:各建一份草稿,用量乘倍数,加工费照抄;换不了的说明原因', async () => {
+    const [old, next, screw] = [await make('MATERIAL'), await make('MATERIAL'), await make('MATERIAL')];
+    const [cup, lid, box, other] = [await make('FINISHED'), await make('FINISHED'), await make('FINISHED'), await make('FINISHED')];
+    const paint = operation('喷涂');
+    const first = await active({
+      productId: cup.id,
+      operations: [paint],
+      lines: [line(old.id, '0.333333', { operationId: paint.id, scrapPercent: '3' }), line(screw.id, '2')],
+    });
+    await finance.post(`/boms/${first.id}/fees`, { version: first.version, fees: [{ id: paint.id, unitFee: '1.25', currencyCode: 'CNY' }] });
+    const second = await active({ productId: lid.id, lines: [line(old.id, '1'), line(next.id, '1')] }); // 换了就重复
+    const third = await active({ productId: box.id, lines: [line(old.id, '1')] });
+    await production.post(`/boms/${third.id}/copy`, { id: randomUUID() }); // 已经有草稿
+    const fourth = await active({ productId: other.id, lines: [line(screw.id, '1')] }); // 没用到旧料
+    const body = {
+      fromId: old.id,
+      toId: next.id,
+      ratio: '1.5',
+      boms: [first, second, third, fourth].map((b) => ({ id: b.id, draftId: randomUUID() })),
+    };
+    const res = await production.post('/boms/replace', body);
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: Json) => r.error)).toEqual([null, 'bomLineDuplicate', 'bomDraftExists', 'bomNotUsed']);
+    expect(JSON.stringify(res.body)).not.toContain('1.25');
+    // 重复提交不会多建
+    expect((await production.post('/boms/replace', body)).body[0]).toEqual(res.body[0]);
+    expect(await app.db.bom.count({ where: { productId: cup.id } })).toBe(2);
+
+    const made = (await finance.get(`/boms/${res.body[0].draftId}`)).body;
+    expect(made).toMatchObject({ status: 'DRAFT', revision: 2 });
+    expect(made.lines).toMatchObject([
+      { productId: next.id, quantity: '0.5', scrapPercent: '3', operationId: paint.id },
+      { productId: screw.id, quantity: '2' },
+    ]);
+    expect(made.operations[0].unitFee).toBe('1.25');
+    expect((await finance.get(`/boms/${first.id}`)).body).toMatchObject({ status: 'ACTIVE', lines: [{ productId: old.id }, {}] });
+
+    expect(fieldCode(await production.post('/boms/replace', { ...body, toId: old.id }), 'toId')).toBe('bomSameMaterial');
+    expect(fieldCode(await production.post('/boms/replace', { ...body, ratio: '0' }), 'ratio')).toBe('positive');
+    expect((await finance.post('/boms/replace', body)).status).toBe(403);
+    // 换成自己或者会绕圈的不行
+    const loop = await production.post('/boms/replace', { ...body, toId: cup.id, boms: [{ id: first.id, draftId: randomUUID() }] });
+    expect(loop.body[0].error).toMatch(/bomDraftExists|bomCycle/);
+  });
+
   it('加工费的校验', async () => {
     const o = operation('冲压');
     const bom = await draft({ productId: (await make('FINISHED')).id, operations: [o] });
@@ -298,5 +364,47 @@ describe('权限和加工费', () => {
     expect(fieldCode(await send({ unitFee: '-1', currencyCode: 'CNY' }), 'fees.0.unitFee')).toBe('number');
     expect(fieldCode(await send({ id: randomUUID(), unitFee: '1', currencyCode: 'CNY' }), 'fees.0.id')).toBe('reference');
     expect((await send({ unitFee: '', currencyCode: 'CNY' })).body.version).toBe(1);
+  });
+});
+
+describe('按 BOM 估算成本', () => {
+  it('一层一层往下算,损耗、每批产量和外币加工费都算进去;缺成本的列出来', async () => {
+    await app.boss.make('exchange-rates', { currencyCode: 'USD', date: '2026-01-01', rate: '7' });
+    const setCost = async (p: Json, cost: string) =>
+      expect((await finance.patch(`/sales-costs/${p.id}`, { version: 0, cost })).status).toBe(200);
+    const [cup, body, steel, box] = [await make('FINISHED'), await make('SEMI'), await make('MATERIAL'), await make('PACKAGING')];
+    await setCost(steel, '20');
+    await setCost(body, '999'); // 有生效的 BOM,不用这个
+    const [press, pack] = [operation('冲压'), operation('包装')];
+    const inner = await active({ productId: body.id, lines: [line(steel.id, '0.35', { scrapPercent: '3' })], operations: [press] });
+    const outer = await active({ productId: cup.id, outputQty: '24', lines: [line(body.id, '24'), line(box.id, '1')], operations: [pack] });
+    const fee = async (b: Json, o: Json, unitFee: string, currencyCode: string) =>
+      expect((await finance.post(`/boms/${b.id}/fees`, { version: b.version, fees: [{ id: o.id, unitFee, currencyCode }] })).status).toBe(200);
+    await fee(inner, press, '0.5', 'USD');
+
+    const at = `/sales-costs/${cup.id}/estimate`;
+    // 0.35 × 1.03 × 20 + 0.5 × 7 = 10.71
+    expect((await finance.get(at)).body).toMatchObject({
+      cost: '10.71', missing: [{ id: box.id }], missingRates: [], noFee: [`${cup.code} 包装`],
+      lines: [{ quantity: '1', unitCost: '10.71', fromBom: true }, { unitCost: null }],
+    });
+    await setCost(box, '4.8');
+    await fee(outer, pack, '0.1', 'CNY');
+    expect((await finance.get(at)).body).toMatchObject({ cost: '11.01', missing: [], noFee: [] }); // + 4.8 ÷ 24 + 0.1
+    expect((await finance.get(`/sales-costs/${steel.id}/estimate`)).body.code).toBe('noActiveBom');
+    expect((await production.get(at)).status).toBe(403);
+
+    // 钢材 20 涨 10% 是 22,每个杯子用 0.35 × 1.03 = 0.3605,多 0.721
+    const impact = (p: Json, percent: string) => finance.get(`/sales-costs/${p.id}/impact?percent=${percent}`);
+    const risen = (await impact(steel, '10')).body;
+    expect(risen).toMatchObject({ cost: '20', after: '22', items: [{ id: cup.id, used: '0.3605', extra: '0.721', cost: null, after: null, margin: null }] });
+    expect(risen.items).toHaveLength(1); // 半成品不列
+    await setCost(cup, '12');
+    expect((await impact(steel, '-10')).body.items[0]).toMatchObject({ extra: '-0.721', cost: '12', after: '11.279' });
+    expect((await impact(cup, '10')).body.items).toEqual([]);
+    expect((await impact(await make('MATERIAL'), '10')).body.code).toBe('impactNoCost');
+    expect((await impact(steel, 'abc')).status).toBe(422);
+    expect((await production.get(`/sales-costs/${steel.id}/impact?percent=10`)).status).toBe(403);
+    expect((await finance.get(`/sales-costs?q=${cup.code}`)).body.items[0].hasBom).toBe(true);
   });
 });

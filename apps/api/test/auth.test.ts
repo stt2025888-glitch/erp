@@ -34,6 +34,14 @@ describe('登录', () => {
     expect(wrong.status).toBe(401);
   });
 
+  it('改密码时猜当前密码,连错 5 次也锁定并退出', async () => {
+    const user = await app.as('SALES');
+    const guess = () => user.post('/auth/password', { currentPassword: 'not-this-one', newPassword: 'another-password-9' });
+    for (let i = 0; i < 4; i++) expect((await guess()).status).toBe(422);
+    expect((await guess()).status).toBe(429);
+    expect((await user.get('/auth/me')).status).toBe(401);
+  });
+
   it('连续错 5 次锁定,正确密码也不能登录', async () => {
     await app.as('SALES', 'locked-user');
     for (let i = 0; i < 5; i++) expect((await app.client().login('locked-user', 'bad')).status).toBe(401);

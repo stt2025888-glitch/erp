@@ -20,6 +20,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     launchOptions: { executablePath: process.env.CHROME_PATH || undefined },
   },
+  // phase1 要看到“首次设置”,必须排在所有会自动设置的文件前面
+  projects: [
+    { name: 'setup', testMatch: 'phase1.spec.ts' },
+    { name: 'modules', testIgnore: 'phase1.spec.ts' },
+  ],
   // 每次都从空数据库开始,用构建好的正式版本测试
   webServer: {
     command: 'tsx e2e/prepare-db.ts && npm run db:migrate && npm start',

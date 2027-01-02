@@ -61,6 +61,21 @@ export type QualitySolution = z.output<typeof qualitySolutionSchema>;
 export const qualityReplySchema = z.object({ customerReply: optionalText(10_000) });
 export const qualityAssignSchema = z.object({ assigneeId: ref(), dueDate: optionalDay() });
 
+/** 整改事项:要落实的事、谁做、哪天前做好 */
+export const qualityTaskSchema = z.object({ title: text(200), assigneeId: ref(), dueDate: day() });
+export const QUALITY_TASK_MAX = 30;
+
+/** 处理报告里要写英文的几段,和反馈单上的字段同名 */
+export const QUALITY_REPORT_FIELDS = ['title', 'description', 'containment', 'rootCause', 'corrective', 'preventive'] as const;
+export const qualityReportSchema = z.object({
+  title: optionalText(200),
+  description: optionalText(5000),
+  containment: optionalText(5000),
+  rootCause: optionalText(5000),
+  corrective: optionalText(5000),
+  preventive: optionalText(5000),
+});
+
 /** 提交方案前必须填好的内容 */
 export const missingForSolution = (v: QualitySolution) =>
   (['rootCause', 'causeType', 'corrective'] as const).filter((f) => !v[f]).map((path) => ({ path, code: 'required' }));

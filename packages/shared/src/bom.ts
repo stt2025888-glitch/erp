@@ -79,6 +79,27 @@ export const bomFeesSchema = z.object({
     .max(100, 'range'),
 });
 
+/** 批量换料:从用到旧料的生效 BOM 各复制一份草稿,把旧料换成新料。draftId 由前端生成,重复提交不会多建 */
+export const bomReplaceSchema = z
+  .object({
+    fromId: ref(),
+    toId: ref(),
+    /** 新用量 = 原用量 × 倍数 */
+    ratio: positive(12, 6).default('1'),
+    boms: z.array(z.object({ id: id(), draftId: id() })).min(1, 'required').max(100, 'range'),
+  })
+  .refine((v) => v.fromId !== v.toId, { path: ['toId'], error: 'bomSameMaterial' });
+
+/** 替代料:缺料时用 substituteId 顶上,用量 = 原用量 × 倍数 */
+export const substituteSchema = z.object({ id: id(), substituteId: ref(), ratio: positive(12, 6), note: optionalText(500) });
+
+/** 每张 BOM 各自成功或失败,error 是错误代码 */
+export interface BomReplaceResult {
+  id: string;
+  draftId: string | null;
+  error: string | null;
+}
+
 const SCALE = 6;
 
 /** 需求量 = 要做的数量 ÷ 每批产量 × 用量 × (1 + 损耗率),按单位的小数位向上取整。全程用整数,没有误差 */
@@ -98,6 +119,11 @@ export function requiredQuantity(p: {
   return fromInteger((numerator + denominator - 1n) / denominator, p.decimals);
 }
 
+/** 结果可以是负数,前面带负号 */
+export const subtractDecimal = (a: string, b: string) => {
+  const difference = toInteger(a, SCALE) - toInteger(b, SCALE);
+  return difference < 0n ? `-${fromInteger(-difference, SCALE)}` : fromInteger(difference, SCALE);
+};
 export const addDecimal = (a: string, b: string) => fromInteger(toInteger(a, SCALE) + toInteger(b, SCALE), SCALE);
 
 export interface BomProduct {
@@ -129,10 +155,32 @@ export interface BomNode {
 export interface BomTotal {
   product: BomProduct;
   required: string;
+  /** 仓库里没有留给订单的合格品和采购在途。没有查看库存的权限时没有 */
+  available?: string;
+  incoming?: string;
+  /** 减去库存还差多少,够用是 0 */
+  short?: string;
+  /** 缺料时可以用的替代料。required 是补上全部缺口要用多少 */
+  substitutes?: { product: BomProduct; required: string; available: string }[];
   unitCode: string;
   missingBom: boolean;
 }
 export interface BomExplosion {
   tree: BomNode[];
   totals: BomTotal[];
+}
+
+/** 按 BOM 估算的单位成本,本位币。missing 或 missingRates 不为空时,cost 是偏低的 */
+export interface BomCost {
+  revision: number;
+  unitCode: string;
+  baseCurrencyCode: string;
+  cost: string;
+  lines: { product: BomProduct; quantity: string; unitCode: string; unitCost: string | null; amount: string; fromBom: boolean }[];
+  operations: { id: string; name: string; amount: string | null }[];
+  /** 没有参考成本的料 */
+  missing: BomProduct[];
+  missingRates: string[];
+  /** 没填加工费的工序。自己做的可以不填,所以只提醒 */
+  noFee: string[];
 }

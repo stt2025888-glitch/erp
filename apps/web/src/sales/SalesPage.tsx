@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { Button, Input, Result, Select, Table } from 'antd';
+import dayjs from 'dayjs';
+import { Button, DatePicker, Input, Result, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { SALES_PERMISSION, SALES_STATUSES, type SalesKind } from '@erp/shared';
 import { api, useCan, type Row } from '../api';
-import { errorText, useI18n } from '../i18n';
+import { ExportButton } from '../ExportButton';
+import { errorText, useI18n, type Key } from '../i18n';
 import { EmptyList, grouped, PageHead, TitleCell } from '../ui';
 import { CustomerSelect, localToday, SalesStatusTag } from './common';
 import { SalesDrawer } from './SalesDrawer';
@@ -15,11 +17,14 @@ const PAGE_SIZE = 20;
 /** 报价单和销售订单共用的列表。搜索条件和打开的单据都记在网址里 */
 export function SalesPage({ kind }: { kind: SalesKind }) {
   const { t } = useI18n();
-  const canEdit = useCan()(`${SALES_PERMISSION[kind]}.edit`);
+  const can = useCan();
+  const canEdit = can(`${SALES_PERMISSION[kind]}.edit`);
   const [params, setParams] = useSearchParams();
   const query = useMemo(() => {
     const q = new URLSearchParams(params);
     q.delete('open');
+    q.delete('tab');
+    if (['DUE', 'CHASE', 'RATE'].includes(q.get('status') ?? '')) q.set('today', localToday());
     q.set('pageSize', String(PAGE_SIZE));
     return q.toString();
   }, [params]);
@@ -48,13 +53,19 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
   }, [search]);
 
   const open = params.get('open');
-  const filtered = ['q', 'status', 'customerId'].some((name) => params.get(name));
+  const filtered = ['q', 'status', 'customerId', 'from', 'to'].some((name) => params.get(name));
   const until = kind === 'quotations' ? 'validUntil' : 'deliveryDate';
   const today = localToday();
 
   return (
     <>
       <PageHead title={t(kind)} note={list.data && t('ui.total', { n: list.data.total })}>
+        {kind === 'orders' && can('stock.view') && (
+          <Link to="/order-tracking">
+            <Button>{t('order-tracking')}</Button>
+          </Link>
+        )}
+        <ExportButton name={kind} query={query} />
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
             {t(`sales.new.${kind}`)}
@@ -81,6 +92,13 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
             value={params.get('customerId')}
             onChange={(customerId) => change({ customerId })}
           />
+          <DatePicker.RangePicker
+            className="range"
+            style={{ width: 250 }}
+            allowEmpty={[true, true]}
+            value={[params.get('from'), params.get('to')].map((d) => (d ? dayjs(d) : null)) as [dayjs.Dayjs | null, dayjs.Dayjs | null]}
+            onChange={(v) => change({ from: v?.[0]?.format('YYYY-MM-DD') ?? null, to: v?.[1]?.format('YYYY-MM-DD') ?? null })}
+          />
           <Select
             className="push"
             aria-label={t('ui.status')}
@@ -89,6 +107,10 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
             onChange={(status) => change({ status })}
             options={[
               { value: '', label: t('sales.notVoid') },
+              { value: 'DUE', label: t(`sales.due.${kind}`) },
+              ...(kind === 'orders'
+                ? [{ value: 'SHIPPED', label: t('sales.status.SHIPPED') }, { value: 'CONFIRMED', label: t('sales.status.CONFIRMED') }]
+                : [{ value: 'CHASE', label: t('chase.title') }, { value: 'RATE', label: t('rateDrop.title') }, { value: 'LOST', label: t('loss.mark') }]),
               ...SALES_STATUSES.filter((s) => s !== 'DONE' || kind === 'orders').map((s) => ({
                 value: s,
                 label: t(`sales.status.${s}`),
@@ -172,10 +194,15 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
                 render: (_, r) => (
                   <span className="tags">
                     <SalesStatusTag status={r.status} />
+                    {r.lossReason && <span className="code-chip">{`${t('loss.mark')} · ${t(`loss.${r.lossReason}` as Key)}`}</span>}
                     {r.changePending && <span className="code-chip warn">{t('sales.changePending')}</span>}
                     {r.orderCount > 0 && <span className="code-chip">{t('sales.ordered', { n: r.orderCount })}</span>}
-                    {kind === 'quotations' && r.status === 'EFFECTIVE' && r.orderCount === 0 && r.validUntil < today && (
+                    {kind === 'quotations' && r.status === 'EFFECTIVE' && r.orderCount === 0 && !r.lossReason && r.validUntil < today && (
                       <span className="code-chip">{t('sales.expired')}</span>
+                    )}
+                    {r.allShipped && <span className="code-chip kind-in">{t('sales.allShipped')}</span>}
+                    {kind === 'orders' && r.status === 'EFFECTIVE' && !r.allShipped && r.nextDelivery && r.nextDelivery < today && (
+                      <span className="code-chip warn">{t('sales.late')}</span>
                     )}
                   </span>
                 ),
@@ -189,9 +216,10 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
           key={open}
           kind={kind}
           id={open === 'new' ? null : open}
+          tab={params.get('tab') ?? undefined}
           canEdit={canEdit}
-          onOpen={(id) => change({ open: id }, false)}
-          onClose={() => change({ open: null }, false)}
+          onOpen={(id) => change({ open: id, tab: null }, false)}
+          onClose={() => change({ open: null, tab: null }, false)}
         />
       )}
     </>

@@ -75,13 +75,20 @@ export const compareDecimal = (a: string, b: string) => {
 };
 
 /** 把非负十进制字符串放大成整数,用来做没有误差的计算 */
+/** 小数变成整数,例如 '1.5' 留 2 位是 150。多出来的小数位去掉,免得变大一百倍 */
 export const toInteger = (v: string, scale: number) => {
   const [whole = '0', fraction = ''] = normalizeDecimal(v).split('.');
-  return BigInt(whole + fraction.padEnd(scale, '0'));
+  return BigInt(whole + fraction.padEnd(scale, '0').slice(0, scale));
 };
 export const fromInteger = (v: bigint, scale: number) => {
   const digits = v.toString().padStart(scale + 1, '0');
   return normalizeDecimal(scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits);
+};
+
+/** a 和 b 相差 b 的百分之几,四舍五入到整数。b 不能是 0 */
+export const differencePercent = (a: string, b: string) => {
+  const [x, y] = [toInteger(a, 8), toInteger(b, 8)];
+  return Number(((x > y ? x - y : y - x) * 200n + y) / (y * 2n));
 };
 
 export const day = () => z.iso.date({ error: 'date' });
@@ -94,3 +101,5 @@ export const email = () =>
     .refine((v) => v === '' || z.email().safeParse(v).success, 'email')
     .nullish()
     .transform((v) => v ?? '');
+
+export const month = () => z.string({ error: 'required' }).regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'invalid');

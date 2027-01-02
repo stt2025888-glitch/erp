@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { PlusOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons';
 import { Button, Input, Result, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
@@ -9,6 +9,7 @@ import { errorText, localName, useI18n } from '../i18n';
 import { EmptyList, PageHead, ProductMark, TitleCell } from '../ui';
 import { BomDrawer } from './BomDrawer';
 import { ProductSelect } from './ProductSelect';
+import { ReplaceModal } from './ReplaceModal';
 
 const PAGE_SIZE = 20;
 
@@ -55,15 +56,21 @@ export function BomPage() {
   }, [search]);
 
   const open = params.get('open');
+  const [replacing, setReplacing] = useState(false);
   const filtered = ['q', 'status', 'componentId'].some((name) => params.get(name));
 
   return (
     <>
       <PageHead title={t('boms')} note={list.data && t('ui.total', { n: list.data.total })}>
         {canEdit && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
-            {t('bom.new')}
-          </Button>
+          <>
+            <Button icon={<SwapOutlined />} onClick={() => setReplacing(true)}>
+              {t('bom.replace')}
+            </Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
+              {t('bom.new')}
+            </Button>
+          </>
         )}
       </PageHead>
       <div className="panel">
@@ -148,7 +155,7 @@ export function BomPage() {
                     }}
                   >
                     <TitleCell
-                      mark={<ProductMark type={r.product.type} />}
+                      mark={<ProductMark type={r.product.type} imageId={r.product.imageId} />}
                       title={localName(locale, r.product)}
                       sub={r.product.code}
                     />
@@ -170,6 +177,16 @@ export function BomPage() {
           />
         )}
       </div>
+      {replacing && (
+        <ReplaceModal
+          fromId={params.get('componentId')}
+          onOpen={(id) => {
+            setReplacing(false);
+            change({ open: id }, false);
+          }}
+          onClose={() => setReplacing(false)}
+        />
+      )}
       {open && (
         <BomDrawer
           key={open}
