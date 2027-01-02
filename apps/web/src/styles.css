@@ -9,6 +9,9 @@
   --red: #c8372d;
   /* 装柜图:每种货一个颜色,顺序固定(相邻的色弱也分得开) */
   --sku-1: #257de0; --sku-2: #f47230; --sku-3: #00b894; --sku-4: #f2a600; --sku-5: #ee7fac; --sku-6: #008a17; --sku-7: #6a4ce2; --sku-8: #ec4647; --sku-more: #a3b0be;
+  /* 车间看板:深色大屏 */
+  --board: #071a30; --board-card: #0f2b4b; --board-line: #1f4167; --board-ink: #f2f7fc; --board-soft: #9db6cf; --board-bar: #4d9bea; --board-track: #1c3c60;
+  --board-good: #5fd39b; --board-warn: #f5c04e; --board-bad: #ff8a75;
   --card-shadow: 0 1px 2px rgba(11, 36, 64, 0.05), 0 4px 16px rgba(11, 36, 64, 0.04);
 }
 html, body, #root { height: 100%; margin: 0; }
@@ -190,6 +193,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .containers > button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 .containers > button:disabled { cursor: default; opacity: 0.6; }
 .containers em { position: absolute; top: 12px; right: 12px; font-style: normal; }
+@media (max-width: 700px) { .containers em { position: static; justify-self: start; } }
 .loading-goods .ant-table-tbody > tr > td { vertical-align: middle; }
 .loads-view h2 { margin: 18px 0 12px; font-size: 16px; font-weight: 600; }
 .load-facts { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 12px 0 0; color: var(--soft); }
@@ -872,7 +876,16 @@ small.late { color: #b0452f; }
 .load.full i { background: var(--navy); }
 @media print {
   .no-print, .rail, .topbar { display: none !important; }
+  .shell { display: block; }
+  .content { padding: 0; }
+  .panel { box-shadow: none; }
+  .load-sheet, .load-sheet.off { display: block; break-after: page; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .load-sheet:last-child { break-after: auto; }
+  .load-picture { max-height: 110mm; }
+  .load-sheet .ant-table-content > table { width: 100% !important; font-size: 12px; }
+  .load-sheet .ant-table-cell { padding: 6px !important; white-space: normal; }
 }
+@media screen { .print-only, .load-sheet.off { display: none; } }
 
 /* ── 银行账户和对账 ── */
 .bank-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 18px; }
@@ -1015,3 +1028,69 @@ small.late { color: #b0452f; }
 .week-head small { font-weight: 400; font-size: 13px; }
 .timeline article > :first-child { flex: none; white-space: nowrap; }
 .timeline article > :last-child:not(div) { margin-left: auto; }
+
+/* 车间看板:字号跟着屏幕宽度变,电视上远处也看得清 */
+.floor { height: 100vh; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; gap: 1.1em; padding: 1.3em 1.6em; background: var(--board); color: var(--board-ink); font-size: clamp(12px, 0.86vw, 32px); line-height: 1.4; }
+.floor small, .floor em { font-style: normal; font-size: 0.92em; color: var(--board-soft); }
+.floor header { display: flex; align-items: center; gap: 0.9em; }
+.floor header img { width: 2.6em; height: 2.6em; }
+.floor h1 { margin: 0; font-size: 1.9em; line-height: 1.2; }
+.floor header > span { color: var(--board-soft); font-size: 1.1em; }
+.floor header time { margin-left: auto; display: flex; align-items: baseline; gap: 0.9em; color: var(--board-soft); font-size: 1.1em; }
+.floor header time b { font-size: 2em; color: var(--board-ink); line-height: 1; }
+.floor header button { border: 1px solid var(--board-line); border-radius: 0.5em; background: none; color: var(--board-soft); font-size: 1.1em; padding: 0.4em 0.6em; cursor: pointer; }
+.floor header button:hover, .floor header button:focus-visible { color: var(--board-ink); border-color: var(--board-soft); }
+.floor-card { background: var(--board-card); border-radius: 0.9em; padding: 1em 1.3em; }
+.floor h2 { margin: 0 0 0.8em; font-size: 1.05em; font-weight: 500; color: var(--board-soft); }
+.floor-tiles { display: grid; grid-template-columns: repeat(4, 1fr) 2fr; gap: 1.1em; }
+.floor .tile { display: flex; flex-direction: column; justify-content: space-between; gap: 0.3em; }
+.floor .tile > span { color: var(--board-soft); }
+.floor .tile > b { font-size: 3.2em; line-height: 1.1; font-weight: 600; }
+.floor .tile.alert > b { color: var(--board-bad); }
+.floor .tile.wide { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; gap: 0.3em 1.6em; }
+.floor .tile.wide > b { align-self: end; font-size: 1.6em; }
+.floor .bars { grid-column: 2; grid-row: 1 / 3; display: flex; align-items: flex-end; gap: 3px; min-height: 5em; border-bottom: 1px solid var(--board-line); }
+.floor .bars > div { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.floor .bars i { width: 100%; border-radius: 4px 4px 0 0; background: var(--board-bar); opacity: 0.6; }
+.floor .bars .now i, .floor .bars > div:hover i { opacity: 1; }
+.floor main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 27em; gap: 1.1em; align-items: stretch; }
+.floor aside { min-height: 0; display: flex; flex-direction: column; gap: 1.1em; }
+.floor-orders { display: flex; flex-direction: column; }
+.floor-orders .row { display: grid; grid-template-columns: 17em minmax(0, 1fr) 5em 8.5em; gap: 1.6em; align-items: center; padding: 1.05em 0; border-top: 1px solid var(--board-line); }
+.floor-orders .row.head { border: 0; padding: 0 0 0.7em; color: var(--board-soft); }
+.floor-orders .row > div:first-child { display: flex; flex-direction: column; min-width: 0; }
+.floor-orders .row b { font-size: 1.25em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.floor-orders .row > .num { font-size: 1.2em; }
+.floor-orders .steps { display: flex; gap: 1em; }
+.floor-orders .steps > div { flex: 1; min-width: 0; }
+.floor .steps small, .floor .floor-load small { display: flex; justify-content: space-between; gap: 0.6em; margin-bottom: 0.35em; white-space: nowrap; }
+.floor .steps small span, .floor .floor-load small span { overflow: hidden; text-overflow: ellipsis; color: var(--board-ink); }
+.floor .track { height: 0.55em; border-radius: 0.3em; background: var(--board-track); overflow: hidden; }
+.floor .track i { display: block; height: 100%; border-radius: 0.3em; background: var(--board-bar); }
+.floor mark { background: none; color: inherit; font-size: 1.15em; font-weight: 600; white-space: nowrap; }
+.floor mark::before { content: ''; display: inline-block; width: 0.55em; height: 0.55em; border-radius: 50%; margin-right: 0.5em; background: currentColor; }
+.floor mark.good { color: var(--board-good); }
+.floor mark.warn { color: var(--board-warn); }
+.floor mark.bad { color: var(--board-bad); }
+.floor .urgent { font-style: normal; font-size: 0.72em; margin-right: 0.5em; padding: 0.1em 0.5em; border-radius: 0.3em; background: var(--board-warn); color: var(--board); vertical-align: 0.12em; }
+.floor-orders footer { margin-top: auto; padding-top: 0.8em; text-align: right; color: var(--board-soft); }
+.floor .none { margin: auto; font-size: 1.3em; color: var(--board-soft); }
+.floor .floor-load + .floor-load { margin-top: 1em; }
+.floor-reports { flex: 1; min-height: 0; overflow: hidden; }
+.floor-reports > div { display: grid; grid-template-columns: 3.4em minmax(0, 1fr) auto; gap: 0.7em; align-items: center; padding: 0.55em 0; border-top: 1px solid var(--board-line); }
+.floor-reports > div span { display: flex; flex-direction: column; min-width: 0; }
+.floor-reports > div span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floor-reports time { color: var(--board-soft); }
+.floor-reports strong { font-size: 1.15em; }
+@media (max-width: 900px) { .floor { height: auto; overflow: visible; } .floor-tiles { grid-template-columns: 1fr 1fr; } .floor .tile.wide { grid-column: 1 / -1; } .floor main { grid-template-columns: 1fr; } .floor-orders .row { grid-template-columns: 1fr auto; gap: 0.7em 1em; } .floor-orders .row.head { display: none; } .floor-orders .steps { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; } }
+
+/* 利润表 */
+.income-year { align-self: center; font-size: 18px; }
+.income td small { display: block; font-size: 12px; }
+.income .part-row td { font-weight: 600; }
+.income .item-row td { color: #46586c; }
+.income .sum-row td { font-weight: 600; background: #eef4fc; }
+.income .sum-row:hover > td { background: #e6effa !important; }
+.income td a { color: inherit; }
+.income td a:hover { color: var(--blue); text-decoration: underline; }
+.income-hint { margin: 0; padding: 14px 20px; font-size: 13px; }

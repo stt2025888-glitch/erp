@@ -19,6 +19,7 @@ import { SamplesService } from '../sales/samples.js';
 import { ExpensesService } from '../finance/expenses.js';
 import { PaymentsService } from '../finance/payments.js';
 import { CashService } from '../finance/cash.js';
+import { IncomeService } from '../finance/income.js';
 import { ProfitService } from '../finance/profit.js';
 import { SupplierPerformanceService } from '../purchase/performance.js';
 import { PurchaseService } from '../purchase/purchase.js';
@@ -49,6 +50,7 @@ export class ExportsService {
     private readonly payments: PaymentsService,
     private readonly expenses: ExpensesService,
     private readonly profit: ProfitService,
+    private readonly income: IncomeService,
     private readonly cash: CashService,
     private readonly declarations: DeclarationsService,
     private readonly credits: CreditsService,
@@ -138,6 +140,10 @@ export class ExportsService {
       case 'expenses':
         if (!can(actor.permissions, 'expense.view')) throw forbidden();
         return this.expenses.list(filters, take);
+      case 'income-statement':
+        // 和 finance/income 的 @Need 一样
+        if (!(['sales.margin', 'customer.viewAll', 'payment.view', 'stock.cost'] as const).every((p) => can(actor.permissions, p))) throw forbidden();
+        return this.income.rows(filters);
       case 'order-profit':
         if (!can(actor.permissions, 'sales.margin')) throw forbidden();
         return this.profit.orders(actor, filters, take);
@@ -159,12 +165,12 @@ export class ExportsService {
       case 'refund-claims':
         if (!can(actor.permissions, 'refund.view')) throw forbidden();
         return this.refunds.list(filters, take);
-      case 'quality-cases':
-        if (!can(actor.permissions, 'quality.view')) throw forbidden();
-        return this.quality.list(actor, filters, take);
       case 'claim-lines':
         if (!can(actor.permissions, 'refund.view')) throw forbidden();
         return this.refunds.claimLines(filters);
+      case 'quality-cases':
+        if (!can(actor.permissions, 'quality.view')) throw forbidden();
+        return this.quality.list(actor, filters, take);
       default:
         return this.master.list(name, actor, filters, take);
     }

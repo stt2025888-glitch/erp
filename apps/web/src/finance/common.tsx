@@ -85,6 +85,10 @@ export const expenseNote = (t: (key: Key) => string, note: string) => {
 };
 
 /** 资金流水里的一笔:是什么,点开看哪张单 */
+/** 利润表一行的名称:大项,或者大项下面的一类 */
+export const incomeName = (t: T, r: { part: string; item?: string | null }) =>
+  t((!r.item ? `income.part.${r.part}` : ['direct', 'general'].includes(r.part) ? (r.item === 'BANK_FEE' ? 'bank.type.BANK_FEE' : `expense.type.${r.item}`) : r.part === 'other' ? `bank.type.${r.item}` : `income.${r.part}.${r.item}`) as Key);
+
 export const moveName = (t: T, m: Row) => t((m.type ? `bank.type.${m.type}` : `cash.kind.${m.kind}`) as Key);
 export const moveLink = (m: Row) =>
   m.kind === 'PAYMENT' ? `/payments?open=${m.targetId}` : m.kind === 'ENTRY' || m.kind === 'TRANSFER_IN' ? `/bank-entries?open=${m.targetId}` : `/orders?open=${m.targetId}&tab=receipts`;

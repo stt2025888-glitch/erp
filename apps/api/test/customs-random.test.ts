@@ -126,11 +126,14 @@ it(`随机操作以后,报关、发票和退税都对得上(种子 ${SEED})`, { 
     for (let i = 0; i < STEPS; i++) await actions[pick(names)!]!();
   };
   await Promise.all(Array.from({ length: WORKERS }, (_, n) => worker(randomOf(SEED + n * 7919))));
+  // 主要的操作都真的成功过。几个人同时做时可能每次都刚好撞上别人在改,没轮到的就一个人接着做
+  // 作废、改回这些少见的在 customs.test.ts 里单独测
+  const main = ['发票', '勾选', '报关单', '放行', '退税申报', '退税 SUBMIT', '退税 APPROVE', '退税 REFUND'];
+  const missing = () => main.filter((name) => !counts[name]?.[0]);
+  for (let round = 1; round <= 10 && missing().length; round++) await worker(randomOf(SEED + round * 104_729));
   if (process.env.VERBOSE) console.log(counts);
   expect(crashes).toEqual([]);
-  // 主要的操作都真的成功过。作废、改回这些少见的,可能每次都刚好撞上别人在改,它们在 customs.test.ts 里单独测
-  const main = ['发票', '勾选', '报关单', '放行', '退税申报', '退税 SUBMIT', '退税 APPROVE', '退税 REFUND'];
-  expect(main.filter((name) => !counts[name]?.[0]), JSON.stringify(counts)).toEqual([]);
+  expect(missing(), JSON.stringify(counts)).toEqual([]);
 
   // 报关数量和金额不超过发货单;报完的刚好相等
   for (const id of shipments) {

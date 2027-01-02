@@ -1,6 +1,6 @@
 import { STOCK_REPORT_PARTS, type ExportName, type Locale } from '@erp/shared';
 import type { Row } from './api';
-import { expenseNote, moveName } from './finance/common';
+import { expenseNote, incomeName, moveName } from './finance/common';
 import { localName, translator, type Key } from './i18n';
 import type { Cell, Sheet } from './xlsx';
 
@@ -59,6 +59,11 @@ const COLUMNS = {
     ['f.expenseTarget', (r, t) => r.targetCode || t('expense.company')],
     text('f.currencyCode', 'currencyCode'), amount('f.amount', 'amount'), amount('f.rate', 'rate'), amount('sales.inBase', 'baseAmount'), amount('payables.paid', 'paid'),
     text('f.payBy', 'dueDate'), text('f.invoiceNo', 'reference'), text('f.remark', 'remark'),
+  ],
+  'income-statement': [
+    ['income.item', (r, t) => `${r.item ? '　' : ''}${incomeName(t, { part: String(r.part), item: r.item })}`], amount('income.total', 'total'),
+    ...Array.from({ length: 12 }, (_, i): Column => [`income.m${i + 1}` as Key, (r) => number(r.months[i])]),
+    amount('income.last', 'last'),
   ],
   'order-profit': [
     text('f.code', 'code'), text('f.date', 'date'), status('sales.status'), text('f.customer', 'customerName'), text('f.owner', 'ownerName'),

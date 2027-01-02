@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { PrinterOutlined, SearchOutlined } from '@ant-design/icons';
+import { DesktopOutlined, PrinterOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Dropdown, Input, Result, Segmented, Select, Skeleton, Table, Tooltip } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -102,6 +102,9 @@ export function SchedulePage() {
   return (
     <>
       <PageHead title={t('production-schedule')} note={plan && t('schedule.note', { n: plan.orders.length })}>
+        <Link to="/board" target="_blank">
+          <Button icon={<DesktopOutlined />}>{t('board.title')}</Button>
+        </Link>
         <Segmented
           value={byCenter ? 'center' : 'order'}
           onChange={(v) => change('view', v === 'center' ? 'center' : null)}

@@ -32,7 +32,7 @@ interface Stats {
   sources: Group[];
   previous?: { from: string; to: string; count: number; amount: string };
   quotations?: { count: number; ordered: number; losses: { reason: string; count: number }[] };
-  inquiries?: { source: string; count: number; quoted: number; ordered: number }[];
+  inquiries?: { source: string; count: number; quoted: number; ordered: number; days: string | null }[];
   delivery: { onTime: number; late: number };
   shipped?: { count: number; amount: string };
   margin?: { profit: string | null; percent: string | null; missing: number };
@@ -219,7 +219,7 @@ export function SalesStatsPage() {
                 {s.inquiries.map((i) => (
                   <div className="news" key={i.source}>
                     <span>{t(i.source ? (`source.${i.source}` as Key) : 'source.none')}</span>
-                    <span className="push num muted">{t('inquiry.statText', { count: i.count, quoted: i.quoted, ordered: i.ordered })}</span>
+                    <span className="push num muted">{t('inquiry.statText', { count: i.count, quoted: i.quoted, ordered: i.ordered })}{i.days !== null && ` · ${t('inquiry.statDays', { days: i.days })}`}</span>
                   </div>
                 ))}
               </section>

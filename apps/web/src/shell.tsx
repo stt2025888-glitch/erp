@@ -31,6 +31,7 @@ import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
 import { ProductionPage } from './production/ProductionPage';
 import { ProductionPrint } from './production/ProductionPrint';
+import { BoardPage } from './production/BoardPage';
 import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
 import { BookingsPage } from './customs/BookingsPage';
@@ -88,6 +89,7 @@ import { StockAgingPage } from './stock/StockAgingPage';
 import { StockReportPage } from './stock/StockReportPage';
 import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
+import { IncomePage } from './finance/IncomePage';
 import { MonthCheckPage } from './finance/MonthCheckPage';
 import { SupplierPerformancePage } from './purchase/SupplierPerformancePage';
 import { ExpenseClaimPrint } from './finance/ExpenseClaimPrint';
@@ -221,6 +223,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <AccountBookOutlined />,
     pages: [
       { key: 'overview', permission: OVERVIEW_PERMISSIONS, element: <OverviewPage /> },
+      { key: 'income-statement', permission: OVERVIEW_PERMISSIONS, element: <IncomePage />, inside: 'overview' },
       { key: 'money-plan', permission: CASH_PERMISSIONS, element: <PlanPage /> },
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
@@ -305,6 +308,7 @@ export function Root() {
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/price-requests/:id" element={<RequestPrint />} />
       <Route path="/print/inspections/:id" element={<InspectionPrint />} />
+      <Route path="/board" element={<BoardPage />} />
       <Route path="/print/expense-claims/:id" element={<ExpenseClaimPrint />} />
       <Route path="/print/wages/:id" element={<WagePrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />
