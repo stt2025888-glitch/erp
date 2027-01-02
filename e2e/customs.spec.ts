@@ -266,6 +266,7 @@ test('出口汇总:金额、退税和货代', async () => {
   await page.getByRole('link', { name: '出口汇总' }).click();
   await expect(page.locator('.stat-hero')).toContainText('12,480'); // 已到账的退税
   await expect(page.locator('.bar', { hasText: '9617001900' })).toBeVisible();
+  await page.goto(`/customs-stats?from=${day(-30)}&to=${day(10)}`); // 货代按开船日期算,这票 5 天后开船
   await expect(page.getByRole('row', { name: /蓝海示例货代/ })).toContainText('报 1 次，选中 1 次');
   await shot(page, '出口汇总');
 });

@@ -408,6 +408,7 @@ export const customsTexts = {
   'customsStat.claimed': ['已申报退税 {base}', 'Refund claimed {base}'],
   'customsStat.refunded': ['其中已到账 {base}', 'Of which received {base}'],
   'customsStat.byMonth': ['每月出口', 'Exports by month'],
+  'customsStat.refundByMonth': ['这些月份出口的退税（已申报）', 'Refund claimed on those exports'],
   'customsStat.countries': ['运到哪些国家', 'By destination'],
   'customsStat.goods': ['按海关编码', 'By HS code'],
   'customsStat.unknown': ['没填国家', 'No country'],

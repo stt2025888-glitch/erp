@@ -64,7 +64,9 @@ export function CustomsStatsPage() {
   const s = stats.data;
   const base = s?.baseCurrencyCode ?? '';
   const list = (extra: Record<string, string> = {}) => `/declarations?${new URLSearchParams({ status: 'RELEASED', from, to, ...extra })}`;
-  const compact = new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en', { notation: 'compact', maximumFractionDigits: 1 });
+  const span = (month: string) => ({ from: `${month}-01`, to: day(dayjs(`${month}-01`).endOf('month')) });
+  const months = s ? everyMonth<Month>(s.months, to, (month) => ({ month, count: 0, amount: '0', claimed: '0', refunded: '0' })) : [];
+  const compact = new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en', { notation: 'compact', maximumSignificantDigits: 2 });
 
   const bars = (title: Key, groups: Group[], name: (g: Group) => string, link?: (g: Group) => string) => {
     const most = Math.max(1, ...groups.map((g) => Number(g.amount)));
@@ -122,19 +124,29 @@ export function CustomsStatsPage() {
               {s.refunded !== undefined && <Stat to="/refund-claims?status=REFUNDED" value={grouped(s.refunded)} name={t('customsStat.refunded', { base })} />}
             </div>
           </section>
-          <div className="chart-top">
+          <div className="chart-grid">
             <MonthChart
               title={t('customsStat.byMonth')}
-              months={everyMonth<Month>(s.months, to, (month) => ({ month, count: 0, amount: '0', claimed: '0', refunded: '0' })).map((m) => ({
+              months={months.map((m) => ({
                 month: m.month,
                 value: Number(m.amount),
                 label: m.count > 0 && compact.format(Number(m.amount)),
-                hint: [t('customsStat.hint', { name: m.month, amount: `${grouped(m.amount)} ${base}`, n: m.count }), s.claimed !== undefined && t('customsStat.refundHint', { claimed: grouped(m.claimed ?? '0'), refunded: grouped(m.refunded ?? '0') })].filter(Boolean).join('\n'),
-                to: list({ from: `${m.month}-01`, to: day(dayjs(`${m.month}-01`).endOf('month')) }),
+                hint: t('customsStat.hint', { name: m.month, amount: `${grouped(m.amount)} ${base}`, n: m.count }),
+                to: list(span(m.month)),
               }))}
             />
-          </div>
-          <div className="chart-grid">
+            {s.claimed !== undefined && (
+              <MonthChart
+                title={t('customsStat.refundByMonth')}
+                months={months.map((m) => ({
+                  month: m.month,
+                  value: Number(m.claimed),
+                  label: Number(m.claimed) > 0 && compact.format(Number(m.claimed)),
+                  hint: `${m.month} ${t('customsStat.refundHint', { claimed: grouped(m.claimed!), refunded: grouped(m.refunded!) })}`,
+                  to: `/refund-tracking?${new URLSearchParams({ status: 'all', ...span(m.month) })}`,
+                }))}
+              />
+            )}
             {bars('customsStat.countries', s.countries, (g) => (g.id ? countryName(locale, g.id) : t('customsStat.unknown')))}
             {bars('customsStat.goods', s.goods, (g) => `${g.id} ${g.name}`, (g) => list({ q: g.id }))}
           </div>
