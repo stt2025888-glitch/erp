@@ -44,7 +44,10 @@ function LcLine({ c }: { c: Row }) {
   const { t } = useI18n();
   return (
     <p>
-      <Link to={`/letters-of-credit?status=all&open=${c.id}`}>{c.lcNo}</Link> <StateTag of="lc" value={c.status} />{' '}
+      <Link to={`/letters-of-credit?status=all&open=${c.id}`}>{c.lcNo}</Link>
+      <span style={{ margin: '0 12px' }}>
+        <StateTag of="lc" value={c.status} />
+      </span>
       <span className="muted num">
         {[`${grouped(c.amount)} ${c.currencyCode}`, c.latestShipment && `${t('f.latestShipment')} ${c.latestShipment}`, `${t('f.lcExpiresOn')} ${c.expiresOn}`].filter(Boolean).join(' · ')}
       </span>
@@ -405,7 +408,7 @@ function CreditView({ row: r }: { row: Row }) {
   return (
     <>
       {live && <LcIssues issues={r.issues} title={t('lc.check')} />}
-      {live && r.issues.length === 0 && <Alert type="success" showIcon style={{ marginBottom: 16 }} title={t('lc.checked')} />}
+      {live && r.issues.length === 0 && r.orders.some((o: Row) => !o.gone) && <Alert type="success" showIcon style={{ marginBottom: 16 }} title={t('lc.checked')} />}
       <section className="form-card">
         <h2>{t('sec.basic')}</h2>
         <dl className="infos">
@@ -501,8 +504,9 @@ function Presentations({ row: r, canEdit }: { row: Row; canEdit: boolean }) {
         <section className="form-card" key={s.id}>
           <div className="tab-tools">
             <h2>
-              {can('shipment.view') ? <Link to={`/shipments?open=${s.id}`}>{s.code}</Link> : s.code}{' '}<span className={`status ${s.shipped ? 'on' : 'wait'}`}>{t(`shipping.status.${s.status}` as Key)}</span>
+              {can('shipment.view') ? <Link to={`/shipments?open=${s.id}`}>{s.code}</Link> : s.code}
             </h2>
+            <span className={`status ${s.shipped ? 'on' : 'wait'}`}>{t(`shipping.status.${s.status}` as Key)}</span>
             {canEdit && r.status === 'ACTIVE' && s.shipped && !s.presentation && (
               <Button
                 type="primary"
