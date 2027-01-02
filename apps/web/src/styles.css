@@ -190,13 +190,14 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .containers > button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 .containers > button:disabled { cursor: default; opacity: 0.6; }
 .containers em { position: absolute; top: 12px; right: 12px; font-style: normal; }
+.loading-goods .ant-table-tbody > tr > td { vertical-align: middle; }
 .loads-view h2 { margin: 18px 0 12px; font-size: 16px; font-weight: 600; }
 .load-facts { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 12px 0 0; color: var(--soft); }
 .load-facts b { color: var(--ink); font-weight: 600; }
 .load-picture { display: block; width: 100%; max-height: 440px; margin-top: 8px; }
 .load-picture .wall { fill: #f3f6fa; stroke: #c6d2df; stroke-width: 12; }
 .load-picture .frame { fill: none; stroke: #8fa3b8; stroke-width: 12; stroke-dasharray: 60 50; pointer-events: none; }
-.load-picture text { fill: var(--soft); font-size: 230px; }
+.load-picture text { fill: var(--soft); }
 .load-block polygon { stroke: #fff; stroke-width: 16; stroke-linejoin: round; }
 .load-block .dim { fill: rgba(11, 36, 64, 0.12); }
 .load-block .dark { fill: rgba(11, 36, 64, 0.26); }

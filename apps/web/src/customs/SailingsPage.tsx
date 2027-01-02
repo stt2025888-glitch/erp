@@ -95,8 +95,8 @@ export function SailingsPage() {
                         <i className="in" /> {t('sailing.atSea')} <i className="plan" /> {t('sailing.planned')} <i className="cut" /> {t('sailing.cutoffs')}
                       </span>
                     </span>
-                    <span>{t('f.etd')}</span>
-                    <span>{t('f.eta')}</span>
+                    <span>{t('sailing.etd')}</span>
+                    <span>{t('sailing.eta')}</span>
                     <div className="gantt-weeks">
                       {Array.from({ length: Number(weeks) }, (_, i) => (
                         <span key={i} className="num">

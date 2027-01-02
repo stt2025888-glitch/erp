@@ -358,16 +358,18 @@ export class CreditsService {
   private async check(rows: Full[], today: string) {
     const orderIds = [...new Set(rows.flatMap((r) => r.orderIds))];
     const [orders, shipments] = await Promise.all([
-      this.db.salesDocument.findMany({ where: { id: { in: orderIds } }, select: { id: true, code: true, status: true, customerRef: true, currencyCode: true, total: true, tradeTerm: true, loadingPort: true, destinationPort: true, deliveryDate: true }, orderBy: { code: 'asc' } }),
+      this.db.salesDocument.findMany({ where: { id: { in: orderIds } }, select: { id: true, code: true, status: true, customerRef: true, currencyCode: true, total: true, tradeTerm: true, loadingPort: true, destinationPort: true, deliveryDate: true, lines: { select: { id: true, quantity: true } } }, orderBy: { code: 'asc' } }),
       this.db.shipment.findMany({
         where: { status: { not: 'VOID' }, lines: { some: { orderId: { in: orderIds } } } },
-        select: { id: true, code: true, status: true, date: true, etd: true, shippedOn: true, total: true, currencyCode: true, tradeTerm: true, loadingPort: true, destinationPort: true, blNo: true, lines: { select: { orderId: true, amount: true } } },
+        select: { id: true, code: true, status: true, date: true, etd: true, shippedOn: true, total: true, currencyCode: true, tradeTerm: true, loadingPort: true, destinationPort: true, blNo: true, lines: { select: { orderId: true, salesLineId: true, quantity: true, amount: true } } },
       }),
     ]);
+    const sent = new Map<string, InstanceType<typeof D>>();
+    for (const s of shipments) if (s.status === 'SHIPPED') for (const l of s.lines) sent.set(l.salesLineId, (sent.get(l.salesLineId) ?? new D(0)).plus(l.quantity));
     return new Map(
       rows.map((c) => {
         const lc = contentOf(c);
-        const mine = orders.filter((o) => c.orderIds.includes(o.id)).map((o) => ({ ...o, total: o.total.toFixed(), deliveryDate: dayOf(o.deliveryDate) }));
+        const mine = orders.filter((o) => c.orderIds.includes(o.id)).map(({ lines, ...o }) => ({ ...o, gone: lines.every((l) => sent.get(l.id)?.gte(l.quantity)), total: o.total.toFixed(), deliveryDate: dayOf(o.deliveryDate) }));
         const goods = shipments
           .filter((s) => s.lines.some((l) => c.orderIds.includes(l.orderId)))
           .map((s) => {

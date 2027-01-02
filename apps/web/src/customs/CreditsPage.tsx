@@ -101,6 +101,7 @@ export function CreditsPage() {
       title={t('letters-of-credit')}
       name={t('lc.name')}
       url="/letters-of-credit"
+      exportAs="letters-of-credit"
       search={t('lc.search')}
       emptyText={t('lc.empty')}
       newLabel={can('customs.edit') ? t('lc.new') : undefined}

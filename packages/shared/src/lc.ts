@@ -154,25 +154,28 @@ interface OrderTerms {
   tradeTerm: string | null;
   loadingPort: string;
   destinationPort: string;
+  /** 货已经全部出了 */
+  gone?: boolean;
 }
-/** 审证:信用证跟它的订单对不对得上。对不上的要在出货前请客户改证 */
+/** 审证:信用证跟它的订单对不对得上。对不上的要在出货前请客户改证。货已经出完的订单只核对币种和金额,装期、港口和交单看每一票货 */
 export function lcOrderIssues(lc: LcTerms, orders: OrderTerms[], today: string): LcIssue[] {
   const issues: LcIssue[] = [];
   const add = (level: LcIssue['level'], code: string, values?: LcIssue['values']) => issues.push({ level, code, values });
-  if (lc.expiresOn < today) add('error', 'expired', { date: lc.expiresOn });
+  const open = orders.length === 0 || orders.some((o) => !o.gone);
+  if (open && lc.expiresOn < today) add('error', 'expired', { date: lc.expiresOn });
   if (orders.length === 0) add('warn', 'noOrder');
   for (const o of orders) if (o.currencyCode !== lc.currencyCode) add('error', 'currency', { order: o.code, currency: o.currencyCode });
   const mine = orders.filter((o) => o.currencyCode === lc.currencyCode);
   const need = mine.reduce((n, o) => n + toInteger(o.total, SCALE), 0n);
   const { max } = lcLimits(lc);
   if (need > toInteger(max, SCALE)) add('error', 'amount', { need: fromInteger(need, SCALE), max, currency: lc.currencyCode });
-  for (const o of orders) {
+  for (const o of orders.filter((x) => !x.gone)) {
     if (lc.latestShipment && o.deliveryDate && lc.latestShipment < o.deliveryDate) add('error', 'delivery', { order: o.code, date: o.deliveryDate, latest: lc.latestShipment });
     if (lc.tradeTerm && o.tradeTerm && lc.tradeTerm !== o.tradeTerm) add('error', 'tradeTerm', { order: o.code, term: o.tradeTerm, lc: lc.tradeTerm });
     if (!samePlace(lc.loadingPort, o.loadingPort)) add('warn', 'loadingPort', { order: o.code, port: o.loadingPort, lc: lc.loadingPort });
     if (!samePlace(lc.destinationPort, o.destinationPort)) add('warn', 'destinationPort', { order: o.code, port: o.destinationPort, lc: lc.destinationPort });
   }
-  if (lc.latestShipment) {
+  if (open && lc.latestShipment) {
     const days = daysBetween(lc.latestShipment, lc.expiresOn);
     if (days < Math.min(lc.presentDays, 10)) add('warn', 'tight', { days });
   }

@@ -101,7 +101,7 @@ export function LoadingPage() {
         <>
           <section className="panel panel-pad">
             <Table<Line>
-              className="edit-table"
+              className="loading-goods"
               size="small"
               rowKey="id"
               pagination={false}
@@ -281,7 +281,7 @@ function Picture({ size, load, color, name }: { size: ContainerSize; load: Load;
         );
       })}
       <path className="frame" d={[line([0, W, H], [L, W, H]), line([L, 0, H], [L, W, H]), line([L, W, 0], [L, W, H]), line([L, 0, 0], [L, 0, H]), line([0, W, 0], [0, W, H]), line([0, W, 0], [L, W, 0]), line([L, 0, 0], [L, W, 0]), line([0, 0, H], [L, 0, H]), line([0, 0, H], [0, W, H])].join('')} />
-      <text x={L * 0.94 - W * 0.2} y={L * 0.17 + W * 0.15 + 330} textAnchor="middle">
+      <text x={L * 0.94 - W * 0.2} y={L * 0.17 + W * 0.15 + 330} textAnchor="middle" fontSize={L / 45}>
         {t('loading.door')}
       </text>
     </svg>

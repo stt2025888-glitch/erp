@@ -399,6 +399,8 @@ export const customsTexts = {
   'action.FILED': ['单证备案', 'Filed'],
 
   'sailing.note': ['{n} 票货', '{n} shipment(s)'],
+  'sailing.etd': ['开船', 'ETD'],
+  'sailing.eta': ['到港', 'ETA'],
   'sailing.weeks': ['看多久', 'Period'],
   'sailing.nWeeks': ['{n} 个星期', '{n} weeks'],
   'sailing.search': ['搜索客户、单号、船名、提单号、目的港', 'Search customer, number, vessel, B/L, port'],

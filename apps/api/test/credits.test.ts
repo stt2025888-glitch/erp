@@ -70,6 +70,8 @@ describe('核对规则', () => {
     expect(codes(lcOrderIssues(lc, [{ ...order, total: '1050.01', deliveryDate: '2027-03-11', tradeTerm: 'FOB', destinationPort: 'Rotterdam' }], '2027-02-01'))).toEqual(['error:amount', 'error:delivery', 'error:tradeTerm', 'warn:destinationPort']);
     expect(codes(lcOrderIssues({ ...lc, latestShipment: '2027-03-20' }, [{ ...order, currencyCode: 'EUR' }], '2027-03-26'))).toEqual(['error:expired', 'error:currency', 'warn:tight']);
     expect(codes(lcOrderIssues(lc, [], '2027-02-01'))).toEqual(['warn:noOrder']);
+    // 货出完了:过了有效期、交期晚都不再提醒,金额不够还是要说
+    expect(codes(lcOrderIssues(lc, [{ ...order, total: '1050.01', deliveryDate: '2027-03-11', gone: true }], '2027-04-01'))).toEqual(['error:amount']);
   });
 
   it('每票货:晚装、超额、不准分批、晚交单', () => {
@@ -158,8 +160,9 @@ describe('信用证', () => {
     const waiting = async (status: string) => (await ok(clerk.get(`/letters-of-credit?status=${status}&q=${c.lcNo}`))).total;
     expect(await waiting('PRESENT')).toBe(1);
     expect((await ok(clerk.get('/trade-documents/summary'))).lcPresent).toBeGreaterThan(0);
-    const sent = await Promise.all([present(body), present(body), present({ ...body, id: randomUUID() })]);
-    expect(sent.map((r) => r.status).sort()).toEqual([200, 200, 422]);
+    const sent = await Promise.all([present(body), present(body)]);
+    expect(sent.map((r) => r.status)).toEqual([200, 200]);
+    expect(await failed(present({ ...body, id: randomUUID() }))).toEqual({ path: 'shipmentId', code: 'lcPresentedTwice' });
     expect(await waiting('PRESENT')).toBe(0);
     c = await ok(clerk.get(`/letters-of-credit/${c.id}`));
     expect(c.presentations).toHaveLength(1);
