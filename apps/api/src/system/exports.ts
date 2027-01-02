@@ -18,6 +18,7 @@ import { ExpensesService } from '../finance/expenses.js';
 import { PaymentsService } from '../finance/payments.js';
 import { CashService } from '../finance/cash.js';
 import { ProfitService } from '../finance/profit.js';
+import { SupplierPerformanceService } from '../purchase/performance.js';
 import { PurchaseService } from '../purchase/purchase.js';
 import { ShippingService } from '../shipping/shipping.js';
 import { StockAgingService } from '../stock/aging.js';
@@ -41,6 +42,7 @@ export class ExportsService {
     private readonly aging: StockAgingService,
     private readonly report: StockReportService,
     private readonly purchase: PurchaseService,
+    private readonly performance: SupplierPerformanceService,
     private readonly shipping: ShippingService,
     private readonly payments: PaymentsService,
     private readonly expenses: ExpensesService,
@@ -117,6 +119,9 @@ export class ExportsService {
       case 'purchase-orders':
         if (!can(actor.permissions, 'purchase.view')) throw forbidden();
         return this.purchase.list(filters, take);
+      case 'supplier-performance':
+        if (!can(actor.permissions, 'purchase.view')) throw forbidden();
+        return this.performance.list(filters, take);
       case 'shipments':
         if (!can(actor.permissions, 'shipment.view')) throw forbidden();
         return this.shipping.list(actor, filters, take);
