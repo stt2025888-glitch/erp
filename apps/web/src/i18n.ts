@@ -341,7 +341,7 @@ const zh = {
   'users.loginOk': '成功',
   'users.loginFailed': '密码错误',
   'users.effective': '能用的功能',
-  'users.effectiveText': '由所有角色合起来得出。',
+  'users.effectiveText': '由所有角色和临时授权合起来得出。',
   'users.restricted': '这个账号有敏感权限，只有老板能修改。',
   'users.more': '更多操作',
   'roles.members': '使用的人',

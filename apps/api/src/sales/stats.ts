@@ -30,6 +30,9 @@ const compareQuery = z
     pageSize: z.coerce.number().int().min(1).max(100).default(20),
   })
   .refine((v) => v.to >= v.from, { path: ['to'], error: 'beforeDate' });
+const boughtQuery = z
+  .object({ customerId: idField().optional(), productId: idField().optional(), today: day().default(() => new Date().toISOString().slice(0, 10)) })
+  .refine((v) => Boolean(v.customerId) !== Boolean(v.productId), { path: ['customerId'], error: 'required' });
 const QUIET_DAYS = 90;
 type Filter = z.output<typeof statsQuery>;
 
@@ -240,6 +243,33 @@ export class SalesStatsService {
     return row!;
   }
 
+  /** 一个客户买过哪些产品,或者一个产品有哪些客户买过:一共多少、近一年和再前一年多少、最近一次的价格 */
+  async bought(actor: Actor, query: unknown) {
+    const { customerId, productId, today } = parse(boughtQuery, query);
+    const other = customerId ? Prisma.sql`l."productId"` : Prisma.sql`d."customerId"`;
+    const rows = await this.db.$queryRaw<Record<string, unknown>[]>`
+      SELECT x.key, x."unitCode", x.times, trim_scale(x.quantity)::text AS quantity,
+        trim_scale(x.year)::text AS year, trim_scale(x.before)::text AS before,
+        d.id AS "orderId", d.code, d.date::text AS date, d."currencyCode", trim_scale(l."unitPrice")::text AS "unitPrice", l."customerItemNo",
+        json_build_object('id', p.id, 'code', p.code, 'nameZh', p."nameZh", 'nameEn', p."nameEn", 'spec', p.spec, 'type', p.type, 'unitCode', p."unitCode", 'imageId', p."imageId", 'active', p.active) AS product,
+        json_build_object('id', c.id, 'code', c.code, 'name', c.name) AS customer
+      FROM (
+        SELECT ${other} || ':' || l."unitCode" AS key, l."unitCode", count(DISTINCT d.id)::int AS times, sum(l.quantity) AS quantity,
+          coalesce(sum(l.quantity) FILTER (WHERE d.date > ${today}::date - 365), 0) AS year,
+          coalesce(sum(l.quantity) FILTER (WHERE d.date <= ${today}::date - 365 AND d.date > ${today}::date - 730), 0) AS before,
+          (array_agg(l.id ORDER BY d.date DESC, d.code DESC, l.position))[1] AS last
+        FROM "SalesLine" l JOIN "SalesDocument" d ON d.id = l."documentId"
+        JOIN "Customer" c ON c.id = d."customerId" JOIN "User" u ON u.id = c."ownerId"
+        WHERE d.kind = 'ORDER' AND d.status IN ('EFFECTIVE', 'DONE') AND ${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}
+          AND ${customerId ? Prisma.sql`d."customerId" = ${customerId}::uuid` : Prisma.sql`l."productId" = ${productId}::uuid`}
+        GROUP BY ${other}, l."unitCode"
+      ) x
+      JOIN "SalesLine" l ON l.id = x.last JOIN "SalesDocument" d ON d.id = l."documentId"
+      JOIN "Product" p ON p.id = l."productId" JOIN "Customer" c ON c.id = d."customerId"
+      ORDER BY d.date DESC, d.code DESC, l.position LIMIT 500`;
+    return rows;
+  }
+
   /** 这段时间实际出了多少货,按发货单的发票金额和汇率。和上面的订单金额是两回事:上个月的订单可以这个月出 */
   private async shipped(actor: Actor, { from, to, customerId }: Filter) {
     const and = [
@@ -320,6 +350,12 @@ export class SalesStatsController {
   @Get('quiet')
   quiet(@CurrentActor() actor: Actor, @Query() query: unknown) {
     return this.stats.quiet(actor, query);
+  }
+
+  @Need('order.view')
+  @Get('bought')
+  bought(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.stats.bought(actor, query);
   }
 
   @Need('order.view')

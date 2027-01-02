@@ -621,3 +621,26 @@ it('分批交货:按还没出够的那一行的交期提醒、跟单和算缺料
   const q = await ok(sales.post('/sales/quotations', { id: randomUUID(), customerId: c.id, date: today, currencyCode: 'USD', lines: [{ id: randomUUID(), productId: p.id, quantity: '1', unitPrice: '1', deliveryDate: today }] }));
   expect(q.lines[0].deliveryDate).toBeNull();
 });
+
+it('买过的产品和哪些客户买过:按产品合计,近一年和再前一年分开,带最近一次的价格;看不到别人的客户', async () => {
+  const [p, other] = [await ctx.boss.make('products', product()), await ctx.boss.make('products', product())];
+  const c = await buyer();
+  const order = async (date: string, lines: Json[], unitPrice = '1') => {
+    const o = await ok(sales.post('/sales/orders', { id: randomUUID(), customerId: c.id, date, deliveryDate: date, currencyCode: 'USD', rate: '7', tradeTerm: 'FOB', paymentTermId: net30, lines: lines.map((l) => ({ id: randomUUID(), unitPrice, ...l })) }));
+    return ok(act(o.id, 'SUBMIT'));
+  };
+  await ctx.boss.make('exchange-rates', { currencyCode: 'USD', date: dayFrom(-500), rate: '7' });
+  await order(dayFrom(-400), [{ productId: p.id, quantity: '5' }]);
+  await order(dayFrom(-20), [{ productId: p.id, quantity: '2' }, { productId: p.id, quantity: '1' }, { productId: other.id, quantity: '9' }]);
+  const last = await order(dayFrom(-3), [{ productId: p.id, quantity: '1.0000' }], '3.5');
+  await draft(c.id, [{ productId: p.id, quantity: '100' }]);
+  const get = async (q: string, client: Client = sales) => (await ok(client.get(`/sales-stats/bought?${q}&today=${today}`))) as unknown as Json[];
+  const mine = await get(`customerId=${c.id}`);
+  expect(mine).toHaveLength(2);
+  expect(mine[0]).toMatchObject({ times: 3, quantity: '9', year: '4', before: '5', unitPrice: '3.5', code: last.code, product: { id: p.id } });
+  expect(await get(`productId=${p.id}`)).toMatchObject([{ quantity: '9', customer: { id: c.id } }]);
+  const stranger = await ctx.as('SALES');
+  expect(await get(`customerId=${c.id}`, stranger)).toEqual([]);
+  expect(await get(`productId=${p.id}`, stranger)).toEqual([]);
+  expect((await sales.get('/sales-stats/bought')).status).toBe(422);
+});

@@ -705,6 +705,62 @@ test('老板导出订单到 Excel,业务员没有这个按钮', async () => {
   }
 });
 
+test('协议价:老板登记,业务员填单价时看到,点一下用上;换币种按汇率换算', async () => {
+  await boss.goto('/customers?q=NW-01');
+  await boss.getByRole('link', { name: /Nordwind/ }).click();
+  await boss.getByRole('tab', { name: '协议价' }).click();
+  await button(boss, '登记协议价').click();
+  const modal = boss.locator('.ant-modal');
+  await modal.getByRole('combobox', { name: '产品' }).click();
+  await modal.getByRole('combobox', { name: '产品' }).fill('TB-750');
+  await chooseOption(boss, 'TB-750');
+  await modal.getByLabel('单价').fill('3.2');
+  await modal.getByLabel('说明').fill('年度合同');
+  await shot(boss, '登记协议价');
+  await modal.getByRole('button', { name: /保\s*存/ }).click();
+  await expect(drawer(boss).getByText('3.2 USD')).toBeVisible();
+
+  await sales.goto('/quotations?open=new');
+  await pick(sales, '客户', 'NW-01');
+  await pick(sales, '产品', 'TB-750');
+  await drawer(sales).getByLabel('数量', { exact: true }).fill('100');
+  await drawer(sales).getByLabel('单价').fill('3.6');
+  await button(sales, '协议价 3.2').click();
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('320 USD');
+  await pick(sales, '币种', 'CNY');
+  await expect(drawer(sales).getByText('单价还是原来的数字')).toBeVisible();
+  await shot(sales, '换币种');
+  await button(sales, '按汇率换算').click();
+  await expect(drawer(sales).getByLabel('单价')).toHaveValue('22.72');
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('2,272 CNY');
+});
+
+test('从买过的产品再下一单,分两批交货', async () => {
+  await sales.goto('/customers?q=NW-01');
+  await sales.getByRole('link', { name: /Nordwind/ }).click();
+  await sales.getByRole('tab', { name: '买过的产品' }).click();
+  await drawer(sales).getByRole('row', { name: /TB-750/ }).getByRole('checkbox').check();
+  await shot(sales, '买过的产品');
+  await button(sales, '用勾选的 1 种再下一单').click();
+  await drawer(sales).getByLabel('数量', { exact: true }).fill('100');
+  await drawer(sales).getByLabel('单价').fill('3.2');
+  await button(sales, '再加一批').or(drawer(sales).getByRole('button', { name: /再加一批/ })).first().click();
+  await drawer(sales).getByLabel('数量', { exact: true }).nth(1).fill('50');
+  await date(sales, '交货日期', '2099-03-01');
+  const second = drawer(sales).getByLabel('这一行的交期').nth(1);
+  await second.fill('2099-05-01');
+  await second.press('Enter');
+  await expect(drawer(sales).locator('.totals .grand')).toContainText('480 USD');
+  await shot(sales, '分批交货');
+  await button(sales, '保存').click();
+  await expect(drawer(sales).locator('.ant-drawer-header').getByText('草稿')).toBeVisible();
+  await expect(drawer(sales).getByLabel('这一行的交期').nth(1)).toHaveValue('2099-05-01');
+  await button(sales, '作废').click();
+  await sales.getByLabel('原因').fill('试一下分批');
+  await confirm(sales, '作废');
+  await expect(drawer(sales).getByText('2099-05-01 交')).toBeVisible();
+});
+
 test('列表和首页搜索', async () => {
   await sales.goto('/orders');
   await expect(sales.getByRole('button', { name: /导出$/ })).toHaveCount(0);

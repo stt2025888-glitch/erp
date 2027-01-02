@@ -19,6 +19,7 @@ import { PriceAdjustModal } from '../sales/PriceAdjustModal';
 import { PriceList } from '../sales/PriceList';
 import { ProductPhoto } from './ProductPhoto';
 import { Substitutes } from '../bom/Substitutes';
+import { Bought } from '../sales/Bought';
 import { CustomerPrices } from '../sales/CustomerPrices';
 import { Certificates } from './Certificates';
 import { Related } from './Related';
@@ -479,6 +480,9 @@ function RecordDrawer({
             ...(resource === 'customers' && can(me.permissions, 'quotation.view') ? [{ key: 'agreed', label: t('agreed.title'), children: <CustomerPrices customer={row!} /> }] : []),
             ...(resource === 'products' && can(me.permissions, 'quotation.view')
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
+              : []),
+            ...((resource === 'customers' || resource === 'products') && can(me.permissions, 'order.view')
+              ? [{ key: 'bought', label: t(resource === 'customers' ? 'bought.products' : 'bought.customers'), children: <Bought by={resource === 'customers' ? 'customerId' : 'productId'} id={id!} active={row!.active} /> }]
               : []),
             ...(resource === 'products' && row!.type !== 'FINISHED' && can(me.permissions, 'bom.view') ? [{ key: 'substitutes', label: t('sub.title'), children: <Substitutes product={row!} /> }] : []),
             ...(resource === 'work-centers' && can(me.permissions, 'bom.cost')
