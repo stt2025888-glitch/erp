@@ -1,5 +1,5 @@
-import { Result, Skeleton, Table } from 'antd';
-import { FallOutlined, RiseOutlined } from '@ant-design/icons';
+import { Button, Result, Skeleton, Table } from 'antd';
+import { FallOutlined, RiseOutlined, TableOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link } from 'react-router';
@@ -61,7 +61,11 @@ export function OverviewPage() {
   const better = Number(now.revenue) >= Number(before.revenue);
   return (
     <>
-      <PageHead title={t('overview')} note={<span className="hide-small">{t('overview.note', { base })}</span>} />
+      <PageHead title={t('overview')} note={<span className="hide-small">{t('overview.note', { base })}</span>}>
+        <Link to="/income-statement">
+          <Button icon={<TableOutlined />}>{t('income-statement')}</Button>
+        </Link>
+      </PageHead>
       <section className="hero stat-hero">
         <Ring share={Math.min(1, Math.max(0, Number(s.total.percent ?? 0) / 100))} text={s.total.percent === null ? '–' : `${s.total.percent}%`} name={t('overview.margin')} />
         <div className="stats amounts">

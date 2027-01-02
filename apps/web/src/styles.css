@@ -1073,3 +1073,14 @@ small.late { color: #b0452f; }
 .floor-reports time { color: var(--board-soft); }
 .floor-reports strong { font-size: 1.15em; }
 @media (max-width: 900px) { .floor { height: auto; overflow: visible; } .floor-tiles { grid-template-columns: 1fr 1fr; } .floor .tile.wide { grid-column: 1 / -1; } .floor main { grid-template-columns: 1fr; } .floor-orders .row { grid-template-columns: 1fr auto; gap: 0.7em 1em; } .floor-orders .row.head { display: none; } .floor-orders .steps { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; } }
+
+/* 利润表 */
+.income-year { align-self: center; font-size: 18px; }
+.income td small { display: block; font-size: 12px; }
+.income .part-row td { font-weight: 600; }
+.income .item-row td { color: #46586c; }
+.income .sum-row td { font-weight: 600; background: #eef4fc; }
+.income .sum-row:hover > td { background: #e6effa !important; }
+.income td a { color: inherit; }
+.income td a:hover { color: var(--blue); text-decoration: underline; }
+.income-hint { margin: 0; padding: 14px 20px; font-size: 13px; }

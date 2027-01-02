@@ -70,3 +70,14 @@ test('月结检查:列出没做完的,再锁账', async () => {
   await expect(modal(page).getByLabel('锁到哪一天')).toHaveValue(new RegExp(`^${day(-70).slice(0, 7)}-\\d\\d$`));
   await modal(page).getByRole('button', { name: /取\s*消/ }).click();
 });
+
+test('利润表:从经营概况进去,一年 12 个月', async () => {
+  const { page } = boss;
+  await page.goto('/overview');
+  await page.getByRole('link', { name: '利润表' }).click();
+  await expect(page.locator('.sum-row').last()).toContainText('利润');
+  await expect(page.getByRole('columnheader', { name: '12 月' })).toBeVisible();
+  await button(page, '前一年').click();
+  await expect(page).toHaveURL(/year=\d{4}/);
+  await expect(page.locator('.sum-row').last()).toContainText('利润');
+});

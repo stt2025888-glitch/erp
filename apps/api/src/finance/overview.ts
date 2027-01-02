@@ -1,5 +1,4 @@
 import { Controller, Get, Injectable } from '@nestjs/common';
-import { PROFIT_TYPES } from '@erp/shared';
 import type { Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { Db } from '../db.js';
@@ -7,17 +6,16 @@ import { D, dayOf, sum, toDate } from '../decimal.js';
 import { ReceiptsService } from '../sales/receipts.js';
 import { SLOW_DAYS } from '../stock/aging.js';
 import { payableExpenses, payableOrders } from './payables.js';
-import { MONEY, PAID_EXCHANGE } from './profit.js';
+import { INCOME, INCOME_PARTS, type IncomePart } from './income.js';
 
 // 经营概况:最近 12 个月出货赚了多少,钱在哪里。规则见 docs/finance.md
 
 /** 这么多天没进没出的库存算呆滞 */
-type Part = 'revenue' | 'cost' | 'direct' | 'exchange';
 interface PartRow {
   month: string;
   /** 没有算到哪张订单上的汇兑,没有客户 */
   customerId: string | null;
-  part: Part;
+  part: IncomePart;
   amount: D;
 }
 interface SlowRow {
@@ -46,19 +44,9 @@ export class OverviewService {
     const today = new Date().toISOString().slice(0, 10);
     const months = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 12 + i, 1)).toISOString().slice(0, 7));
     const from = toDate(`${months[0]}-01`);
-    const [{ baseCurrencyCode }, parts, general, other, received, paid, receivables, orders, expenses, stock, slow] = await Promise.all([
+    const [{ baseCurrencyCode }, parts, received, paid, receivables, orders, expenses, stock, slow] = await Promise.all([
       this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
       this.parts(from),
-      this.db.$queryRaw<{ month: string; amount: D }[]>`
-        SELECT to_char(date, 'YYYY-MM') AS month, sum(amount) AS amount FROM (
-          SELECT date, "baseAmount" AS amount FROM "Expense"
-            WHERE status = 'VALID' AND "shipmentId" IS NULL AND "orderId" IS NULL AND "operationId" IS NULL AND date >= ${from}
-          UNION ALL SELECT date, "bankFee" * rate FROM "Payment" WHERE status = 'VALID' AND "bankFee" > 0 AND date >= ${from}
-          UNION ALL SELECT date, "bankFee" * rate FROM "BankEntry" WHERE status = 'VALID' AND "bankFee" > 0 AND date >= ${from}
-        ) e GROUP BY 1`,
-      this.db.$queryRaw<{ month: string; amount: D }[]>`
-        SELECT to_char(date, 'YYYY-MM') AS month, sum(CASE kind WHEN 'IN' THEN "baseAmount" ELSE -"baseAmount" END) AS amount
-        FROM "BankEntry" WHERE status = 'VALID' AND type = ANY(${PROFIT_TYPES}) AND date >= ${from} GROUP BY 1`,
       this.db.$queryRaw<{ month: string; amount: D }[]>`
         SELECT to_char(date, 'YYYY-MM') AS month, sum("baseAmount") AS amount FROM "SalesReceipt" WHERE status = 'VALID' AND date >= ${from} GROUP BY 1`,
       this.db.$queryRaw<{ month: string; amount: D }[]>`
@@ -72,9 +60,9 @@ export class OverviewService {
       this.db.stockValue.aggregate({ _sum: { amount: true } }),
       this.slow(today),
     ]);
-    const total = (list: PartRow[], part: Part) => sum(list.filter((r) => r.part === part).map((r) => r.amount));
-    const summary = (list: PartRow[], general: D, other: D) => {
-      const [revenue, cost, direct, exchange] = [total(list, 'revenue'), total(list, 'cost'), total(list, 'direct'), total(list, 'exchange')];
+    const total = (list: PartRow[], part: IncomePart) => sum(list.filter((r) => r.part === part).map((r) => r.amount));
+    const summary = (list: PartRow[]) => {
+      const [revenue, cost, direct, general, exchange, other] = INCOME_PARTS.map((part) => total(list, part)) as [D, D, D, D, D, D];
       const profit = revenue.minus(cost).minus(direct).minus(general).plus(exchange).plus(other);
       return { revenue: money(revenue), cost: money(cost), direct: money(direct), general: money(general), exchange: money(exchange), other: money(other), profit: money(profit), percent: percent(profit, revenue) };
     };
@@ -92,13 +80,13 @@ export class OverviewService {
       baseCurrencyCode,
       months: months.map((month) => ({
         month,
-        ...summary(parts.filter((p) => p.month === month), at(general, month), at(other, month)),
+        ...summary(parts.filter((p) => p.month === month)),
         received: money(at(received, month)),
         paid: money(at(paid, month)),
       })),
-      total: { ...summary(parts, sum(general.map((g) => g.amount)), sum(other.map((g) => g.amount))), received: money(sum(received.map((r) => r.amount))), paid: money(sum(paid.map((r) => r.amount))) },
+      total: { ...summary(parts), received: money(sum(received.map((r) => r.amount))), paid: money(sum(paid.map((r) => r.amount))) },
       customers: ids
-        .map((id) => ({ id, name: names.get(id)!, ...summary(parts.filter((p) => p.customerId === id), new D(0), new D(0)) }))
+        .map((id) => ({ id, name: names.get(id)!, ...summary(parts.filter((p) => p.customerId === id)) }))
         .sort((a, b) => new D(b.profit).comparedTo(a.profit) || a.name.localeCompare(b.name))
         .map(({ id, name, revenue, profit, percent }) => ({ id, name, revenue, profit, percent })),
       receivables: receivables.totals.filter((r) => r.outstanding !== '0').map((r) => ({ currencyCode: r.currencyCode, amount: r.outstanding, overdue: r.overdue })),
@@ -113,32 +101,10 @@ export class OverviewService {
     };
   }
 
-  /** 每个客户每个月的收入、成本和直接费用。跟订单利润同一套算法,只是按出货(或退货完成)的月份归集 */
+  /** 每个客户每个月的收入、成本和费用。跟订单利润同一套算法,只是按出货(或退货完成)的月份归集。公司费用和其他收支没有客户 */
   private parts(from: Date) {
     return this.db.$queryRaw<PartRow[]>`
-      SELECT to_char(day, 'YYYY-MM') AS month, "customerId", part, sum(amount) AS amount FROM (
-        SELECT "shippedOn" AS day, "customerId", 'revenue' AS part, "baseTotal" AS amount FROM "Shipment" WHERE status = 'SHIPPED'
-        UNION ALL
-        SELECT s."shippedOn", s."customerId", 'cost', -m.amount
-          FROM "Shipment" s JOIN "ShipmentLine" l ON l."shipmentId" = s.id JOIN "StockMove" m ON m."refId" = l.id
-          JOIN "StockDocument" d ON d.id = m."documentId" AND d.kind = 'SHIPMENT' WHERE s.status = 'SHIPPED'
-        UNION ALL
-        SELECT "doneOn", "customerId", 'revenue', -"baseTotal" FROM "CustomerReturn" WHERE status = 'DONE'
-        UNION ALL
-        SELECT r."doneOn", r."customerId", 'cost', -m.amount
-          FROM "CustomerReturn" r JOIN "StockDocument" d ON d."sourceId" = r.id AND d.kind = 'CUSTOMER_RETURN'
-          JOIN "StockMove" m ON m."documentId" = d.id WHERE r.status = 'DONE'
-        UNION ALL
-        SELECT e.date, COALESCE(s."customerId", o."customerId"), 'direct', e."baseAmount"
-          FROM "Expense" e LEFT JOIN "Shipment" s ON s.id = e."shipmentId" LEFT JOIN "SalesDocument" o ON o.id = e."orderId"
-          WHERE e.status = 'VALID' AND (e."shipmentId" IS NOT NULL OR e."orderId" IS NOT NULL)
-        UNION ALL
-        SELECT date, "customerId", 'direct', fee FROM (${MONEY}) m
-        UNION ALL
-        SELECT date, "customerId", 'exchange', exchange FROM (${MONEY}) m
-        UNION ALL
-        SELECT p.date, o."customerId", 'exchange', p.exchange FROM (${PAID_EXCHANGE}) p LEFT JOIN "SalesDocument" o ON o.id = p."orderId"
-      ) x WHERE day >= ${from} GROUP BY 1, 2, 3`;
+      SELECT to_char(day, 'YYYY-MM') AS month, "customerId", part, sum(amount) AS amount FROM (${INCOME}) x WHERE day >= ${from} GROUP BY 1, 2, 3`;
   }
 
   /** 移仓和盘点不算进出 */

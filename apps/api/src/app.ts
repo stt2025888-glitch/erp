@@ -30,6 +30,7 @@ import { PlanController, PlanService } from './finance/plan.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
 import { MonthCheckController, MonthCheckService } from './finance/month-check.js';
 import { PaymentRequestsController, PaymentRequestsService } from './finance/requests.js';
+import { IncomeController, IncomeService } from './finance/income.js';
 import { ClaimsController, ClaimsService } from './finance/claims.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
 import { GapsController, GapsService } from './master/gaps.js';
@@ -145,6 +146,7 @@ import { QueriesController } from './system/queries.js';
     ExpensesController,
     PaymentRequestsController,
     ClaimsController,
+    IncomeController,
     MonthCheckController,
     SupplierPerformanceController,
     PaymentsController,
@@ -214,6 +216,7 @@ import { QueriesController } from './system/queries.js';
     ExpensesService,
     PaymentRequestsService,
     ClaimsService,
+    IncomeService,
     MonthCheckService,
     SupplierPerformanceService,
     PaymentsService,
