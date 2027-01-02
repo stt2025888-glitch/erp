@@ -44,17 +44,15 @@ export function Board({ query, only, onOpen, onMore, empty }: {
   const failed = parts.find((p) => p.error);
   if (failed) {
     return (
-      <div className="panel">
-        <Result
-          status="warning"
-          title={t('ui.loadFailed')}
-          subTitle={errorText(t, failed.error!.message)}
-          extra={<Button onClick={() => parts.forEach((p) => void p.refetch())}>{t('act.retry')}</Button>}
-        />
-      </div>
+      <Result
+        status="warning"
+        title={t('ui.loadFailed')}
+        subTitle={errorText(t, failed.error!.message)}
+        extra={<Button onClick={() => parts.forEach((p) => void p.refetch())}>{t('act.retry')}</Button>}
+      />
     );
   }
-  if (parts.some((p) => !p.data)) return <Skeleton active />;
+  if (parts.some((p) => !p.data)) return <Skeleton active style={{ padding: 20 }} />;
 
   const yours = new Set(mine.data?.items.map((r) => r.id));
   const columns = statuses.map((status, i) => {
@@ -65,50 +63,67 @@ export function Board({ query, only, onOpen, onMore, empty }: {
       total: only ? found.length : lists[i]!.data!.total,
     };
   });
-  if (columns.every((c) => c.total === 0)) return <div className="panel">{empty}</div>;
+  if (columns.every((c) => c.total === 0)) return <>{empty}</>;
   const order = columns.flatMap((c) => c.items.map((r) => r.id as string));
 
   return (
-    <div className="board" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
+    // 已结案的只是备查,排成窄一点的简单列表,不和要处理的抢眼
+    <div className={only ? 'board only' : 'board'}>
       {columns.map((c) => (
         <section key={c.status} className={`board-column is-${c.status}`} aria-label={t(`quality.status.${c.status}`)}>
           <h2>
             <QualityStatusTag status={c.status} />
             <span className="num">{c.total}</span>
           </h2>
-          {c.items.length === 0 && <p className="board-none">{t('quality.board.none')}</p>}
-          {c.items.map((r) => (
-            <a
-              key={r.id}
-              className={`board-card${yours.has(r.id) ? ' yours' : ''}`}
-              href={`?open=${r.id}`}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey) return;
-                e.preventDefault();
-                onOpen(r.id, order);
-              }}
-            >
-              <span className="board-line">
-                <SeverityTag severity={r.severity} />
-                <small>{localName(locale, { nameZh: r.defectTypeZh, nameEn: r.defectTypeEn })}</small>
-                {yours.has(r.id) && <em>{t('quality.next.you')}</em>}
-              </span>
-              <b>{r.title}</b>
-              <small>
-                {r.customerName}
-                {r.productCode && <span>{localName(locale, { nameZh: r.productNameZh, nameEn: r.productNameEn })}</span>}
-              </small>
-              <span className="board-line board-foot">
-                {r.assigneeName ? <Person name={r.assigneeName} /> : <small className="num">{r.code}</small>}
-                <DueDate row={r} />
-              </span>
-            </a>
-          ))}
-          {c.total > c.items.length && (
-            <Button type="link" onClick={() => onMore(c.status)}>
-              {t('quality.similarMore', { n: c.total - c.items.length })}
-            </Button>
-          )}
+          <div className="board-list">
+            {c.items.length === 0 && <p className="board-none">{t('quality.board.none')}</p>}
+            {c.items.map((r) => (
+              <a
+                key={r.id}
+                className="board-card"
+                title={r.code}
+                href={`?open=${r.id}`}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey) return;
+                  e.preventDefault();
+                  onOpen(r.id, order);
+                }}
+              >
+                <b>{r.title}</b>
+                {c.status === 'CLOSED' ? (
+                  <span className="board-line">
+                    <small>{r.customerName}</small>
+                    <DueDate row={r} />
+                  </span>
+                ) : (
+                  <>
+                    <small>{r.customerName}</small>
+                    <small>
+                      {[
+                        r.productCode && localName(locale, { nameZh: r.productNameZh, nameEn: r.productNameEn }),
+                        localName(locale, { nameZh: r.defectTypeZh, nameEn: r.defectTypeEn }),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
+                    <span className="board-tags">
+                      <SeverityTag severity={r.severity} />
+                      {yours.has(r.id) && <em>{t('quality.next.you')}</em>}
+                    </span>
+                    <span className="board-line board-foot">
+                      {r.assigneeName ? <Person name={r.assigneeName} /> : <small>{t('quality.nobody')}</small>}
+                      {r.dueDate && r.status !== 'REVIEW' ? <DueDate row={r} /> : <small className="num nowrap">{t('quality.receivedOn', { date: r.date.slice(5) })}</small>}
+                    </span>
+                  </>
+                )}
+              </a>
+            ))}
+            {c.total > c.items.length && (
+              <Button type="link" onClick={() => onMore(c.status)}>
+                {t('quality.similarMore', { n: c.total - c.items.length })}
+              </Button>
+            )}
+          </div>
         </section>
       ))}
     </div>
