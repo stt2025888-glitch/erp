@@ -123,7 +123,7 @@ export function StatsPage() {
         <>
           <section className="hero stat-hero">
             <Ring share={s.total ? s.closed / s.total : 0} text={s.total ? share(s.closed) : '–'} name={t('quality.stat.rate')} />
-            <div className="stats">
+            <div className="stats five">
               <Stat to={to_({})} value={s.total} name={t('quality.stat.total')} />
               <Stat to={to_({ status: 'UNFINISHED' })} value={s.unfinished} name={t('quality.stat.unfinished')} />
               <Stat to={to_({ status: 'OVERDUE' })} value={s.overdue} name={t('quality.stat.overdue')} late={s.overdue > 0} />

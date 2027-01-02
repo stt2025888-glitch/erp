@@ -363,8 +363,11 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .stat-hero a:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 .stat-hero > p { flex-basis: 100%; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.16); }
 .stat-hero > p .anticon { margin-right: 8px; color: #e2b25a; }
-.stats { flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-.stat { padding: 10px 14px; background: rgba(255, 255, 255, 0.08); border-radius: 10px; color: #c2d5ea; font-size: 13px; line-height: 1.4; text-decoration: none; }
+.stats { flex: 1; display: flex; flex-wrap: wrap; gap: 10px; }
+/* 五个短数字排成整齐的一行;金额长的页面不用这个 */
+.stats.five { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.stats.five .stat { white-space: normal; }
+.stat { flex: 1 1 96px; padding: 10px 14px; background: rgba(255, 255, 255, 0.08); border-radius: 10px; color: #c2d5ea; font-size: 13px; line-height: 1.4; text-decoration: none; white-space: nowrap; }
 .stat b { display: block; color: #fff; font-size: 32px; line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat.late b { color: #f0b95a; }
 a.stat { transition: background 0.15s; }
@@ -515,8 +518,8 @@ small.rate-stale { color: #96660f; }
   .case-form { grid-template-columns: 270px minmax(0, 1fr); }
   .case-layout { grid-template-columns: minmax(0, 1fr) 290px; }
   .stat-hero { gap: 16px 22px; padding: 22px; }
-  .stats { gap: 8px; }
-  .stat { padding: 10px; }
+  .stats.five { gap: 8px; }
+  .stats.five .stat { padding: 10px; }
 }
 @media (max-width: 900px) {
   .case-layout, .case-form { grid-template-columns: minmax(0, 1fr); }
@@ -558,8 +561,9 @@ small.rate-stale { color: #96660f; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 14px 16px 16px; }
   .describe { grid-template-columns: minmax(0, 1fr); }
   .stat-hero { padding: 18px 16px; gap: 14px; }
-  .stats { flex-basis: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stat:first-child { grid-column: 1 / -1; }
+  .stats { flex-basis: 100%; }
+  .stats.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats.five .stat:first-child { grid-column: 1 / -1; }
   .page-head { flex-wrap: wrap; justify-content: flex-start; gap: 10px; }
   .page-head > div:first-child { flex-basis: 100%; }
   .page-head .muted { white-space: normal; }
