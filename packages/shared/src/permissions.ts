@@ -86,6 +86,10 @@ export const PERMISSION_MODULES = {
     'payment.approve': { needs: ['payment.request', 'payment.view'], sensitive: true }, // 批准付款申请
     'expense.view': {}, // 运费、报关费等
     'expense.edit': { needs: ['expense.view'] },
+    'claim.view': {}, // 看自己的报销单
+    'claim.edit': { needs: ['claim.view'] }, // 填报销单
+    'claim.viewAll': { needs: ['claim.view'], sensitive: true }, // 看所有人的报销单
+    'claim.approve': { needs: ['claim.viewAll'], sensitive: true }, // 批准报销。不能批自己的,老板除外
     'period.lock': { sensitive: true }, // 锁账和解锁
   },
   production: {

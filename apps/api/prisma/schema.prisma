@@ -1554,6 +1554,7 @@ model Expense {
   payments         PaymentLine[]
   files            OperationFile[]
   paymentRequests PaymentRequestLine[]
+  claimLine        ExpenseClaimLine?
 
   @@index([date])
   @@index([supplierId])
@@ -2736,4 +2737,68 @@ model PaymentRequestLine {
   @@index([requestId])
   @@index([purchaseOrderId])
   @@index([expenseId])
+}
+
+// 报销单:员工垫的钱。批准以后每一行生成一笔费用,财务像别的费用一样付
+model ExpenseClaim {
+  id             String             @id @db.Uuid
+  code           String             @unique
+  // DRAFT 草稿或被退回;PENDING 等批准;APPROVED 已批准;VOID 已作废
+  status         String             @default("DRAFT")
+  date           DateTime           @db.Date
+  // 谁报销
+  personId       String             @db.Uuid
+  personName     String
+  currencyCode   String
+  amount         Decimal            @db.Decimal(18, 4)
+  payeeAccount   String             @default("")
+  remark         String             @default("")
+  // 退回或作废的原因
+  reason         String             @default("")
+  reviewedByName String             @default("")
+  reviewedAt     DateTime?          @db.Timestamptz(3)
+  version        Int                @default(1)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+  lines          ExpenseClaimLine[]
+  files          ExpenseClaimFile[]
+
+  @@index([status])
+  @@index([personId])
+}
+
+model ExpenseClaimLine {
+  id          String       @id @db.Uuid
+  claimId     String       @db.Uuid
+  no          Int
+  date        DateTime     @db.Date
+  type        String
+  description String
+  amount      Decimal      @db.Decimal(18, 4)
+  // 为哪张订单花的,算进那张订单的利润
+  orderId     String?      @db.Uuid
+  orderCode   String       @default("")
+  // 批准时生成的费用
+  expenseId   String?      @unique @db.Uuid
+  claim       ExpenseClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  expense     Expense?     @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@unique([claimId, no])
+}
+
+model ExpenseClaimFile {
+  id            String       @id @db.Uuid
+  claimId       String       @db.Uuid
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String       @db.Uuid
+  createdByName String
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  removedAt     DateTime?    @db.Timestamptz(3)
+  removedByName String       @default("")
+  claim         ExpenseClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+
+  @@index([claimId, createdAt])
 }

@@ -28,6 +28,7 @@ const KINDS = {
   'customer-returns': { permission: 'shipment', record: 'CustomerReturn', files: 'operationFile', key: 'customerReturnId' },
   payments: { permission: 'payment', record: 'Payment', files: 'operationFile', key: 'paymentId' },
   expenses: { permission: 'expense', record: 'Expense', files: 'operationFile', key: 'expenseId' },
+  'expense-claims': { permission: 'claim', record: 'ExpenseClaim', files: 'expenseClaimFile', key: 'claimId' },
   inspections: { permission: 'inspection', record: 'Inspection', files: 'inspectionFile', key: 'inspectionId' },
 } as const;
 // 几张附件表除了指向单据的字段,其他完全一样
@@ -97,16 +98,26 @@ export class SalesFilesService {
     }
     if (kind === 'samples') return this.samples.find(client, actor, id);
     if (kind === 'quotations' || kind === 'orders') return this.sales.find(client, actor, kind, id);
-    const row = await this.operation(client, actor, kind, id);
+    const row = kind === 'expense-claims' ? await this.claim(client, actor, id, action) : await this.operation(client, actor, kind, id);
     if (!row) throw notFound();
     return row;
+  }
+
+  /** 报销单:自己的,或者能看所有人的。票据只能自己加,批准以后不能再动 */
+  private async claim(client: Db | Tx, actor: Actor, id: string, action: 'view' | 'edit') {
+    if (!idField().safeParse(id).success) throw notFound();
+    const row = await client.expenseClaim.findUnique({ where: { id }, select: { id: true, code: true, status: true, personId: true, personName: true } });
+    if (!row || (row.personId !== actor.id && !can(actor.permissions, 'claim.viewAll'))) return null;
+    if (action === 'edit' && row.personId !== actor.id) throw forbidden();
+    if (action === 'edit' && !['DRAFT', 'PENDING'].includes(row.status)) throw new AppError(422, 'salesStatus');
+    return { id: row.id, code: row.code, status: row.status, customerName: row.personName };
   }
 
   /** 采购、发货和财务的单据只要编号、名称和状态 */
   private async operation(
     client: Db | Tx,
     actor: Actor,
-    kind: Exclude<SalesFileKind, 'quotations' | 'orders' | 'inquiries' | 'samples'>,
+    kind: Exclude<SalesFileKind, 'quotations' | 'orders' | 'inquiries' | 'samples' | 'expense-claims'>,
     id: string,
   ): Promise<{ id: string; code: string; status: string; customerName: string } | null> {
     if (!idField().safeParse(id).success) throw notFound();

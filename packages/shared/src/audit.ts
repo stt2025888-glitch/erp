@@ -56,6 +56,7 @@ export const AUDIT_ACCESS = {
   'bank-entries': CASH_PERMISSIONS,
   'bank-lines': CASH_PERMISSIONS,
   expenses: ['expense.view'],
+  'expense-claims': ['claim.viewAll'],
   'period-lock': ['stock.view'],
   'production-orders': ['production.view'],
   'work-centers': ['production.view'],

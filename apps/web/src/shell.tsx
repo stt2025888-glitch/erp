@@ -85,6 +85,8 @@ import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
 import { MonthCheckPage } from './finance/MonthCheckPage';
 import { SupplierPerformancePage } from './purchase/SupplierPerformancePage';
+import { ExpenseClaimPrint } from './finance/ExpenseClaimPrint';
+import { ExpenseClaimsPage } from './finance/ExpenseClaimsPage';
 import { PaymentRequestsPage } from './finance/PaymentRequestsPage';
 import { PieceRatesPage } from './production/PieceRatesPage';
 import { WagePrint } from './production/WagePrint';
@@ -211,6 +213,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
       { key: 'payment-requests', permission: 'payment.request', element: <PaymentRequestsPage /> },
+      { key: 'expense-claims', permission: 'claim.view', element: <ExpenseClaimsPage /> },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'month-check', permission: 'period.lock', element: <MonthCheckPage />, inside: 'payments' },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
@@ -290,6 +293,7 @@ export function Root() {
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/price-requests/:id" element={<RequestPrint />} />
       <Route path="/print/inspections/:id" element={<InspectionPrint />} />
+      <Route path="/print/expense-claims/:id" element={<ExpenseClaimPrint />} />
       <Route path="/print/wages/:id" element={<WagePrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />

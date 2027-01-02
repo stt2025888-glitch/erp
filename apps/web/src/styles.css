@@ -948,3 +948,7 @@ small.late { color: #b0452f; }
 .price-chart .quote circle { fill: #fff; stroke: var(--blue); }
 .price-chart circle.hit { fill: transparent; stroke: none; }
 .price-chart g:hover > circle:not(.hit) { r: 6; }
+
+/* 签字的一行 */
+.sheet .sign-row { margin-top: 18mm; }
+.sheet .sign-row td { width: 25%; border: 0; padding-bottom: 12mm; }
