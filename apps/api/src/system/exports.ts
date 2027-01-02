@@ -10,6 +10,7 @@ import { TaxInvoicesService } from '../customs/tax-invoices.js';
 import { Db } from '../db.js';
 import { AppError, forbidden, notFound, parse } from '../errors.js';
 import { MasterService } from '../master/master.service.js';
+import { QualityService } from '../quality/quality.js';
 import { ReceiptsService } from '../sales/receipts.js';
 import { InquiriesService } from '../sales/inquiries.js';
 import { SalesService } from '../sales/sales.js';
@@ -54,6 +55,7 @@ export class ExportsService {
     private readonly taxInvoices: TaxInvoicesService,
     private readonly refunds: RefundsService,
     private readonly stats: SalesStatsService,
+    private readonly quality: QualityService,
   ) {}
 
   async run(actor: Actor, what: string, body: unknown) {
@@ -160,6 +162,9 @@ export class ExportsService {
       case 'claim-lines':
         if (!can(actor.permissions, 'refund.view')) throw forbidden();
         return this.refunds.claimLines(filters);
+      case 'quality-cases':
+        if (!can(actor.permissions, 'quality.view')) throw forbidden();
+        return this.quality.list(actor, filters, take);
       default:
         return this.master.list(name, actor, filters, take);
     }

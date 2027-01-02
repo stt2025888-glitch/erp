@@ -337,3 +337,28 @@ describe('供应商表现', () => {
     expect((await keeper.get(`/purchase/performance?from=${today}&to=${today}`)).status).toBe(403);
   });
 });
+
+describe('采购价', () => {
+  it('比上次贵太多要审批,不同币种折成本位币比;变更只看改过价格的行;历史里有报价', async () => {
+    const p = await ctx.boss.make('products', product());
+    const setting = (await ctx.boss.get('/purchase/settings')).body;
+    await ok(ctx.boss.patch('/purchase/settings', { ...setting, priceRiseLimit: '5' }));
+    const buy = (unitPrice: string, extra: Json = {}) => placed([{ productId: p.id, quantity: '10', unitPrice }], extra);
+    expect((await buy('10')).status).toBe('EFFECTIVE');
+    expect((await buy('10.5')).status).toBe('EFFECTIVE');
+    const dear = await buy('11.03');
+    expect([dear.status, dear.approvalReasons]).toEqual(['PENDING', ['PRICE_UP']]);
+    await ok(step(dear.id, 'APPROVE'));
+    // 改数量不算涨价
+    const now = (await buyer.get(`/purchase/orders/${dear.id}`)).body;
+    await ctx.db.purchaseSetting.update({ where: { id: 1 }, data: { priceRiseLimit: '0' } });
+    const changed = await ok(buyer.post(`/purchase/orders/${dear.id}/change`, { id: randomUUID(), version: now.version, reason: '多买点', lines: [{ ...now.lines[0], quantity: '12' }] }));
+    expect(changed.lines[0].quantity).toBe('12');
+    await ctx.db.purchaseSetting.update({ where: { id: 1 }, data: { priceRiseLimit: null } });
+    await ctx.boss.make('exchange-rates', { currencyCode: 'EUR', date: today, rate: '8' });
+    await buy('2', { currencyCode: 'EUR' });
+    const history = (await ok(buyer.get(`/purchase/prices/${p.id}`))).items as Json[];
+    expect(history.map((h) => [h.kind, h.unitPrice, h.price])).toEqual(expect.arrayContaining([['ORDER', '2', '16'], ['ORDER', '11.03', '11.03']]));
+    expect((await keeper.get(`/purchase/prices/${p.id}`)).status).toBe(403);
+  });
+});

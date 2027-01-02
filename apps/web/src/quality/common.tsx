@@ -84,12 +84,12 @@ export function ProductSelect({ orderId, ...props }: RemoteSelectProps<ProductOp
   );
 }
 
-/** 有处理权限的同事 */
-export function SolverSelect(props: { id?: string; value?: string | null; onChange?: (v: string | null) => void; allowClear?: boolean; placeholder?: string; style?: React.CSSProperties; 'aria-label'?: string }) {
+/** 同事。默认只列有处理权限的;who="helpers" 列所有能看质量反馈的,用来分整改事项 */
+export function SolverSelect({ who = 'solvers', ...props }: { who?: 'solvers' | 'helpers';  id?: string; value?: string | null; onChange?: (v: string | null) => void; allowClear?: boolean; placeholder?: string; style?: React.CSSProperties; 'aria-label'?: string }) {
   const { t, locale } = useI18n();
   const list = useQuery({
-    queryKey: ['options', 'solvers'],
-    queryFn: () => api<{ id: string; name: string; department: { nameZh: string; nameEn: string } | null }[]>('GET', '/quality/options/solvers'),
+    queryKey: ['options', who],
+    queryFn: () => api<{ id: string; name: string; department: { nameZh: string; nameEn: string } | null }[]>('GET', `/quality/options/${who}`),
   });
   return (
     <Select

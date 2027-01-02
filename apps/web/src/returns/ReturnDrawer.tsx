@@ -17,7 +17,7 @@ import { grouped, Info, TitleCell } from '../ui';
 import { returnKind, ReturnStatusTag } from './common';
 import { ReturnForm } from './ReturnForm';
 
-export function ReturnDrawer({ id, shipmentId, onOpen, onClose }: { id: string | null; shipmentId?: string; onOpen: (id: string) => void; onClose: () => void }) {
+export function ReturnDrawer({ id, shipmentId, reason, onOpen, onClose }: { id: string | null; shipmentId?: string; reason?: string; onOpen: (id: string) => void; onClose: () => void }) {
   const { t } = useI18n();
   const { modal } = App.useApp();
   const navigate = useNavigate();
@@ -89,7 +89,7 @@ export function ReturnDrawer({ id, shipmentId, onOpen, onClose }: { id: string |
       <Form
         form={form}
         layout="vertical"
-        initialValues={id === null ? { date: localToday(), shipmentId, goodsBack: true, replace: false, lines: [] } : undefined}
+        initialValues={id === null ? { date: localToday(), shipmentId, reason, goodsBack: true, replace: false, lines: [] } : undefined}
         onFinish={save}
         onValuesChange={(changed: Row) => {
           setDirty(true);

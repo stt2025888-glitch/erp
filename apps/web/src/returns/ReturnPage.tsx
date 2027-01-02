@@ -1,4 +1,5 @@
 import { RETURN_STATUSES } from '@erp/shared';
+import { useLocation } from 'react-router';
 import { useCan } from '../api';
 import { Money } from '../finance/common';
 import { useI18n } from '../i18n';
@@ -10,6 +11,7 @@ import { ReturnDrawer } from './ReturnDrawer';
 export function ReturnPage() {
   const { t } = useI18n();
   const can = useCan();
+  const reason: string | undefined = useLocation().state?.reason; // 从质量反馈点进来的
   return (
     <ListPage
       title={t('customer-returns')}
@@ -38,7 +40,7 @@ export function ReturnPage() {
       ]}
     >
       {(id, { open, close, params }) => (
-        <ReturnDrawer key={id} id={id === 'new' ? null : id} shipmentId={params.get('shipmentId') ?? undefined} onOpen={open} onClose={close} />
+        <ReturnDrawer key={id} id={id === 'new' ? null : id} shipmentId={params.get('shipmentId') ?? undefined} reason={reason} onOpen={open} onClose={close} />
       )}
     </ListPage>
   );
