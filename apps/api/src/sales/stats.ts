@@ -370,11 +370,12 @@ export class SalesStatsService {
       customerId && Prisma.sql`i."customerId" = ${customerId}::uuid`,
       ownerScopeSql(actor, 'customer', Prisma.sql`u`),
     ].filter((s): s is Prisma.Sql => Boolean(s));
-    return this.db.$queryRaw<{ source: string; count: number; quoted: number; ordered: number }[]>`
+    return this.db.$queryRaw<{ source: string; count: number; quoted: number; ordered: number; days: string | null }[]>`
       SELECT coalesce(i.source, '') AS source, count(*)::int AS count, (count(*) FILTER (WHERE i.status = 'QUOTED'))::int AS quoted,
              (count(*) FILTER (WHERE EXISTS (
-               SELECT 1 FROM "SalesDocument" s WHERE s."sourceId" = i."quotationId" AND s.status <> 'VOID')))::int AS ordered
-      FROM "Inquiry" i LEFT JOIN "Customer" c ON c.id = i."customerId"
+               SELECT 1 FROM "SalesDocument" s WHERE s."sourceId" = i."quotationId" AND s.status <> 'VOID')))::int AS ordered,
+             trim_scale(round(avg(greatest(q.date - i.date, 0)) FILTER (WHERE i.status = 'QUOTED'), 1))::text AS days
+      FROM "Inquiry" i LEFT JOIN "SalesDocument" q ON q.id = i."quotationId" LEFT JOIN "Customer" c ON c.id = i."customerId"
       JOIN "User" u ON u.id = coalesce(c."ownerId", i."ownerId")
       WHERE ${Prisma.join(and, ' AND ')}
       GROUP BY 1 ORDER BY 2 DESC, 1`;

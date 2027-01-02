@@ -393,6 +393,18 @@ describe('按 BOM 估算成本', () => {
     expect((await finance.get(at)).body).toMatchObject({ cost: '11.01', missing: [], noFee: [] }); // + 4.8 ÷ 24 + 0.1
     expect((await finance.get(`/sales-costs/${steel.id}/estimate`)).body.code).toBe('noActiveBom');
     expect((await production.get(at)).status).toBe(403);
+
+    // 钢材 20 涨 10% 是 22,每个杯子用 0.35 × 1.03 = 0.3605,多 0.721
+    const impact = (p: Json, percent: string) => finance.get(`/sales-costs/${p.id}/impact?percent=${percent}`);
+    const risen = (await impact(steel, '10')).body;
+    expect(risen).toMatchObject({ cost: '20', after: '22', items: [{ id: cup.id, used: '0.3605', extra: '0.721', cost: null, after: null, margin: null }] });
+    expect(risen.items).toHaveLength(1); // 半成品不列
+    await setCost(cup, '12');
+    expect((await impact(steel, '-10')).body.items[0]).toMatchObject({ extra: '-0.721', cost: '12', after: '11.279' });
+    expect((await impact(cup, '10')).body.items).toEqual([]);
+    expect((await impact(await make('MATERIAL'), '10')).body.code).toBe('impactNoCost');
+    expect((await impact(steel, 'abc')).status).toBe(422);
+    expect((await production.get(`/sales-costs/${steel.id}/impact?percent=10`)).status).toBe(403);
     expect((await finance.get(`/sales-costs?q=${cup.code}`)).body.items[0].hasBom).toBe(true);
   });
 });

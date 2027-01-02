@@ -755,3 +755,20 @@ it('客户的时间线:跟进和单据按日期排在一起,草稿不列,没权�
   expect(await line(ctx.boss)).toMatchObject([{ kind: 'receipt', amount: '5', id: o.id }, { kind: 'order', amount: '20', currency: 'USD', code: o.code }, { kind: 'followUp', text: '第一次打电话' }]);
   expect((await (await ctx.as('SALES')).get(`/follow-ups/timeline/${c.id}`)).status).toBe(404);
 });
+
+it('材料涨价:按最近一张订单的单价看利润率怎么变,同一种料用在两层要加起来', async () => {
+  const [cup, lid, steel] = [await ctx.boss.make('products', product({ type: 'FINISHED' })), await ctx.boss.make('products', product({ type: 'SEMI' })), await ctx.boss.make('products', product({ type: 'MATERIAL' }))];
+  const bom = async (productId: string, lines: [string, string][]) => {
+    const b = await ok(ctx.boss.post('/boms', { id: randomUUID(), productId, outputQty: '1', remark: '', operations: [], lines: lines.map(([id, quantity]) => ({ id: randomUUID(), productId: id, quantity, scrapPercent: '0', operationId: null, remark: '' })) }));
+    await ok(ctx.boss.post(`/boms/${b.id}/status`, { version: b.version, action: 'ACTIVATE' }));
+  };
+  await bom(lid.id, [[steel.id, '0.5']]);
+  await bom(cup.id, [[steel.id, '1'], [lid.id, '2']]);
+  for (const [p, cost] of [[steel, '10'], [cup, '40']] as const) await ok(ctx.boss.patch(`/sales-costs/${p.id}`, { version: 0, cost }));
+  const o = await draft((await buyer()).id, [{ productId: cup.id, quantity: '1' }]);
+  await ok(act(o.id, 'SUBMIT'));
+  const [row] = (await ok(ctx.boss.get(`/sales-costs/${steel.id}/impact?percent=20`))).items;
+  const price = Number(row.price);
+  expect(row).toMatchObject({ id: cup.id, used: '2', extra: '4', cost: '40', after: '44', orderCode: o.code });
+  expect([row.margin, row.marginAfter]).toEqual([((1 - 40 / price) * 100).toFixed(1), ((1 - 44 / price) * 100).toFixed(1)]);
+});
