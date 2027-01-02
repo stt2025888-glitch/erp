@@ -5,7 +5,7 @@ import { batchNo, positiveQuantity, serialNos } from './stock.js';
 // 采购单、收货和退货的字段,规则见 docs/purchase.md。状态和操作跟销售订单一样(sales.ts 的 SALES_STATUSES、SALES_ACTIONS)
 
 /** 要审批的原因 */
-export const PURCHASE_REASONS = ['LIMIT', 'ZERO_PRICE'] as const;
+export const PURCHASE_REASONS = ['LIMIT', 'ZERO_PRICE', 'PRICE_UP'] as const;
 export type PurchaseReason = (typeof PURCHASE_REASONS)[number];
 
 const uniqueIds = (rows: { id: string }[]) => new Set(rows.map((r) => r.id)).size === rows.length;
@@ -49,7 +49,11 @@ export function missingForPurchase(v: PurchaseInput) {
 }
 
 /** 本位币金额超过它就要审批;空着表示不用审批 */
-export const purchaseSettingSchema = z.object({ approvalLimit: optionalDecimal(18, 2) });
+export const purchaseSettingSchema = z.object({
+  approvalLimit: optionalDecimal(18, 2),
+  /** 单价比上次买贵了超过百分之几也要审批;空着表示不看 */
+  priceRiseLimit: optionalDecimal(5, 2),
+});
 
 const receiptLine = z
   .object({

@@ -1270,6 +1270,8 @@ model PurchaseSetting {
   id            Int      @id @default(1)
   // 本位币金额超过它就要审批;空着表示不用审批
   approvalLimit Decimal? @db.Decimal(18, 2)
+  // 单价(折成本位币)比上次买贵了超过百分之几也要审批;空着表示不看
+  priceRiseLimit Decimal? @db.Decimal(5, 2)
   version       Int      @default(1)
   updatedAt     DateTime @updatedAt @db.Timestamptz(3)
 }

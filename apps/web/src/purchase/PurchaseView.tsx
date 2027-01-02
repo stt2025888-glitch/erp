@@ -4,6 +4,7 @@ import { localName, useI18n } from '../i18n';
 import { TotalsBox } from '../sales/SalesView';
 import { Quantity } from '../stock/common';
 import { grouped, Info, TitleCell } from '../ui';
+import { PriceHistoryButton } from './PriceHistory';
 
 /** 只看不改的采购单内容 */
 export function PurchaseView({ doc }: { doc: Row }) {
@@ -45,7 +46,7 @@ export function PurchaseView({ doc }: { doc: Row }) {
             ...(doc.lines.some((l: Row) => l.received)
               ? [{ title: t('receiving.received'), width: 100, align: 'right' as const, render: (_: unknown, l: Row) => <Quantity value={l.received} strong /> }]
               : []),
-            { title: t('f.unitPrice'), width: 110, align: 'right', render: (_, l) => <span className="num">{grouped(l.unitPrice)}</span> },
+            { title: t('f.unitPrice'), width: 130, align: 'right', render: (_, l) => <span className="num nowrap"><PriceHistoryButton product={{ id: l.productId, code: l.productCode, nameZh: l.nameZh, nameEn: l.nameEn }} />{grouped(l.unitPrice)}</span> },
             { title: t('f.amount'), width: 130, align: 'right', render: (_, l) => <b className="num">{grouped(l.amount)}</b> },
           ]}
         />

@@ -37,6 +37,29 @@ export async function incomingForLines(client: Db | Tx, salesLineIds: string[]):
   return new Map(rows.map((r) => [r.salesLineId, { quantity: new D(r.quantity).toFixed(), date: dayOf(r.date) }]));
 }
 
+/** 每个产品上一次生效的采购单价,折成本位币。except 是正在看的那张单 */
+export async function lastBasePrices(client: Db | Tx, productIds: string[], except: string): Promise<Map<string, D>> {
+  const rows = await client.$queryRaw<{ productId: string; price: D }[]>`
+    SELECT DISTINCT ON (l."productId") l."productId", l."unitPrice" * o.rate AS price
+    FROM "PurchaseLine" l JOIN "PurchaseOrder" o ON o.id = l."orderId"
+    WHERE o.status IN ('EFFECTIVE', 'DONE') AND o.id <> ${except}::uuid AND l."productId" = ANY(${productIds}::uuid[]) AND l."unitPrice" > 0
+    ORDER BY l."productId", o.date DESC, o.code DESC`;
+  return new Map(rows.map((r) => [r.productId, new D(r.price)]));
+}
+
+/** 一个产品买过的价格和供应商报过的价格,新的在前 */
+export async function priceHistory(client: Db, productId: string) {
+  const rows = await client.$queryRaw<{ kind: 'ORDER' | 'QUOTE'; id: string; code: string; date: Date; supplierId: string; supplierName: string; quantity: D; unitPrice: D; currencyCode: string; price: D }[]>`
+    SELECT 'ORDER' AS kind, o.id, o.code, o.date, o."supplierId", o."supplierName", l.quantity, l."unitPrice", o."currencyCode", l."unitPrice" * o.rate AS price
+      FROM "PurchaseLine" l JOIN "PurchaseOrder" o ON o.id = l."orderId" WHERE o.status IN ('EFFECTIVE', 'DONE') AND l."productId" = ${productId}::uuid
+    UNION ALL
+    SELECT 'QUOTE', r.id, r.code, q.date, q."supplierId", q."supplierName", l.quantity, x."unitPrice", q."currencyCode", x."unitPrice" * q.rate
+      FROM "SupplierQuoteLine" x JOIN "SupplierQuote" q ON q.id = x."quoteId" AND q.status = 'VALID' JOIN "PriceRequestLine" l ON l.id = x."lineId" JOIN "PriceRequest" r ON r.id = q."requestId" AND r.status <> 'VOID'
+      WHERE l."productId" = ${productId}::uuid
+    ORDER BY date DESC, code DESC LIMIT 100`;
+  return rows.map((r) => ({ ...r, date: dayOf(r.date)!, quantity: new D(r.quantity).toFixed(), unitPrice: new D(r.unitPrice).toFixed(), price: new D(r.price).toDecimalPlaces(4).toFixed() }));
+}
+
 export interface LastPrice {
   supplierId: string;
   supplierName: string;

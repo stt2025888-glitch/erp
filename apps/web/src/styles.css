@@ -940,3 +940,14 @@ small.late { color: #b0452f; }
 .month-check .ok .count { font-size: 16px; color: #1c7a51; }
 .month-check .what { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .month-check small { color: var(--soft); }
+
+/* 采购价走势 */
+.price-chart { display: block; width: 100%; max-height: 240px; margin-bottom: 12px; }
+.price-chart .grid { stroke: var(--line); }
+.price-chart text { font-size: 11px; fill: var(--soft); font-variant-numeric: tabular-nums; }
+.price-chart text.strong { font-size: 12px; font-weight: 600; fill: var(--ink); }
+.price-chart polyline { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; }
+.price-chart circle { fill: var(--blue); stroke: #fff; stroke-width: 2; }
+.price-chart .quote circle { fill: #fff; stroke: var(--blue); }
+.price-chart circle.hit { fill: transparent; stroke: none; }
+.price-chart g:hover > circle:not(.hit) { r: 6; }

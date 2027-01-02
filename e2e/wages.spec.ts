@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { bossSession, button, confirm, drawer, modal, roleSession, shot, today, type Session } from './helpers';
+import { bossSession, button, confirm, drawer, modal, roleSession, setDate, shot, type Session } from './helpers';
 
 // 财务算计件工资:定单价 → 看数字 → 加减 → 确认 → 打印 → 登记付款。单独跑也可以
 test.describe.configure({ mode: 'serial' });
@@ -8,6 +8,8 @@ const problems: string[] = [];
 let boss: Session;
 let finance: Session;
 let href = '';
+// 用一天没有别的报工的日子,不受其他测试留下的报工影响
+const worked = new Date(Date.now() - 100 * 86_400_000).toISOString().slice(0, 10);
 
 test.beforeAll(async ({ browser }) => {
   boss = await bossSession(browser, problems);
@@ -15,11 +17,11 @@ test.beforeAll(async ({ browser }) => {
   await boss.make('bank-accounts', { code: 'WAGE-CNY', bankName: '示例银行工资户', accountName: '公司', accountNo: '0001', currencyCode: 'CNY' });
   const lamp = await boss.make('products', { code: 'LAMP-W', type: 'FINISHED', nameZh: '铝制台灯', nameEn: 'Aluminium desk lamp', unitCode: 'PCS' });
   const id = randomUUID();
-  await boss.send('post', '/production/orders', { id, date: today(), productId: lamp.id, quantity: '2000', materials: [], operations: ['灯臂折弯', '整灯组装'].map((name) => ({ id: randomUUID(), name, type: 'INHOUSE' })) });
+  await boss.send('post', '/production/orders', { id, date: worked, productId: lamp.id, quantity: '2000', materials: [], operations: ['灯臂折弯', '整灯组装'].map((name) => ({ id: randomUUID(), name, type: 'INHOUSE' })) });
   await boss.send('post', `/production/orders/${id}/status`, { version: 1, action: 'RELEASE', note: '' });
   const { operations } = await boss.get(`/production/orders/${id}`);
   for (const [op, worker, quantity] of [[0, '陈师傅', '1200'], [0, '阿强', '640'], [1, '陈师傅', '300'], [1, '小芳', '860']] as const)
-    await boss.send('post', `/production/orders/${id}/reports`, { id: randomUUID(), operationId: operations[op].id, kind: 'REPORT', date: today(), quantity, scrap: '0', worker });
+    await boss.send('post', `/production/orders/${id}/reports`, { id: randomUUID(), operationId: operations[op].id, kind: 'REPORT', date: worked, quantity, scrap: '0', worker });
 });
 test.afterAll(() => expect(problems).toEqual([]));
 
@@ -27,6 +29,8 @@ test('算工资:没有单价的工序当场定好,加上奖金再确认', async 
   const { page } = finance;
   await page.goto('/wages');
   await button(page, '算工资').first().click();
+  await setDate(page, '开始日期', worked, modal(page));
+  await setDate(page, '结束日期', worked, modal(page));
   await button(page, '加一笔').click();
   await modal(page).getByLabel('姓名').fill('小芳');
   await modal(page).getByLabel('金额').fill('150');
