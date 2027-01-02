@@ -12,11 +12,12 @@ import { shippingTexts } from './texts/shipping';
 import { salesTexts } from './texts/sales';
 import { stockTexts } from './texts/stock';
 import { inspectionTexts } from './texts/inspection';
+import { wageTexts } from './texts/wages';
 
 // 界面文字的唯一来源。中文是基准;英文少一条或多一条,类型检查都会报错。
 // 库存以后的模块各有一个文件在 texts/ 里,每条写成 [中文, 英文]。
 
-const modules = { ...salesTexts, ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts, ...bankTexts, ...customsTexts, ...labelTexts, ...inspectionTexts, ...qualityTexts } as const satisfies Record<string, readonly [string, string]>;
+const modules = { ...salesTexts, ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts, ...bankTexts, ...customsTexts, ...labelTexts, ...inspectionTexts, ...wageTexts, ...qualityTexts } as const satisfies Record<string, readonly [string, string]>;
 type ModuleKey = keyof typeof modules;
 const pick = (at: 0 | 1) =>
   Object.fromEntries(Object.entries(modules).map(([key, pair]) => [key, pair[at]])) as Record<ModuleKey, string>;

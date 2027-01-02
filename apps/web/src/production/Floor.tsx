@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Checkbox, Col, Drawer, Form, Input, InputNumber, Modal, Row as GridRow, Select } from 'antd';
+import { AutoComplete, Button, Checkbox, Col, Drawer, Form, Input, InputNumber, Modal, Row as GridRow, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { finishSchema, issueSchema, reportSchema, shortSerials, type ReportKind } from '@erp/shared';
-import { api, newId, type Row } from '../api';
+import { api, newId, useCan, type Row } from '../api';
 import { FailureAlert, useSubmit } from '../forms';
 import { localName, useI18n, type Key } from '../i18n';
 import { DateItem, localToday } from '../sales/common';
@@ -63,7 +63,7 @@ export function ReportModal({ doc, operation, kind, onClose }: { doc: Row; opera
           </Col>
           <Col span={12}>
             <Form.Item name="worker" label={t(kind === 'REPORT' ? 'f.worker' : 'f.deliveryNote')}>
-              <Input maxLength={100} />
+              {kind === 'REPORT' ? <WorkerInput /> : <Input maxLength={100} />}
             </Form.Item>
           </Col>
           {kind === 'REPORT' && (
@@ -82,6 +82,12 @@ export function ReportModal({ doc, operation, kind, onClose }: { doc: Row; opera
       </Form>
     </Modal>
   );
+}
+
+/** 从以前报过工的人里选,名字写法一样,算工资才不会分成两个人 */
+export function WorkerInput(props: { id?: string; value?: string; onChange?: (v: string) => void; 'aria-label'?: string; placeholder?: string }) {
+  const names = useQuery({ queryKey: ['production', 'workers'], queryFn: () => api<string[]>('GET', '/production/workers'), enabled: useCan()('production.view') });
+  return <AutoComplete {...props} maxLength={100} options={(names.data ?? []).map((value) => ({ value }))} showSearch={{ filterOption: (q, o) => String(o!.value).includes(q) }} />;
 }
 
 const Cell = ({ label, grow = 1, children }: { label: Key; grow?: number; children: React.ReactNode }) => {

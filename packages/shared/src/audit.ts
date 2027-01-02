@@ -57,6 +57,8 @@ export const AUDIT_ACCESS = {
   'period-lock': ['stock.view'],
   'production-orders': ['production.view'],
   'work-centers': ['production.view'],
+  'piece-rates': ['wage.view'],
+  'wage-sheets': ['wage.view'],
   'work-center-rates': ['bom.cost'],
   'calendar-days': ['production.view'],
   'product-times': ['production.view'],

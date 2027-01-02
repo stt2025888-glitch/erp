@@ -458,6 +458,7 @@ model Product {
   category          ProductCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   certificates      Certificate[]
   inspections Inspection[]
+  pieceRates PieceRate[]
 
   @@index([categoryId])
 }
@@ -1678,6 +1679,7 @@ model ProductionReport {
 
   order     ProductionOrder     @relation(fields: [orderId], references: [id], onDelete: Restrict)
   operation ProductionOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  wages     WageLine[]
 
   @@index([orderId])
   @@index([operationId])
@@ -2325,6 +2327,7 @@ model BankEntry {
   account          CompanyBankAccount  @relation("from", fields: [accountId], references: [id], onDelete: Restrict)
   toAccount        CompanyBankAccount? @relation("to", fields: [toAccountId], references: [id], onDelete: Restrict)
   refundClaims     RefundClaim[]
+  wageSheet WageSheet?
 
   @@index([accountId, date])
   @@index([toAccountId, date])
@@ -2590,4 +2593,90 @@ model InspectionFile {
   inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
 
   @@index([inspectionId, createdAt])
+}
+
+// 计件单价:哪个产品的哪道工序,一件多少钱。productId 空着是所有产品都用
+model PieceRate {
+  id            String   @id @default(uuid()) @db.Uuid
+  productId     String?  @db.Uuid
+  operation     String
+  // 空着是还没有定;0 是这道工序不按件算钱
+  unitRate      Decimal? @db.Decimal(18, 4)
+  version       Int      @default(1)
+  updatedByName String
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  product Product? @relation(fields: [productId], references: [id], onDelete: Restrict)
+}
+
+// 工资单:一段时间的计件工资。确认时把用到的报工和单价抄下来
+model WageSheet {
+  id              String    @id @db.Uuid
+  code            String    @unique
+  // DRAFT 草稿;CONFIRMED 已确认;VOID 已作废
+  status          String    @default("DRAFT")
+  from            DateTime  @db.Date
+  to              DateTime  @db.Date
+  remark          String    @default("")
+  currencyCode    String
+  // 确认时的合计和人数
+  total           Decimal?  @db.Decimal(18, 4)
+  workers         Int?
+  // 付工资的那笔银行支出。那笔作废了就等于没付
+  bankEntryId     String?   @unique @db.Uuid
+  version         Int       @default(1)
+  createdById     String?   @db.Uuid
+  createdByName   String
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  confirmedByName String    @default("")
+  confirmedAt     DateTime? @db.Timestamptz(3)
+  voidReason      String    @default("")
+  voidedByName    String    @default("")
+  voidedAt        DateTime? @db.Timestamptz(3)
+
+  bankEntry   BankEntry?       @relation(fields: [bankEntryId], references: [id], onDelete: Restrict)
+  lines       WageLine[]
+  adjustments WageAdjustment[]
+
+  @@index([to])
+}
+
+// 确认工资单时抄下的每一笔报工。同一笔报工只能算一次工资
+model WageLine {
+  id          BigInt   @id @default(autoincrement())
+  sheetId     String   @db.Uuid
+  reportId    String   @db.Uuid
+  worker      String
+  date        DateTime @db.Date
+  orderCode   String
+  productCode String
+  nameZh      String
+  nameEn      String   @default("")
+  operation   String
+  quantity    Decimal  @db.Decimal(18, 4)
+  unitCode    String
+  unitRate    Decimal  @db.Decimal(18, 4)
+  amount      Decimal  @db.Decimal(28, 8)
+  // 工资单作废以后变成 false,报工可以重新算
+  active      Boolean  @default(true)
+
+  sheet  WageSheet        @relation(fields: [sheetId], references: [id], onDelete: Restrict)
+  report ProductionReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+
+  @@index([sheetId])
+}
+
+// 工资单上另外加的或扣的钱,例如全勤奖、借支
+model WageAdjustment {
+  id       BigInt  @id @default(autoincrement())
+  sheetId  String  @db.Uuid
+  position Int
+  worker   String
+  amount   Decimal @db.Decimal(18, 4)
+  reason   String
+
+  sheet WageSheet @relation(fields: [sheetId], references: [id], onDelete: Restrict)
+
+  @@index([sheetId])
 }

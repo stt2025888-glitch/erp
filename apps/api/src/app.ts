@@ -43,6 +43,7 @@ import { MasterService } from './master/master.service.js';
 import { FloorController, FloorService } from './production/floor.js';
 import { ProductionController, ProductionNeedsController, ProductionService } from './production/orders.js';
 import { ScheduleController, ScheduleService } from './production/schedule.js';
+import { WagesController, WagesService } from './production/wages.js';
 import { TraceController, TraceService } from './production/trace.js';
 import { NeedsService } from './purchase/needs.js';
 import { PriceRequestsController, PriceRequestsService } from './purchase/requests.js';
@@ -118,6 +119,7 @@ import { QueriesController } from './system/queries.js';
     ShippingController,
     TraceController,
     ScheduleController,
+    WagesController,
     ProductionController,
     ProductionNeedsController,
     FloorController,
@@ -179,6 +181,7 @@ import { QueriesController } from './system/queries.js';
     TraceService,
     ProductionService,
     ScheduleService,
+    WagesService,
     FloorService,
     DeliveryService,
     ReturnsService,
