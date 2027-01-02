@@ -171,6 +171,25 @@ describe('整改事项', () => {
   });
 });
 
+describe('给客户的回复', () => {
+  it('写好以后方案又重新提交过,提醒核对;改了回复就不再提醒', async () => {
+    let c = await make({ assigneeId: engineer!.userId });
+    const solve = async (corrective: string) => {
+      c = await ok(engineer!.patch(`/quality/cases/${c.id}/solution`, { version: c.version, rootCause: '密封圈偏小', causeType: 'MATERIAL', corrective }));
+      c = await ok(engineer!.post(`/quality/cases/${c.id}/status`, { version: c.version, action: 'SUBMIT' }));
+    };
+    await solve('补发 36 个');
+    const reply = async (customerReply: string) => (c = await ok(sales!.patch(`/quality/cases/${c.id}/reply`, { version: c.version, customerReply })));
+    await reply('补发 36 个');
+    expect(c.replyOutdated).toBe(false);
+    c = await ok(sales!.post(`/quality/cases/${c.id}/status`, { version: c.version, action: 'REJECT', note: '要多补' }));
+    await solve('补发 46 个');
+    expect(c.replyOutdated).toBe(true);
+    await reply('补发 46 个');
+    expect(c.replyOutdated).toBe(false);
+  });
+});
+
 describe('汇总', () => {
   it('算出反复出现的问题、处理人和每百次发货的反馈数,只算自己的客户', async () => {
     const stats = async (client: Client) => ok(client.get(`/quality/stats?productId=${cup.id}`));

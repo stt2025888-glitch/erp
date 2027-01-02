@@ -937,6 +937,7 @@ model QualityCase {
   preventive      String         @default("")
   // 给客户的答复
   customerReply   String         @default("")
+  repliedAt       DateTime?      @db.Timestamptz(3)
   submittedAt     DateTime?      @db.Timestamptz(3)
   closedAt        DateTime?      @db.Timestamptz(3)
   // 最近一次退回、重新打开或作废的原因
