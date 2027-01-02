@@ -94,6 +94,7 @@ const COLUMNS = {
     text('f.declarationNo', 'declarationNo'), text('f.code', 'code'), ['ui.status', (r, t) => t(`refund.status.${r.state}` as Key)], text('f.customer', 'customerName'), text('shipments', 'shipmentCode'), text('f.exportedOn', 'exportedOn'),
     text('f.currencyCode', 'currencyCode'), amount('f.fob', 'fob'), amount('refund.expected', 'expected'), amount('claim.amount', 'claimed'), amount('f.refundedAmount', 'refunded'),
     ['refund-claims', (r) => r.claims.join(', ')], text('refund.claimBy', 'claimBy'), amount('refund.collected', 'collected'),
+    ['exchange.each', (r) => number(r.exchange?.each)], ['exchange.rate', (r) => number(r.exchange?.rate)],
   ],
   'refund-claims': [
     text('f.code', 'code'), text('f.period', 'period'), text('claim.batchNo', 'batchNo'), status('claim.status'), ['f.refundMethod', (r, t) => t(`refund.method.${r.method}` as Key)],
@@ -102,12 +103,27 @@ const COLUMNS = {
   ],
 } satisfies Partial<Record<ExportName, Column[]>>;
 
+/** 退税申报的明细:出口一张、进货一张,照着在申报系统里填 */
+export function claimSheets(items: Row[], locale: Locale): Sheet[] {
+  const t = translator(locale);
+  const sheet = (side: 'OUT' | 'IN', columns: Column[]): Sheet => ({
+    name: t(`claimLines.${side}`),
+    header: columns.map(([title]) => t(title)),
+    rows: items.filter((r) => r.side === side).map((r) => columns.map(([, value]) => value(r, t, locale))),
+  });
+  const head = [text('claimLines.linkNo', 'linkNo'), text('f.period', 'period'), text('claim.batchNo', 'batchNo')];
+  return [
+    sheet('OUT', [...head, text('f.declarationNo', 'declarationNo'), ['claimLines.itemNo', (r) => number(String(r.itemNo))], text('f.exportedOn', 'exportedOn'), text('f.hsCode', 'hsCode'), text('f.declaredName', 'nameZh'), text('f.unitCode', 'unitCode'), amount('f.salesQuantity', 'quantity'), text('f.currencyCode', 'currencyCode'), amount('f.fob', 'fob'), amount('claimLines.fobBase', 'fobBase'), amount('f.refundRate', 'refundRate'), text('shipments', 'shipmentCode')]),
+    sheet('IN', [...head, text('f.taxInvoiceNo', 'invoiceNo'), text('f.invoiceDate', 'invoiceDate'), text('claimLines.supplierTaxNo', 'supplierTaxNo'), text('f.supplier', 'supplierName'), text('f.hsCode', 'hsCode'), text('f.invoiceName', 'nameZh'), text('f.unitCode', 'unitCode'), amount('f.salesQuantity', 'quantity'), amount('f.taxBase', 'base'), amount('f.taxRate', 'taxRate'), amount('f.refundRate', 'refundRate'), amount('claim.amount', 'amount')]),
+  ].filter((s) => s.rows.length > 0);
+}
+
 export type OperationExport = keyof typeof COLUMNS;
 export const isOperationExport = (name: ExportName): name is OperationExport => Object.hasOwn(COLUMNS, name);
 
 export function operationSheet(name: OperationExport, items: Row[], locale: Locale): Sheet {
   const t = translator(locale);
   // 看不到成本的人,后端不给这两栏,标题也不要出现
-  const columns = (COLUMNS[name] as Column[]).filter(([title]) => !['stock.averageCost', 'stock.value'].includes(title) || items.some((r) => 'value' in r));
+  const columns = (COLUMNS[name] as Column[]).filter(([title]) => !['stock.averageCost', 'stock.value'].includes(title) || items.some((r) => 'value' in r)).filter(([title]) => !['exchange.each', 'exchange.rate'].includes(title) || items.some((r) => 'exchange' in r));
   return { name: t(name), header: columns.map(([title]) => t(title)), rows: items.map((r) => columns.map(([, value]) => value(r, t, locale))) };
 }

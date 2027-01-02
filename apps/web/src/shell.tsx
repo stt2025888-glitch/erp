@@ -35,6 +35,8 @@ import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
 import { BookingsPage } from './customs/BookingsPage';
 import { CreditsPage } from './customs/CreditsPage';
+import { LoadingPage } from './customs/LoadingPage';
+import { SailingsPage } from './customs/SailingsPage';
 import { BookingPrint, DeclarationPrint, FilingPrint } from './customs/CustomsPrint';
 import { DeclarationsPage } from './customs/DeclarationsPage';
 import { DocumentsPage as TradeDocumentsPage } from './customs/Documents';
@@ -179,6 +181,8 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <SendOutlined />,
     pages: [
       { key: 'bookings', permission: 'customs.view', element: <BookingsPage /> },
+      { key: 'sailings', permission: 'customs.view', element: <SailingsPage />, inside: 'bookings' },
+      { key: 'container-loading', permission: ['customs.view', 'shipment.view', 'order.view', 'quotation.view'], element: <LoadingPage />, inside: 'bookings' },
       { key: 'declarations', permission: 'customs.view', element: <DeclarationsPage /> },
       { key: 'trade-documents', permission: 'customs.view', element: <TradeDocumentsPage /> },
       { key: 'letters-of-credit', permission: 'customs.view', element: <CreditsPage /> },

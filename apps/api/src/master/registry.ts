@@ -1,4 +1,4 @@
-import { BOM_PRODUCT_TYPES, can, type ResourceKey } from '@erp/shared';
+import { BOM_PRODUCT_TYPES, can, cartonVolume, type ResourceKey } from '@erp/shared';
 import { diff, writeAudit, type Actor } from '../audit.js';
 import { ownerScope } from '../auth/scope.js';
 import { lockAccess, type Tx } from '../db.js';
@@ -188,6 +188,9 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
       if (existing) {
         await checkProductUse(tx, input, existing);
         await checkStockHistory(tx, input, existing);
+      }
+      if (input.cartonVolume === null && input.cartonLength && input.cartonWidth && input.cartonHeight) {
+        input.cartonVolume = cartonVolume(input.cartonLength, input.cartonWidth, input.cartonHeight);
       }
       if (!input.trackSerial) return;
       const unit = await tx.unit.findUnique({ where: { code: input.unitCode } });

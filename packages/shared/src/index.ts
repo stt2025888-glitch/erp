@@ -18,5 +18,6 @@ export * from './production.js';
 export * from './finance.js';
 export * from './customs.js';
 export * from './lc.js';
+export * from './loading.js';
 export * from './bank.js';
 export * from './audit.js';

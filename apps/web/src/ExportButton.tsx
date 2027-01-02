@@ -3,7 +3,7 @@ import { DownloadOutlined } from '@ant-design/icons';
 import { App, Button } from 'antd';
 import type { ExportName, Locale } from '@erp/shared';
 import { api, ApiFailure, useCan, useLookups, type Row } from './api';
-import { isOperationExport, operationSheet } from './exportSheets';
+import { claimSheets, isOperationExport, operationSheet } from './exportSheets';
 import { errorText, translator, useI18n, type Key } from './i18n';
 import { toSheet } from './master/table';
 import { localToday } from './sales/common';
@@ -85,7 +85,7 @@ function compareSheet(items: Row[], locale: Locale): Sheet {
 }
 
 /** 把现在筛选出来的列表导出成 Excel。只有老板给了“数据导出”权限的人看得到 */
-export function ExportButton({ name, query }: { name: ExportName; query: string }) {
+export function ExportButton({ name, query, label }: { name: ExportName; query: string; label?: string }) {
   const { t, locale } = useI18n();
   const { message } = App.useApp();
   const allowed = useCan();
@@ -108,6 +108,8 @@ export function ExportButton({ name, query }: { name: ExportName; query: string 
                 ? [sampleSheet(data.items, locale)]
                 : name === 'sales-compare'
                   ? [compareSheet(data.items, locale)]
+                : name === 'claim-lines'
+                  ? claimSheets(data.items, locale)
                 : isOperationExport(name)
                   ? [operationSheet(name, data.items, locale)]
                   : [toSheet(name, data.items, { locale, lookups: lookups!, allowed })];
@@ -125,7 +127,7 @@ export function ExportButton({ name, query }: { name: ExportName; query: string 
   };
   return (
     <Button icon={<DownloadOutlined />} loading={busy} disabled={!lookups} onClick={() => void run()}>
-      {t('export.open')}
+      {label ?? t('export.open')}
     </Button>
   );
 }

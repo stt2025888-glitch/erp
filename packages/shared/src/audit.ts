@@ -41,6 +41,7 @@ export const AUDIT_ACCESS = {
   'trade-documents': ['customs.view', 'customer.viewAll'],
   'letters-of-credit': ['customs.view', 'customer.viewAll'],
   'tax-invoices': ['taxInvoice.view'],
+  'claim-lines': ['refund.view'],
   'refund-claims': ['refund.view'],
   'refund-tracking': ['refund.view'],
   'refund-settings': ['refund.view'],

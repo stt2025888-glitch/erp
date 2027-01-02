@@ -297,6 +297,9 @@ export const PAGES: Record<ResourceKey, PageConfig> = {
         title: 'sec.packing',
         fields: [
           { name: 'qtyPerCarton', kind: 'decimal' },
+          { name: 'cartonLength', kind: 'decimal' },
+          { name: 'cartonWidth', kind: 'decimal' },
+          { name: 'cartonHeight', kind: 'decimal' },
           { name: 'cartonVolume', kind: 'decimal' },
           { name: 'cartonGrossWeight', kind: 'decimal' },
           { name: 'cartonNetWeight', kind: 'decimal' },

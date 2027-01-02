@@ -259,7 +259,7 @@ export function SalesDrawer({
         margin={pending && showing === 'after' ? pending.margin : row.margin}
         base={row.baseCurrencyCode}
       />
-      {!(pending && showing === 'after') && <PackingLine packing={row.packing} lines={row.lines.length} />}
+      {!(pending && showing === 'after') && <PackingLine packing={row.packing} lines={row.lines.length} link={`/container-loading?from=${kind}&id=${row.id}`} />}
     </>
   );
 
@@ -314,7 +314,7 @@ export function SalesDrawer({
           }}
         />
       </Form>
-      {row && !dirty && !changing && <PackingLine packing={row.packing} lines={row.lines.length} />}
+      {row && !dirty && !changing && <PackingLine packing={row.packing} lines={row.lines.length} link={`/container-loading?from=${kind}&id=${row.id}`} />}
       {row?.status === 'DRAFT' && !dirty && <MarginLine margin={row.margin} base={row.baseCurrencyCode} />}
     </>
   ) : (

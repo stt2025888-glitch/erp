@@ -143,10 +143,13 @@ export class ExportsService {
         return this.taxInvoices.list(filters, take);
       case 'refund-tracking':
         if (!can(actor.permissions, 'refund.view')) throw forbidden();
-        return this.refunds.track(filters, take);
+        return this.refunds.track(actor, filters, take);
       case 'refund-claims':
         if (!can(actor.permissions, 'refund.view')) throw forbidden();
         return this.refunds.list(filters, take);
+      case 'claim-lines':
+        if (!can(actor.permissions, 'refund.view')) throw forbidden();
+        return this.refunds.claimLines(filters);
       default:
         return this.master.list(name, actor, filters, take);
     }
