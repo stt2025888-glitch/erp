@@ -66,7 +66,10 @@ export function HomePage() {
           <Deposits />
           <OverduePayables />
           <PurchaseTodo />
+          <PaymentTodo />
+          <ClaimTodo />
           <QualityTodo />
+          <QualityTasks />
           <Drafts />
         </div>
         <div className="home-side">
@@ -191,7 +194,7 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'stock-documents' || e.entity === 'stock-values') return `/stock-documents?open=${e.entityId}`;
   if (e.entity === 'production-orders') return `/production-orders?open=${e.entityId}`;
   if (e.entity === 'purchase-orders') return `/purchase-orders?open=${e.entityId}`;
-  if (['bookings', 'declarations', 'tax-invoices', 'refund-claims'].includes(e.entity) && e.action !== 'EXPORT') return `/${e.entity}?status=all&open=${e.entityId}`;
+  if (['bookings', 'declarations', 'letters-of-credit', 'tax-invoices', 'refund-claims'].includes(e.entity) && e.action !== 'EXPORT') return `/${e.entity}?status=all&open=${e.entityId}`;
   if (e.entity === 'trade-documents') return `/trade-documents?status=all&open=${e.entityId}`;
   if (e.entity === 'refund-settings') return '/refund-tracking';
   if (e.entity === 'purchase-settings') return '/purchase-orders';
@@ -668,6 +671,31 @@ function QualityTodo() {
   );
 }
 
+/** 分给自己、还没做好的整改事项 */
+function QualityTasks() {
+  const { t } = useI18n();
+  const allowed = useCan()('quality.view');
+  const list = useQuery({
+    queryKey: ['quality', 'tasks', 'mine'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/quality/tasks/mine'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('qtask.home')} (${list.data.total})`} to="/quality-cases?status=ACTIONS" />
+      {list.data.items.map((k) => (
+        <Link className="news" key={k.id} to={`/quality-cases?open=${k.caseId}`}>
+          <TitleCell mark title={k.title} sub={`${k.case.code} · ${k.case.title}`} />
+          <span className="push">
+            <DaysLeft date={k.dueDate} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
 /** 草稿不生效就算不出用料,所以提醒能改 BOM 的人 */
 /** 等审批的采购单,和过了交期还没收齐的 */
 function PurchaseTodo() {
@@ -692,6 +720,60 @@ function PurchaseTodo() {
         {data.items.map((r) => (
           <Link className="news" key={r.id} to={`/purchase-orders?open=${r.id}`}>
             <TitleCell mark title={r.supplierName} sub={`${r.code} · ${status === 'LATE' ? r.deliveryDate : `${grouped(r.total)} ${r.currencyCode}`}`} />
+          </Link>
+        ))}
+      </section>
+    );
+  });
+}
+
+/** 等我批准的付款申请,和批准了等付款的 */
+function PaymentTodo() {
+  const { t } = useI18n();
+  const can = useCan();
+  const kinds = [...(can('payment.approve') ? ['PENDING'] : []), ...(can('payment.edit') && can('payment.request') ? ['APPROVED'] : [])];
+  const lists = useQueries({
+    queries: kinds.map((status) => ({
+      queryKey: ['list', '/finance/requests', 'home', status],
+      queryFn: () => api<{ items: Row[]; total: number }>('GET', `/finance/requests?status=${status}&pageSize=3`),
+    })),
+  });
+  return kinds.map((status, i) => {
+    const data = lists[i]?.data;
+    if (!data?.total) return null;
+    return (
+      <section className="panel panel-pad" key={status}>
+        <Head title={`${t(status === 'PENDING' ? 'payreq.homeApprove' : 'payreq.homePay')} (${data.total})`} to={`/payment-requests?status=${status}`} />
+        {data.items.map((r) => (
+          <Link className="news" key={r.id} to={`/payment-requests?open=${r.id}`}>
+            <TitleCell mark title={r.payeeName} sub={`${r.code} · ${grouped(r.amount)} ${r.currencyCode}${r.payBy ? ` · ${r.payBy}` : ''}`} />
+          </Link>
+        ))}
+      </section>
+    );
+  });
+}
+
+/** 报销:等我批准的,和自己被退回的 */
+function ClaimTodo() {
+  const { t } = useI18n();
+  const can = useCan();
+  const kinds = [...(can('claim.approve') ? (['PENDING'] as const) : []), ...(can('claim.edit') ? (['RETURNED'] as const) : [])];
+  const lists = useQueries({
+    queries: kinds.map((status) => ({
+      queryKey: ['list', '/finance/claims', 'home', status],
+      queryFn: () => api<{ items: Row[]; total: number }>('GET', `/finance/claims?status=${status}${status === 'RETURNED' ? '&mine=true' : ''}&pageSize=3`),
+    })),
+  });
+  return kinds.map((status, i) => {
+    const data = lists[i]?.data;
+    if (!data?.total) return null;
+    return (
+      <section className="panel panel-pad" key={status}>
+        <Head title={`${t(status === 'PENDING' ? 'bx.homeApprove' : 'bx.homeReturned')} (${data.total})`} to={`/expense-claims?status=${status}`} />
+        {data.items.map((r) => (
+          <Link className="news" key={r.id} to={`/expense-claims?open=${r.id}`}>
+            <TitleCell mark title={`${r.personName} ${grouped(r.amount)} ${r.currencyCode}`} sub={status === 'RETURNED' ? `${r.code} · ${r.reason}` : `${r.code} · ${r.items.join('，')}`} />
           </Link>
         ))}
       </section>
@@ -779,6 +861,9 @@ function CustomsTodo() {
       ['declare', work?.declare, '/shipments?status=SHIPPED'],
       ['late', work?.late, '/trade-documents?status=LATE'],
       ['send', work?.send, '/trade-documents?status=SEND'],
+      ['lcShip', work?.lcShip, '/letters-of-credit?status=SHIP'],
+      ['lcPresent', work?.lcPresent, '/letters-of-credit?status=PRESENT'],
+      ['lcPay', work?.lcPay, '/letters-of-credit?status=PAY'],
       ['urgent', refunds?.urgent, '/refund-tracking'],
       ['ready', ready, '/refund-tracking?status=READY'],
       ['noInvoice', refunds?.noInvoice, '/refund-tracking?status=NO_INVOICE'],

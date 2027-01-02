@@ -3,12 +3,14 @@ import { can, CASH_PERMISSIONS, EXPORT_MAX, EXPORTS, type ExportName } from '@er
 import { z } from 'zod';
 import { writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { CreditsService } from '../customs/credits.js';
 import { DeclarationsService } from '../customs/declarations.js';
 import { RefundsService } from '../customs/refunds.js';
 import { TaxInvoicesService } from '../customs/tax-invoices.js';
 import { Db } from '../db.js';
 import { AppError, forbidden, notFound, parse } from '../errors.js';
 import { MasterService } from '../master/master.service.js';
+import { QualityService } from '../quality/quality.js';
 import { ReceiptsService } from '../sales/receipts.js';
 import { InquiriesService } from '../sales/inquiries.js';
 import { SalesService } from '../sales/sales.js';
@@ -18,9 +20,11 @@ import { ExpensesService } from '../finance/expenses.js';
 import { PaymentsService } from '../finance/payments.js';
 import { CashService } from '../finance/cash.js';
 import { ProfitService } from '../finance/profit.js';
+import { SupplierPerformanceService } from '../purchase/performance.js';
 import { PurchaseService } from '../purchase/purchase.js';
 import { ShippingService } from '../shipping/shipping.js';
 import { StockAgingService } from '../stock/aging.js';
+import { StockReportService } from '../stock/report.js';
 import { StockService } from '../stock/stock.js';
 
 // 把列表导出到 Excel:筛选条件和列表一样,只是不分页。每次都留下记录。规则见 docs/access.md
@@ -38,16 +42,20 @@ export class ExportsService {
     private readonly samples: SamplesService,
     private readonly stock: StockService,
     private readonly aging: StockAgingService,
+    private readonly report: StockReportService,
     private readonly purchase: PurchaseService,
+    private readonly performance: SupplierPerformanceService,
     private readonly shipping: ShippingService,
     private readonly payments: PaymentsService,
     private readonly expenses: ExpensesService,
     private readonly profit: ProfitService,
     private readonly cash: CashService,
     private readonly declarations: DeclarationsService,
+    private readonly credits: CreditsService,
     private readonly taxInvoices: TaxInvoicesService,
     private readonly refunds: RefundsService,
     private readonly stats: SalesStatsService,
+    private readonly quality: QualityService,
   ) {}
 
   async run(actor: Actor, what: string, body: unknown) {
@@ -109,9 +117,15 @@ export class ExportsService {
       case 'stock-aging':
         if (!can(actor.permissions, 'stock.view')) throw forbidden();
         return this.aging.list(actor, filters, take);
+      case 'stock-report':
+        if (!can(actor.permissions, 'stock.view')) throw forbidden();
+        return this.report.list(actor, filters, take);
       case 'purchase-orders':
         if (!can(actor.permissions, 'purchase.view')) throw forbidden();
         return this.purchase.list(filters, take);
+      case 'supplier-performance':
+        if (!can(actor.permissions, 'purchase.view')) throw forbidden();
+        return this.performance.list(filters, take);
       case 'shipments':
         if (!can(actor.permissions, 'shipment.view')) throw forbidden();
         return this.shipping.list(actor, filters, take);
@@ -133,15 +147,24 @@ export class ExportsService {
       case 'declarations':
         if (!can(actor.permissions, 'customs.view')) throw forbidden();
         return this.declarations.list(actor, filters, take);
+      case 'letters-of-credit':
+        if (!can(actor.permissions, 'customs.view')) throw forbidden();
+        return this.credits.list(actor, filters, take);
       case 'tax-invoices':
         if (!can(actor.permissions, 'taxInvoice.view')) throw forbidden();
         return this.taxInvoices.list(filters, take);
       case 'refund-tracking':
         if (!can(actor.permissions, 'refund.view')) throw forbidden();
-        return this.refunds.track(filters, take);
+        return this.refunds.track(actor, filters, take);
       case 'refund-claims':
         if (!can(actor.permissions, 'refund.view')) throw forbidden();
         return this.refunds.list(filters, take);
+      case 'quality-cases':
+        if (!can(actor.permissions, 'quality.view')) throw forbidden();
+        return this.quality.list(actor, filters, take);
+      case 'claim-lines':
+        if (!can(actor.permissions, 'refund.view')) throw forbidden();
+        return this.refunds.claimLines(filters);
       default:
         return this.master.list(name, actor, filters, take);
     }

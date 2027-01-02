@@ -16,10 +16,11 @@ import { DateItem, localToday } from '../sales/common';
 const TONES: Record<string, string> = {
   DRAFT: 'draft', BOOKED: 'on', DECLARED: 'wait', RELEASED: 'on', VOID: 'off',
   SUBMITTED: 'wait', APPROVED: 'wait', REFUNDED: 'on', VALID: 'on',
+  ACTIVE: 'on', CLOSED: 'done', PRESENTED: 'wait', ACCEPTED: 'done', PAID: 'on', REFUSED: 'off',
   TODO: 'draft', DOING: 'wait', GOT: 'done', SENT: 'on', SKIP: 'off',
   NONE: 'off', WAITING: 'draft', NO_RATE: 'wait', NO_INVOICE: 'wait', READY: 'done', CLAIMED: 'wait', DONE: 'on',
 };
-export function StateTag({ of, value }: { of: 'booking' | 'declaration' | 'doc' | 'claim' | 'refund'; value: string }) {
+export function StateTag({ of, value }: { of: 'booking' | 'declaration' | 'doc' | 'claim' | 'refund' | 'lc' | 'presentation'; value: string }) {
   const { t } = useI18n();
   return <span className={`status ${TONES[value] ?? 'draft'}`}>{t(`${of}.status.${value}` as Key)}</span>;
 }

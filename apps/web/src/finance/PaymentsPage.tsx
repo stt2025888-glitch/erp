@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LockOutlined } from '@ant-design/icons';
+import { CarryOutOutlined, LockOutlined } from '@ant-design/icons';
 import { Alert, Button, Drawer, Form, Input, Modal, Result, Skeleton, Table } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -32,9 +32,14 @@ export function PaymentsPage() {
         filters={(tools) => <DateRange {...tools} />}
         tools={() =>
           can('period.lock') && (
-            <Button icon={<LockOutlined />} onClick={() => setLocking(true)}>
-              {t('period.button')}
-            </Button>
+            <>
+              <Link to="/month-check">
+                <Button icon={<CarryOutOutlined />}>{t('month-check')}</Button>
+              </Link>
+              <Button icon={<LockOutlined />} onClick={() => setLocking(true)}>
+                {t('period.button')}
+              </Button>
+            </>
           )
         }
         columns={() => [
@@ -151,7 +156,7 @@ function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 /** 锁账:这天和以前的出入库、付款和费用都不能再录 */
-function PeriodModal({ onClose }: { onClose: () => void }) {
+export function PeriodModal({ suggest, onClose }: { /** 先填好这一天 */ suggest?: string; onClose: () => void }) {
   const { t } = useI18n();
   const [form] = Form.useForm();
   const { submit, busy, failure, clearErrors } = useSubmit(form);
@@ -173,7 +178,7 @@ function PeriodModal({ onClose }: { onClose: () => void }) {
         <Form
           form={form}
           layout="vertical"
-          initialValues={found.data}
+          initialValues={{ ...found.data, ...(suggest && { lockedThrough: suggest }) }}
           onValuesChange={clearErrors}
           onFinish={async (v: Row) => {
             if (await submit(null, v, () => api('PATCH', '/finance/period', { ...v, version: found.data!.version }))) onClose();

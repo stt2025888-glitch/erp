@@ -7,6 +7,8 @@
   --blue: #1a5fb4;
   --brass: #d29a3a;
   --red: #c8372d;
+  /* 装柜图:每种货一个颜色,顺序固定(相邻的色弱也分得开) */
+  --sku-1: #257de0; --sku-2: #f47230; --sku-3: #00b894; --sku-4: #f2a600; --sku-5: #ee7fac; --sku-6: #008a17; --sku-7: #6a4ce2; --sku-8: #ec4647; --sku-more: #a3b0be;
   --card-shadow: 0 1px 2px rgba(11, 36, 64, 0.05), 0 4px 16px rgba(11, 36, 64, 0.04);
 }
 html, body, #root { height: 100%; margin: 0; }
@@ -179,6 +181,36 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .inline-list > span { display: inline-flex; align-items: center; gap: 4px; }
 .line-title { margin: 0 0 12px; }
 .line-title .code-chip { margin-left: 8px; }
+.tax-match { display: grid; gap: 4px; min-width: 240px; }
+.sku { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; color: var(--ink); font-size: 10px; font-style: normal; }
+.containers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
+.containers > button { position: relative; display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--card-shadow); color: var(--soft); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.containers > button b { color: var(--ink); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.containers > button[aria-checked='true'] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.containers > button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.containers > button:disabled { cursor: default; opacity: 0.6; }
+.containers em { position: absolute; top: 12px; right: 12px; font-style: normal; }
+.loading-goods .ant-table-tbody > tr > td { vertical-align: middle; }
+.loads-view h2 { margin: 18px 0 12px; font-size: 16px; font-weight: 600; }
+.load-facts { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 12px 0 0; color: var(--soft); }
+.load-facts b { color: var(--ink); font-weight: 600; }
+.load-picture { display: block; width: 100%; max-height: 440px; margin-top: 8px; }
+.load-picture .wall { fill: #f3f6fa; stroke: #c6d2df; stroke-width: 12; }
+.load-picture .frame { fill: none; stroke: #8fa3b8; stroke-width: 12; stroke-dasharray: 60 50; pointer-events: none; }
+.load-picture text { fill: var(--soft); }
+.load-block polygon { stroke: #fff; stroke-width: 16; stroke-linejoin: round; }
+.load-block .dim { fill: rgba(11, 36, 64, 0.12); }
+.load-block .dark { fill: rgba(11, 36, 64, 0.26); }
+.load-block path { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 9; }
+.load-block:hover path { stroke: #fff; stroke-width: 16; }
+.gantt-cut { position: absolute; top: 50%; width: 9px; height: 9px; margin: -5px 0 0 -5px; transform: rotate(45deg); border: 1px solid #fff; background: var(--ink); }
+.gantt-cut.late { background: var(--red); }
+@media (max-width: 760px) { .containers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lc-issues { margin: 0; padding-left: 18px; }
+.lc-issues .error { color: var(--red); }
+.lc-pre { white-space: pre-line; }
+.lc-docs { display: grid; gap: 8px; justify-items: start; }
+.lc-docs > div { display: grid; grid-template-columns: 190px 130px minmax(0, 1fr) 32px; gap: 8px; width: 100%; }
 .customs-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .customs-cards p { margin: 0 0 10px; }
 .customs-cards .ant-btn { margin-bottom: 14px; }
@@ -341,6 +373,15 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .case-go small { min-width: 38px; text-align: center; }
 
 /* 看板 */
+/* 验货:一项检查或一种缺陷一行,手机上换行 */
+.qc-row { display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(150px, 1.4fr) 32px; gap: 0 12px; align-items: start; }
+.qc-row.defect { grid-template-columns: minmax(150px, 1fr) auto 84px minmax(130px, 1.2fr) 32px; }
+.qc-row .ant-form-item { margin-bottom: 12px; }
+.qc-row .ant-input-number { width: 100%; }
+.qc-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.qc-photos figure { margin: 0; break-inside: avoid; }
+.qc-photos img { display: block; width: 100%; height: 62mm; object-fit: contain; background: #f4f7fa; }
+.qc-photos figcaption { color: #5b6b7c; font-size: 11px; text-align: center; }
 /* 分类和筛选排成一行,下面接着是看板,都在同一张白卡里 */
 .board-tools { display: flex; flex-direction: column; min-height: calc(100vh - 176px); }
 .board-tools .case-tabs { gap: 6px; padding: 14px 16px 0; border: 0; }
@@ -371,6 +412,41 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .is-CLOSED .board-card { padding: 11px 18px; border: 0; border-bottom: 1px solid #edf1f6; border-radius: 0; background: none; }
 .is-CLOSED .board-card:hover { background: #fff; box-shadow: none; }
 .is-CLOSED .board-card > b { margin: 0; font-size: 14px; font-weight: 500; }
+
+/* 追溯:一次发货一块,下面是批次和退货 */
+.case-trace-card small { color: var(--soft); font-size: 13px; }
+.case-trace-card h3 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; }
+.case-trace-repeat { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: #fbf0dc; }
+.case-trace-repeat a { color: #96660f; }
+.case-trace-item { display: grid; gap: 6px; justify-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.case-trace-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.case-trace-batch { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 2px 8px; box-sizing: border-box; width: 100%; padding: 7px 11px; border-radius: 8px; background: #f6f9fd; overflow-wrap: anywhere; }
+.case-trace-batch.hit { background: #fbf0dc; }
+.case-trace-batch small { grid-column: 1 / -1; }
+.case-trace-batch em { color: #96660f; font-size: 12.5px; font-style: normal; }
+
+/* 回复要核对 */
+.reply-check { margin-bottom: 12px; }
+
+/* 整改事项 */
+.quality-tasks .task-row { grid-template-columns: 2fr 1.2fr 1fr auto; }
+.quality-tasks .card-head .num { color: var(--soft); font-size: 13px; }
+@media (max-width: 720px) {
+  .quality-tasks .task-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 处理报告 */
+.sheet .report-title { margin-top: 18px; font-size: 15px; font-weight: 600; }
+.quality-report .report-part { margin-top: 14px; font-size: 13px; line-height: 1.65; }
+.quality-report section > h3 { margin-bottom: 4px; break-after: avoid; }
+.report-photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+.report-photos img { width: 100%; height: 42mm; object-fit: contain; border: 1px solid #dde4ec; break-inside: avoid; }
+.translate-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 20px; padding: 14px 0; border-top: 1px solid var(--line); }
+.translate-row p { margin: 4px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.translate-row .ant-form-item { margin-bottom: 8px; }
+@media (max-width: 720px) {
+  .translate-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
 
 /* 登记:左边哪一批货,右边什么问题,一屏填完 */
 .case-form { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 0 16px; }
@@ -572,6 +648,9 @@ small.rate-stale { color: #96660f; }
 }
 /* 手机:模块栏移到底部 */
 @media (max-width: 720px) {
+  .qc-row, .qc-row.defect { grid-template-columns: minmax(0, 1fr) 32px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .qc-row > .ant-form-item:not(:first-child) { grid-column: 1 / -1; grid-row: auto; }
+  .qc-row > .ant-btn { grid-column: 2; grid-row: 1; }
   .customs-cards { grid-template-columns: minmax(0, 1fr); }
   .fee-row, .fee-row.rated { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
   .money { grid-template-columns: 1fr; }
@@ -768,6 +847,8 @@ small.late { color: #b0452f; }
 .gantt-today { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--soft); opacity: 0.6; }
 .gantt-due { position: absolute; top: 4px; bottom: 4px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--ink); }
 .gantt-due.late { background: var(--red); }
+.two-legend i.plan { margin-left: 12px; background: #a9c5e6; }
+.two-legend i.cut { width: 8px; height: 8px; margin: 0 3px 0 14px; border-radius: 0; transform: rotate(45deg); background: var(--ink); }
 .two-legend i.due { width: 2px; height: 12px; margin-left: 12px; border-radius: 2px; background: var(--ink); vertical-align: -2px; }
 .chip-button { border: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
 .chip-button:hover { box-shadow: 0 0 0 1px var(--blue); }
@@ -875,6 +956,39 @@ small.late { color: #b0452f; }
 .blank-line { height: 20px; border-bottom: 1px solid #8494a4; }
 .sheet table.boxed th, .sheet table.boxed td { border: 1px solid #b9c5d2; }
 
+/* 计件工资 */
+.wage-row { display: grid; grid-template-columns: 1fr 130px 1.6fr 32px; gap: 8px; margin-bottom: 8px; }
+.wage-row .ant-form-item { margin: 0; }
+.wage-row .ant-input-number { width: 100%; }
+.wage-extra { display: flex; justify-content: space-between; margin: 8px 8px 0; }
+.sheet .slip { margin-top: 16px; padding-top: 6px; border-top: 1px dashed #8494a4; }
+.sheet .slip h3 { text-transform: none; font-size: 12px; color: inherit; }
+.sheet .slip table { margin: 4px 0; }
+.sheet .slip td { padding: 4px 8px; }
+@media (max-width: 640px) { .wage-row { grid-template-columns: 1fr 110px 32px; } .wage-row > :nth-child(3) { grid-column: 1 / 3; grid-row: 2; } }
+
+/* 月结检查 */
+.month-check > div { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.month-check > div:last-child { border: 0; }
+.month-check .count { justify-self: center; font-size: 20px; color: #b0452f; }
+.month-check .ok .count { font-size: 16px; color: #1c7a51; }
+.month-check .what { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.month-check small { color: var(--soft); }
+
+/* 采购价走势 */
+.price-chart { display: block; width: 100%; max-height: 240px; margin-bottom: 12px; }
+.price-chart .grid { stroke: var(--line); }
+.price-chart text { font-size: 11px; fill: var(--soft); font-variant-numeric: tabular-nums; }
+.price-chart text.strong { font-size: 12px; font-weight: 600; fill: var(--ink); }
+.price-chart polyline { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; }
+.price-chart circle { fill: var(--blue); stroke: #fff; stroke-width: 2; }
+.price-chart .quote circle { fill: #fff; stroke: var(--blue); }
+.price-chart circle.hit { fill: transparent; stroke: none; }
+.price-chart g:hover > circle:not(.hit) { r: 6; }
+
+/* 签字的一行 */
+.sheet .sign-row { margin-top: 18mm; }
+.sheet .sign-row td { width: 25%; border: 0; padding-bottom: 12mm; }
 /* 客户协议价 */
 .ant-btn.last-price.rate-stale { color: #96660f; }
 .agreed-head { display: grid; grid-template-columns: 1.2fr 1fr 1fr 2fr; gap: 0 12px; }

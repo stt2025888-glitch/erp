@@ -98,7 +98,7 @@ export function missingForSubmit(kind: SalesKind, v: SalesInput) {
 
 /** 能放附件的单据 */
 export const SALES_FILE_KINDS = [
-  'quotations', 'orders', 'inquiries', 'samples', 'purchase-orders', 'shipments', 'customer-returns', 'payments', 'expenses',
+  'quotations', 'orders', 'inquiries', 'samples', 'purchase-orders', 'shipments', 'customer-returns', 'payments', 'expenses', 'inspections', 'expense-claims',
 ] as const;
 export type SalesFileKind = (typeof SALES_FILE_KINDS)[number];
 /** 单据的附件:图片、PDF、Excel(xlsx)和 Word(docx)。每个最多 10 MB */

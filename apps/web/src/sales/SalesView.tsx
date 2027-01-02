@@ -1,4 +1,5 @@
 import { Table } from 'antd';
+import { Link } from 'react-router';
 import type { SalesKind } from '@erp/shared';
 import type { Row } from '../api';
 import { countryName } from '../countries';
@@ -194,7 +195,8 @@ export function container(volume: string, weight: string) {
   return { type: fit[0], count: Math.max(1, Math.ceil(share)), percent: Math.max(1, Math.round(share * 100)), small: Number(volume) < 15 && Number(weight) < 10_000 };
 }
 
-export function PackingLine({ packing, lines }: { packing?: Row; lines: number }) {
+/** link 是装柜计算的网址 */
+export function PackingLine({ packing, lines, link }: { packing?: Row; lines: number; link?: string }) {
   const { t } = useI18n();
   if (!packing || packing.missing === lines) return null;
   const { small, ...box } = container(packing.volume, packing.grossWeight);
@@ -211,6 +213,7 @@ export function PackingLine({ packing, lines }: { packing?: Row; lines: number }
       </b>
       {Number(packing.volume) > 0 && <span className="muted">{t(box.count > 1 ? 'sales.containers' : small ? 'sales.lcl' : 'sales.container', box)}</span>}
       {packing.missing > 0 && <span className="muted">{t('sales.packingMissing', { n: packing.missing })}</span>}
+      {link && <Link to={link}>{t('container-loading')}</Link>}
     </div>
   );
 }

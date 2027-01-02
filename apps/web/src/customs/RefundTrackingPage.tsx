@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Form, Modal, Radio, Skeleton } from 'antd';
+import { Button, Form, Modal, Radio, Skeleton, Tooltip } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router';
@@ -20,6 +20,7 @@ export function RefundTrackingPage() {
   const can = useCan();
   const canEdit = can('refund.edit');
   const seesDeclarations = can('customs.view');
+  const margin = can('sales.margin');
   const base = useMe().data!.company.baseCurrencyCode;
   const [setting, setSetting] = useState(false);
   return (
@@ -70,6 +71,23 @@ export function RefundTrackingPage() {
             // 申报期限也是收汇期限,快到了还没收齐才标红
             render: (_, r) => r.collected !== null && <span className={`num${r.claimBy && r.collected !== '100' && dayjs(r.claimBy).diff(dayjs(), 'day') < 90 ? ' qty-out' : ''}`}>{`${r.collected}%`}</span>,
           },
+          ...(margin
+            ? [
+                {
+                  title: <Tooltip title={t('exchange.hint')}>{t('exchange.each')}</Tooltip>,
+                  align: 'right' as const,
+                  render: (_: unknown, r: Row) =>
+                    r.exchange && (
+                      <Tooltip title={t('exchange.how', { bought: grouped(r.exchange.bought), fee: grouped(r.exchange.fee), refund: grouped(r.exchange.refund), fob: `${grouped(r.fob)} ${r.currencyCode}` })}>
+                        <span className={`num${r.exchange.loss ? ' negative' : ''}`}>
+                          {r.exchange.each}
+                          <small className="block muted">{t('exchange.atRate', { rate: r.exchange.rate })}</small>
+                        </span>
+                      </Tooltip>
+                    ),
+                },
+              ]
+            : []),
           { title: t('refund.claimBy'), width: 130, render: (_, r) => (['NO_RATE', 'NO_INVOICE', 'READY'].includes(r.state) ? <DaysLeft date={r.claimBy} /> : <span className="num muted nowrap">{r.claimBy}</span>) },
           { title: t('ui.status'), width: 170, render: (_, r) => <TitleCell title={<StateTag of="refund" value={r.state} />} sub={r.claims.join(', ') || r.refundNote} /> },
           {

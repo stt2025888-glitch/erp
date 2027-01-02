@@ -103,6 +103,25 @@ interface MoveLine {
   remark: string;
 }
 
+/** 一个批次合不合格。这里和验货单都用它 */
+export async function judgeBatch(tx: Tx, actor: Actor, { productId, batchNo }: { productId: string; batchNo: string }, status: 'PASSED' | 'REJECTED', note: string, version?: number) {
+  await lockStock(tx, [productId]);
+  const key = { productId_batchNo: { productId, batchNo } };
+  const batch = await tx.stockBatch.findUnique({ where: key, include: { product: { select: { code: true } } } });
+  if (!batch) return null;
+  if (version !== undefined && batch.version !== version) throw conflict();
+  if (status === 'REJECTED' && !note) throw fieldError('note', 'required');
+  const row = await tx.stockBatch.update({ where: key, data: { status, note, version: { increment: 1 } } });
+  await writeAudit(tx, actor, {
+    entity: 'stock-batches',
+    entityId: `${productId}|${batchNo}`,
+    label: `${batch.product.code} ${batchNo}`,
+    action: 'UPDATE',
+    changes: { batchStatus: [batch.status, status], ...(note && { note: [batch.note, note] }) },
+  });
+  return row;
+}
+
 @Injectable()
 export class StockService {
   constructor(private readonly db: Db) {}
@@ -434,20 +453,8 @@ export class StockService {
     const { productId, batchNo, version, status, note } = parse(inspectSchema, body);
     if (!can(actor.permissions, 'stock.edit') && !can(actor.permissions, 'purchase.edit')) throw forbidden();
     return this.db.$transaction(async (tx) => {
-      await lockStock(tx, [productId]);
-      const key = { productId_batchNo: { productId, batchNo } };
-      const batch = await tx.stockBatch.findUnique({ where: key, include: { product: { select: { code: true } } } });
-      if (!batch) throw notFound();
-      if (batch.version !== version) throw conflict();
-      if (status === 'REJECTED' && !note) throw fieldError('note', 'required');
-      const row = await tx.stockBatch.update({ where: key, data: { status, note, version: { increment: 1 } } });
-      await writeAudit(tx, actor, {
-        entity: 'stock-batches',
-        entityId: `${productId}|${batchNo}`,
-        label: `${batch.product.code} ${batchNo}`,
-        action: 'UPDATE',
-        changes: { batchStatus: [batch.status, status], ...(note && { note: [batch.note, note] }) },
-      });
+      const row = await judgeBatch(tx, actor, { productId, batchNo }, status, note, version);
+      if (!row) throw notFound();
       return { ...row, date: dayOf(row.date) };
     });
   }

@@ -220,6 +220,41 @@ describe('报关单', () => {
   });
 });
 
+describe('装柜资料和船期一览', () => {
+  it('发货单的箱数、毛重以单子上的为准,外箱尺寸从产品带;体积空着时按尺寸算', async () => {
+    const p = await goods({ qtyPerCarton: '10', cartonLength: '60', cartonWidth: '40', cartonHeight: '50', cartonVolume: null, cartonGrossWeight: '9', cartonNetWeight: null });
+    expect(p.cartonVolume).toBe('0.12');
+    expect(await failed(ctx.boss.post('/master/products', { ...p, id: randomUUID(), code: '', cartonLength: '0' }))).toEqual({ path: 'cartonLength', code: 'positive' });
+    const s = await shipmentOf(await buyerOf(), [[p.id, '95', '10']]);
+    expect(await ok(clerk.get(`/container-loading/shipments/${s.id}`))).toMatchObject({ code: s.code, lines: [{ productId: p.id, cartons: 10, length: '60', width: '40', height: '50', weight: '5.7', volume: '0.12' }] });
+    expect(await ok(ctx.boss.get(`/container-loading/orders/${s.lines[0].orderId}`))).toMatchObject({ lines: [{ cartons: 10, weight: '9' }] });
+    expect((await keeper.get(`/container-loading/orders/${s.lines[0].orderId}`)).status).toBe(403);
+    expect((await ctx.boss.get(`/container-loading/boms/${s.id}`)).status).toBe(422);
+    const sales = await ctx.as('SALES');
+    expect((await sales.get(`/container-loading/orders/${s.lines[0].orderId}`)).status).toBe(404);
+  });
+
+  it('船期:开船、到港或整段在路上的都列出来,没有开船日期的单独数', async () => {
+    const p = await goods();
+    const at = (n: number) => new Date(Date.parse('2031-03-05') + n * 86_400_000).toISOString().slice(0, 10); // 星期三
+    const dates: [string | null, string | null][] = [[at(0), at(20)], [at(-30), at(1)], [at(-40), at(90)], [at(-40), at(-12)], [at(60), at(80)]];
+    const made: Json[] = [];
+    const buyer = await buyerOf();
+    for (const [etd, eta] of dates) {
+      const s = await shipmentOf(buyer, [[p.id, '10', '10']]);
+      made.push(await ok(clerk.patch(`/shipments/${s.id}/logistics`, { version: s.version, etd, eta })));
+    }
+    const none = (await ok(clerk.get('/sailings?today=2031-03-05&weeks=8'))).undated;
+    await shipmentOf(buyer, [[p.id, '10', '10']]);
+    const found = await ok(clerk.get('/sailings?today=2031-03-05&weeks=8'));
+    expect(found).toMatchObject({ from: '2031-02-24', weeks: 8, undated: none + 1, more: false });
+    expect(found.items.map((i: Json) => i.code).sort()).toEqual([made[0], made[1], made[2]].map((s) => s!.code).sort());
+    const sales = await ctx.as('SALES');
+    expect((await ok(sales.get('/sailings?today=2031-03-05&weeks=8'))).items).toEqual([]);
+    expect((await keeper.get('/sailings')).status).toBe(403);
+  });
+});
+
 describe('单证跟踪', () => {
   it('通知仓库就有清单,按开船日算期限;交齐以后发货单记交单日期', async () => {
     const buyer = await buyerOf();
@@ -286,6 +321,34 @@ describe('进项发票', () => {
     expect((await buyer.get(`/tax-invoices/${again.id}`)).status).toBe(200);
     expect((await invoice(vendor, [line], {}, buyer)).status).toBe(403);
   });
+
+  it('导入前对一遍:录过没有、哪家供应商、每行是哪张采购单的货', async () => {
+    const [vendor, rival, p] = [await ctx.boss.make('suppliers', { ...supplier(), taxNo: '91330000TEST88888X' }), await ctx.boss.make('suppliers', supplier()), await goods()];
+    const [first, second] = [await buy(vendor, p.id, '100', '11.3'), await buy(vendor, p.id, '50', '11.3')];
+    const name = first.lines[0].nameZh;
+    const line = { nameZh: `*金属制品*${name}`, spec: '', quantity: '100', amount: '1000', tax: '130' };
+    const entry = (invoiceNo: string, lines: Json[], extra: Json = {}) => ({ invoiceNo, kind: 'SPECIAL', date: today, sellerName: 'x', sellerTaxNo: '', lines, ...extra });
+    const match = (invoices: Json[], client = finance) => client.post('/tax-invoices/match', { invoices });
+    const old = await ok(invoice(rival, [{ productId: p.id, quantity: '1', amount: '10' }]));
+    const found = (await ok(
+      match([
+        entry(old.invoiceNo, [line], { sellerName: rival.name }),
+        entry('26000000000000008801', [line], { sellerTaxNo: ' 91330000test88888x ' }),
+        // 第一张采购单已经配完,剩下的配第二张;超过没开票数量的不配
+        entry('26000000000000008802', [{ ...line, quantity: '30', amount: '400', tax: '52' }, { ...line, quantity: '30', amount: '300', tax: '39' }], { sellerName: ` ${vendor.name} ` }),
+        entry('26000000000000008803', [line], { sellerName: '没登记过的厂' }),
+        entry('26000000000000008804', [{ ...line, nameZh: '运费', quantity: null }], { supplierId: vendor.id }),
+      ]),
+    )) as unknown as Json[];
+    expect(found[0]).toMatchObject({ recordedId: old.id });
+    expect(found[1]).toMatchObject({ recordedId: null, supplier: { id: vendor.id }, lines: [{ purchaseLineId: first.lines[0].id, productId: p.id, orderCode: first.code, sure: true, samePrice: true }] });
+    expect(found[2]!.supplier.id).toBe(vendor.id);
+    expect(found[2]!.lines[0]).toMatchObject({ purchaseLineId: second.lines[0].id, sure: false, samePrice: false });
+    expect(found[2]!.lines[1]).toBeNull();
+    expect(found[3]).toMatchObject({ supplier: null, lines: [null] });
+    expect(found[4]).toMatchObject({ supplier: { id: vendor.id }, lines: [null] });
+    expect((await match([entry('26000000000000008805', [line])], await ctx.as('PURCHASE'))).status).toBe(403);
+  });
 });
 
 describe('出口退税', () => {
@@ -332,9 +395,39 @@ describe('出口退税', () => {
     expect(twice.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(await tracked(d1.code)).toMatchObject({ state: 'DONE', refunded: '4.33' });
     expect(await tracked(d2.code)).toMatchObject({ state: 'CLAIMED', claimed: '8.67' });
+    // 申报明细:同一个关联号的出口和进货对应
+    const lines = (client: Client) => client.post('/exports/claim-lines', { query: { claimId: one.id } });
+    expect((await ok(lines(ctx.boss))).items).toMatchObject([
+      { side: 'OUT', linkNo: '0001', declarationNo: r1.declarationNo, itemNo: 1, quantity: '10', currencyCode: 'USD', fob: '100', fobBase: '700', refundRate: '13' },
+      { side: 'IN', linkNo: '0001', invoiceNo: inv.invoiceNo, supplierName: vendor.name, quantity: '10', base: '33.33', amount: '4.33' },
+    ]);
+    expect((await lines(clerk)).status).toBe(403);
     // 作废草稿以后可以重新申报
     await ok(claimAct(two, 'VOID', { note: '重做' }));
     expect(await tracked(d2.code)).toMatchObject({ state: 'READY' });
+  });
+
+  it('换汇成本:含税采购加国内费用减退税,除以离岸价;运费不算;没有看利润权限的人看不到', async () => {
+    const [vendor, p] = [await ctx.boss.make('suppliers', supplier()), await goods()];
+    const po = await buy(vendor, p.id, '100', '56.5');
+    const s = await shipmentOf(await buyerOf(), [[p.id, '100', '10']]);
+    const half = () => [{ id: randomUUID(), shipmentLineId: s.lines[0].id, hsCode: HS, nameZh: '不锈钢保温杯', quantity: '50' }];
+    const [d] = [await ok(release(await ok(declare(s, half()))))];
+    await ok(declare(s, half()));
+    const fee = (type: string, amount: string) => ok(finance.post('/finance/expenses', { id: randomUUID(), date: today, type, payeeName: '示例货代', currencyCode: 'CNY', amount, shipmentId: s.id }));
+    await fee('FREIGHT', '9999');
+    await fee('CUSTOMS', '200');
+    const row = async (client: Client) => (await ok(client.get(`/refund-claims/tracking?status=all&q=${d.code}`))).items[0];
+    expect((await row(ctx.boss)).exchange).toBeNull(); // 发票没到
+    const inv = await ok(invoice(vendor, [{ purchaseLineId: po.lines[0].id, productId: p.id, quantity: '100', amount: '5000' }]));
+    // (5650 ÷ 2 + 200 ÷ 2 - 325) ÷ 500 = 5.2
+    const expected = { bought: '2825', fee: '100', refund: '325', each: '5.2', rate: '7', loss: false };
+    expect((await row(ctx.boss)).exchange).toEqual(expected);
+    // 申报以后还是一样
+    await ok(claim([{ declarationLineId: d.lines[0].id, invoiceLineId: inv.lines[0].id, quantity: '50' }]));
+    expect((await row(ctx.boss)).exchange).toEqual(expected);
+    await ctx.db.role.create({ data: { id: randomUUID(), code: 'REFUND_ONLY', nameZh: '只管退税', nameEn: 'Refund only', permissions: ['refund.view', 'customer.view', 'customer.viewAll'] } });
+    expect(await row(await ctx.as('REFUND_ONLY'))).not.toHaveProperty('exchange');
   });
 
   it('退税率按出口日期和最长的编码找;低于发票税率的差额算成本;小规模发票从低', async () => {

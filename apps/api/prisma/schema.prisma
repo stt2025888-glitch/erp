@@ -35,6 +35,7 @@ model User {
   department         Department?      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   logins             LoginLog[]
   qualityCases       QualityCase[]
+  qualityTasks    QualityTask[]
   salesTargets       SalesTarget[]
   commissionRates    CommissionRate[]
   grants             TemporaryGrant[]
@@ -344,6 +345,7 @@ model Customer {
   samples      Sample[]
   inquiries    Inquiry[]
   certificates Certificate[]
+  credits      LetterOfCredit[]
   prices       CustomerPrice[]
 
   @@index([ownerId])
@@ -407,6 +409,7 @@ model Supplier {
   taxInvoices          TaxInvoice[]
   quotes               SupplierQuote[]
   certificates         Certificate[]
+  paymentRequests PaymentRequest[]
 }
 
 // 产品分类
@@ -439,6 +442,10 @@ model Product {
   cartonGrossWeight Decimal?             @db.Decimal(18, 4)
   cartonNetWeight   Decimal?             @db.Decimal(18, 4)
   cartonVolume      Decimal?             @db.Decimal(18, 6)
+  // 外箱的长、宽、高,厘米
+  cartonLength      Decimal?             @db.Decimal(8, 2)
+  cartonWidth       Decimal?             @db.Decimal(8, 2)
+  cartonHeight      Decimal?             @db.Decimal(8, 2)
   // 安全库存:低于这个数量时列进缺料
   minStock          Decimal?             @db.Decimal(18, 6)
   // 起订量:报价和下单时低于它会提醒
@@ -479,6 +486,8 @@ model Product {
   categoryId        String?              @db.Uuid
   category          ProductCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   certificates      Certificate[]
+  inspections Inspection[]
+  pieceRates PieceRate[]
   customerPrices    CustomerPrice[]
   substitutes       MaterialSubstitute[] @relation("material")
   substituteFor     MaterialSubstitute[] @relation("substitute")
@@ -1006,6 +1015,7 @@ model QualityCase {
   preventive      String         @default("")
   // 给客户的答复
   customerReply   String         @default("")
+  repliedAt       DateTime?      @db.Timestamptz(3)
   submittedAt     DateTime?      @db.Timestamptz(3)
   closedAt        DateTime?      @db.Timestamptz(3)
   // 最近一次退回、重新打开或作废的原因
@@ -1022,6 +1032,8 @@ model QualityCase {
   assignee        User?          @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
   notes           QualityNote[]
   files           QualityFile[]
+  report          QualityReport?
+  tasks           QualityTask[]
 
   @@index([date])
   @@index([customerId])
@@ -1043,6 +1055,47 @@ model QualityNote {
   case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
 
   @@index([caseId, createdAt])
+}
+
+// 整改事项:方案里要落实的每件事,谁做、哪天前做好。结案以后也可以继续做
+model QualityTask {
+  id            String      @id @db.Uuid
+  caseId        String      @db.Uuid
+  title         String
+  assigneeId    String      @db.Uuid
+  dueDate       DateTime    @db.Date
+  // TODO 要做;DONE 做好了;VOID 不做了
+  status        String      @default("TODO")
+  doneDate      DateTime?   @db.Date
+  doneByName    String      @default("")
+  version       Int         @default(1)
+  createdById   String      @db.Uuid
+  createdByName String
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @db.Timestamptz(3)
+  case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  assignee      User        @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+
+  @@index([caseId])
+  @@index([assigneeId, status, dueDate])
+}
+
+// 给客户的英文处理报告。中文内容在 QualityCase 里,这里只放英文
+model QualityReport {
+  caseId        String      @id @db.Uuid
+  title         String      @default("")
+  description   String      @default("")
+  containment   String      @default("")
+  rootCause     String      @default("")
+  corrective    String      @default("")
+  preventive    String      @default("")
+  // 写英文时的中文原文。中文后来改了,就提醒英文也要改
+  basis         Json
+  version       Int         @default(1)
+  updatedByName String
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @db.Timestamptz(3)
+  case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
 }
 
 // 照片和 PDF 存在数据库里,备份数据库就全部备份了。移除只是不再显示,内容保留
@@ -1233,6 +1286,8 @@ model PurchaseOrder {
   payments         PaymentLine[]
   requestLines     PriceRequestLine[]
   files            OperationFile[]
+  inspections Inspection[]
+  paymentRequests PaymentRequestLine[]
 
   @@index([date])
   @@index([supplierId])
@@ -1292,6 +1347,8 @@ model PurchaseSetting {
   id            Int      @id @default(1)
   // 本位币金额超过它就要审批;空着表示不用审批
   approvalLimit Decimal? @db.Decimal(18, 2)
+  // 单价(折成本位币)比上次买贵了超过百分之几也要审批;空着表示不看
+  priceRiseLimit Decimal? @db.Decimal(5, 2)
   version       Int      @default(1)
   updatedAt     DateTime @updatedAt @db.Timestamptz(3)
 }
@@ -1362,6 +1419,8 @@ model Shipment {
   bookings          Booking[]
   declarations      CustomsDeclaration[]
   tradeDocuments    TradeDocument[]
+  presentations     LcPresentation[]
+  inspections Inspection[]
 
   @@index([date])
   @@index([customerId])
@@ -1513,6 +1572,7 @@ model Payment {
   supplier         Supplier?       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   lines            PaymentLine[]
   files            OperationFile[]
+  requests PaymentRequest[]
 
   @@index([date])
   @@index([supplierId])
@@ -1572,6 +1632,8 @@ model Expense {
   operation        ProductionOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
   payments         PaymentLine[]
   files            OperationFile[]
+  paymentRequests PaymentRequestLine[]
+  claimLine        ExpenseClaimLine?
 
   @@index([date])
   @@index([supplierId])
@@ -1619,6 +1681,7 @@ model ProductionOrder {
   operations ProductionOperation[]
   reports    ProductionReport[]
   schedule   ProductionSchedule?
+  inspections Inspection[]
 
   @@index([status, dueDate])
   @@index([productId])
@@ -1702,6 +1765,7 @@ model ProductionReport {
 
   order     ProductionOrder     @relation(fields: [orderId], references: [id], onDelete: Restrict)
   operation ProductionOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  wages     WageLine[]
 
   @@index([orderId])
   @@index([operationId])
@@ -2349,6 +2413,7 @@ model BankEntry {
   account          CompanyBankAccount  @relation("from", fields: [accountId], references: [id], onDelete: Restrict)
   toAccount        CompanyBankAccount? @relation("to", fields: [toAccountId], references: [id], onDelete: Restrict)
   refundClaims     RefundClaim[]
+  wageSheet WageSheet?
 
   @@index([accountId, date])
   @@index([toAccountId, date])
@@ -2517,4 +2582,390 @@ model SupplierQuoteLine {
 
   @@id([quoteId, lineId])
   @@index([lineId])
+}
+
+// ───────────── 信用证(规则见 docs/customs.md) ─────────────
+
+// 客户开来的信用证。审证通过以后内容只能通过改证来改(触发器保护)
+model LetterOfCredit {
+  id              String           @id @db.Uuid
+  // DRAFT 审证中;ACTIVE 可以出货;CLOSED 已结;VOID 已作废
+  status          String           @default("DRAFT")
+  lcNo            String
+  customerId      String           @db.Uuid
+  customerCode    String
+  customerName    String
+  issuingBank     String
+  advisingBank    String           @default("")
+  currencyCode    String
+  amount          Decimal          @db.Decimal(18, 2)
+  plusPercent     Decimal          @default(0) @db.Decimal(5, 2)
+  minusPercent    Decimal          @default(0) @db.Decimal(5, 2)
+  issuedOn        DateTime?        @db.Date
+  receivedOn      DateTime?        @db.Date
+  latestShipment  DateTime?        @db.Date
+  expiresOn       DateTime         @db.Date
+  expiryPlace     String           @default("")
+  // 装运后多少天内交单
+  presentDays     Int              @default(21)
+  tenor           String
+  usanceDays      Int?
+  partialAllowed  Boolean          @default(true)
+  transhipAllowed Boolean          @default(true)
+  tradeTerm       String?
+  loadingPort     String           @default("")
+  destinationPort String           @default("")
+  goods           String           @default("")
+  // [{ id, type, copies, note }]
+  documents       Json             @default("[]")
+  terms           String           @default("")
+  orderIds        String[]         @default([]) @db.Uuid
+  remark          String           @default("")
+  // 改过几次证
+  amendments      Int              @default(0)
+  amendNo         String           @default("")
+  amendedOn       DateTime?        @db.Date
+  statusNote      String           @default("")
+  version         Int              @default(1)
+  createdById     String?          @db.Uuid
+  createdByName   String
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+  customer        Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  presentations   LcPresentation[]
+
+  @@index([customerId])
+  @@index([status, latestShipment])
+  @@index([orderIds], type: Gin)
+}
+
+// 一票货向银行交单的进度。这里只记进度,收到的钱在订单里登记收款
+model LcPresentation {
+  id            String         @id @db.Uuid
+  creditId      String         @db.Uuid
+  shipmentId    String         @db.Uuid
+  shipmentCode  String
+  // PRESENTED 已交单;ACCEPTED 已承兑;PAID 已收汇;REFUSED 被拒付;VOID 登记错了
+  status        String         @default("PRESENTED")
+  presentedOn   DateTime       @db.Date
+  currencyCode  String
+  amount        Decimal        @db.Decimal(18, 2)
+  courier       String         @default("")
+  trackingNo    String         @default("")
+  discrepancy   String         @default("")
+  acceptedOn    DateTime?      @db.Date
+  // 远期信用证承兑后的付款日
+  dueOn         DateTime?      @db.Date
+  paidOn        DateTime?      @db.Date
+  paidAmount    Decimal?       @db.Decimal(18, 2)
+  closedOn      DateTime?      @db.Date
+  note          String         @default("")
+  version       Int            @default(1)
+  createdById   String?        @db.Uuid
+  createdByName String
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
+  credit        LetterOfCredit @relation(fields: [creditId], references: [id], onDelete: Restrict)
+  shipment      Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+
+  @@index([creditId])
+  @@index([shipmentId])
+}
+
+// ───────────── 验货 ─────────────
+
+model Inspection {
+  id                String    @id @db.Uuid
+  code              String    @unique
+  // DRAFT 在验;DONE 有结论;VOID 已作废
+  status            String    @default("DRAFT")
+  // INCOMING 来料;PROCESS 生产中;FINAL 出货前
+  kind              String
+  // PASS 合格;ACCEPTED 让步接收;FAIL 不合格
+  result            String?
+  date              DateTime  @db.Date
+  purchaseOrderId   String?   @db.Uuid
+  productionOrderId String?   @db.Uuid
+  shipmentId        String?   @db.Uuid
+  // 当时的单号。来料的另外抄下供应商名称
+  sourceCode        String    @default("")
+  supplierName      String    @default("")
+  productId         String    @db.Uuid
+  productCode       String
+  nameZh            String
+  nameEn            String    @default("")
+  spec              String    @default("")
+  unitCode          String
+  batchNo           String    @default("")
+  lotQuantity       Decimal   @db.Decimal(18, 4)
+  inspector         String
+  place             String    @default("")
+  // 抽样标准和当时算出来的样本量、接收数
+  level             String
+  aqlMajor          String
+  aqlMinor          String
+  letter            String    @default("")
+  sampleSize        Int
+  acceptMajor       Int
+  acceptMinor       Int
+  // [{ name, result: OK | NG | NA | null, note }]
+  checks            Json      @default("[]")
+  remark            String    @default("")
+  conclusion        String    @default("")
+  version           Int       @default(1)
+  createdById       String?   @db.Uuid
+  createdByName     String
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+  doneByName        String    @default("")
+  doneAt            DateTime? @db.Timestamptz(3)
+  voidReason        String    @default("")
+  voidedByName      String    @default("")
+  voidedAt          DateTime? @db.Timestamptz(3)
+
+  product         Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  purchaseOrder   PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  productionOrder ProductionOrder?   @relation(fields: [productionOrderId], references: [id], onDelete: Restrict)
+  shipment        Shipment?          @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  defects         InspectionDefect[]
+  files           InspectionFile[]
+
+  @@index([date])
+  @@index([status])
+  @@index([productId, batchNo])
+  @@index([purchaseOrderId])
+  @@index([productionOrderId])
+  @@index([shipmentId])
+}
+
+model InspectionDefect {
+  id           BigInt     @id @default(autoincrement())
+  inspectionId String     @db.Uuid
+  position     Int
+  name         String
+  // CRITICAL 致命;MAJOR 主要;MINOR 次要
+  severity     String
+  quantity     Int
+  note         String     @default("")
+  inspection   Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+
+  @@index([inspectionId])
+}
+
+model InspectionFile {
+  id            String     @id @db.Uuid
+  inspectionId  String     @db.Uuid
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String     @db.Uuid
+  createdByName String
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+  removedAt     DateTime?  @db.Timestamptz(3)
+  removedByName String     @default("")
+  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+
+  @@index([inspectionId, createdAt])
+}
+
+// 计件单价:哪个产品的哪道工序,一件多少钱。productId 空着是所有产品都用
+model PieceRate {
+  id            String   @id @default(uuid()) @db.Uuid
+  productId     String?  @db.Uuid
+  operation     String
+  // 空着是还没有定;0 是这道工序不按件算钱
+  unitRate      Decimal? @db.Decimal(18, 4)
+  version       Int      @default(1)
+  updatedByName String
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  product Product? @relation(fields: [productId], references: [id], onDelete: Restrict)
+}
+
+// 工资单:一段时间的计件工资。确认时把用到的报工和单价抄下来
+model WageSheet {
+  id              String    @id @db.Uuid
+  code            String    @unique
+  // DRAFT 草稿;CONFIRMED 已确认;VOID 已作废
+  status          String    @default("DRAFT")
+  from            DateTime  @db.Date
+  to              DateTime  @db.Date
+  remark          String    @default("")
+  currencyCode    String
+  // 确认时的合计和人数
+  total           Decimal?  @db.Decimal(18, 4)
+  workers         Int?
+  // 付工资的那笔银行支出。那笔作废了就等于没付
+  bankEntryId     String?   @unique @db.Uuid
+  version         Int       @default(1)
+  createdById     String?   @db.Uuid
+  createdByName   String
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  confirmedByName String    @default("")
+  confirmedAt     DateTime? @db.Timestamptz(3)
+  voidReason      String    @default("")
+  voidedByName    String    @default("")
+  voidedAt        DateTime? @db.Timestamptz(3)
+
+  bankEntry   BankEntry?       @relation(fields: [bankEntryId], references: [id], onDelete: Restrict)
+  lines       WageLine[]
+  adjustments WageAdjustment[]
+
+  @@index([to])
+}
+
+// 确认工资单时抄下的每一笔报工。同一笔报工只能算一次工资
+model WageLine {
+  id          BigInt   @id @default(autoincrement())
+  sheetId     String   @db.Uuid
+  reportId    String   @db.Uuid
+  worker      String
+  date        DateTime @db.Date
+  orderCode   String
+  productCode String
+  nameZh      String
+  nameEn      String   @default("")
+  operation   String
+  quantity    Decimal  @db.Decimal(18, 4)
+  unitCode    String
+  unitRate    Decimal  @db.Decimal(18, 4)
+  amount      Decimal  @db.Decimal(28, 8)
+  // 工资单作废以后变成 false,报工可以重新算
+  active      Boolean  @default(true)
+
+  sheet  WageSheet        @relation(fields: [sheetId], references: [id], onDelete: Restrict)
+  report ProductionReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+
+  @@index([sheetId])
+}
+
+// 工资单上另外加的或扣的钱,例如全勤奖、借支
+model WageAdjustment {
+  id       BigInt  @id @default(autoincrement())
+  sheetId  String  @db.Uuid
+  position Int
+  worker   String
+  amount   Decimal @db.Decimal(18, 4)
+  reason   String
+
+  sheet WageSheet @relation(fields: [sheetId], references: [id], onDelete: Restrict)
+
+  @@index([sheetId])
+}
+
+// 付款申请:采购申请,老板批准,财务按它付款
+model PaymentRequest {
+  id             String    @id @db.Uuid
+  code           String    @unique
+  // PENDING 等批准;APPROVED 等付款;PAID 已付款;REJECTED 没批准;VOID 已撤回
+  status         String    @default("PENDING")
+  date           DateTime  @db.Date
+  payBy          DateTime? @db.Date
+  supplierId     String?   @db.Uuid
+  payeeName      String
+  payeeAccount   String    @default("")
+  currencyCode   String
+  amount         Decimal   @db.Decimal(18, 4)
+  remark         String    @default("")
+  // 付了的那笔付款。付款作废以后清空,变回等付款
+  paymentId      String?   @db.Uuid
+  version        Int       @default(1)
+  createdById    String?   @db.Uuid
+  createdByName  String
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+  reviewedByName String    @default("")
+  reviewedAt     DateTime? @db.Timestamptz(3)
+  reason         String    @default("")
+
+  supplier Supplier?            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  payment  Payment?             @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  lines    PaymentRequestLine[]
+
+  @@index([status])
+  @@index([paymentId])
+  @@index([supplierId])
+}
+
+model PaymentRequestLine {
+  id              BigInt  @id @default(autoincrement())
+  requestId       String  @db.Uuid
+  purchaseOrderId String? @db.Uuid
+  expenseId       String? @db.Uuid
+  code            String
+  amount          Decimal @db.Decimal(18, 4)
+
+  request       PaymentRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  expense       Expense?       @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@index([requestId])
+  @@index([purchaseOrderId])
+  @@index([expenseId])
+}
+
+// 报销单:员工垫的钱。批准以后每一行生成一笔费用,财务像别的费用一样付
+model ExpenseClaim {
+  id             String             @id @db.Uuid
+  code           String             @unique
+  // DRAFT 草稿或被退回;PENDING 等批准;APPROVED 已批准;VOID 已作废
+  status         String             @default("DRAFT")
+  date           DateTime           @db.Date
+  // 谁报销
+  personId       String             @db.Uuid
+  personName     String
+  currencyCode   String
+  amount         Decimal            @db.Decimal(18, 4)
+  payeeAccount   String             @default("")
+  remark         String             @default("")
+  // 退回或作废的原因
+  reason         String             @default("")
+  reviewedByName String             @default("")
+  reviewedAt     DateTime?          @db.Timestamptz(3)
+  version        Int                @default(1)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+  lines          ExpenseClaimLine[]
+  files          ExpenseClaimFile[]
+
+  @@index([status])
+  @@index([personId])
+}
+
+model ExpenseClaimLine {
+  id          String       @id @db.Uuid
+  claimId     String       @db.Uuid
+  no          Int
+  date        DateTime     @db.Date
+  type        String
+  description String
+  amount      Decimal      @db.Decimal(18, 4)
+  // 为哪张订单花的,算进那张订单的利润
+  orderId     String?      @db.Uuid
+  orderCode   String       @default("")
+  // 批准时生成的费用
+  expenseId   String?      @unique @db.Uuid
+  claim       ExpenseClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  expense     Expense?     @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@unique([claimId, no])
+}
+
+model ExpenseClaimFile {
+  id            String       @id @db.Uuid
+  claimId       String       @db.Uuid
+  name          String
+  mime          String
+  size          Int
+  content       Bytes
+  createdById   String       @db.Uuid
+  createdByName String
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  removedAt     DateTime?    @db.Timestamptz(3)
+  removedByName String       @default("")
+  claim         ExpenseClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+
+  @@index([claimId, createdAt])
 }

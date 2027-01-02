@@ -133,6 +133,9 @@ function Setting({ onClose }: { onClose: () => void }) {
           <Form.Item name="approvalLimit" label={`${t('f.approvalLimit')} (${base})`}>
             <InputNumber stringMode controls={false} style={{ width: '100%' }} />
           </Form.Item>
+          <Form.Item name="priceRiseLimit" label={t('f.priceRiseLimit')} extra={t('purchase.riseHint')}>
+            <InputNumber stringMode controls={false} style={{ width: '100%' }} suffix={<span className="muted">%</span>} />
+          </Form.Item>
         </Form>
       )}
     </Modal>

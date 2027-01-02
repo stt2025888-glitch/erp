@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { compareDecimal, currencyCode, day, decimal, isZero, optionalDecimal, optionalRef, optionalText, text } from './fields.js';
+import { compareDecimal, currencyCode, day, decimal, isZero, optionalDecimal, optionalRef, optionalText, ref, text } from './fields.js';
 import type { Permission } from './permissions.js';
 
 // 供应商付款、费用和锁账的字段,规则见 docs/finance.md
@@ -7,7 +7,7 @@ import type { Permission } from './permissions.js';
 /** 资金流水里有全部客户的收款,几个权限都要有 */
 export const CASH_PERMISSIONS = ['payment.view', 'order.view', 'customer.viewAll'] as const satisfies readonly Permission[];
 
-export const EXPENSE_TYPES = ['PROCESSING', 'FREIGHT', 'CUSTOMS', 'INSURANCE', 'COMMISSION', 'INSPECTION', 'EXPRESS', 'TRAVEL', 'OTHER'] as const;
+export const EXPENSE_TYPES = ['PROCESSING', 'FREIGHT', 'CUSTOMS', 'INSURANCE', 'COMMISSION', 'INSPECTION', 'EXPRESS', 'TRAVEL', 'TRANSPORT', 'ENTERTAIN', 'OFFICE', 'TELECOM', 'OTHER'] as const;
 export type ExpenseType = (typeof EXPENSE_TYPES)[number];
 
 const amount = () => decimal(18, 4).refine((v) => !isZero(v), 'positive');
@@ -27,6 +27,8 @@ export const paymentSchema = z
     bankAccountId: optionalRef(),
     reference: optionalText(100),
     remark: optionalText(500),
+    /** 按哪张付款申请付的 */
+    requestId: optionalRef(),
     lines: z
       .array(z.object({ purchaseOrderId: optionalRef(), expenseId: optionalRef(), amount: amount() }))
       .min(1, 'paymentNoLines')
@@ -36,6 +38,29 @@ export const paymentSchema = z
   })
   .refine((v) => v.supplierId !== null || v.payeeName !== '', { path: ['payeeName'], error: 'required' });
 export type PaymentInput = z.output<typeof paymentSchema>;
+
+/** PENDING 等批准;APPROVED 等付款;PAID 已付款;REJECTED 没批准;VOID 已撤回 */
+export const PAYMENT_REQUEST_STATUSES = ['PENDING', 'APPROVED', 'PAID', 'REJECTED', 'VOID'] as const;
+export type PaymentRequestStatus = (typeof PAYMENT_REQUEST_STATUSES)[number];
+/** 付款申请:收款方和币种由选的单据决定 */
+export const paymentRequestSchema = z
+  .object({
+    date: day(),
+    /** 希望哪天以前付 */
+    payBy: day().nullish().transform((v) => v ?? null),
+    /** 收款账号,给财务看 */
+    payeeAccount: optionalText(300),
+    remark: optionalText(500),
+    lines: z
+      .array(z.object({ targetId: ref(), amount: amount() }))
+      .min(1, 'paymentNoLines')
+      .max(100, 'range')
+      .refine((rows) => new Set(rows.map((r) => r.targetId)).size === rows.length, 'duplicate'),
+  })
+  .refine((v) => v.payBy === null || v.payBy >= v.date, { path: ['payBy'], error: 'beforeDate' });
+export const paymentReviewSchema = z
+  .object({ action: z.enum(['APPROVE', 'REJECT', 'VOID'], { error: 'required' }), reason: optionalText(500) })
+  .refine((v) => v.action === 'APPROVE' || v.reason !== '', { path: ['reason'], error: 'required' });
 
 export const expenseSchema = z
   .object({

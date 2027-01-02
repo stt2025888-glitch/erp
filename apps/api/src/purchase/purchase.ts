@@ -32,7 +32,7 @@ import { orderDemand } from '../sales/follow.js';
 import { lockBaseCurrency } from '../system/company.js';
 import { hasPayments } from '../finance/payables.js';
 import { NeedsService } from './needs.js';
-import { lastPrices, receivedByLine } from './progress.js';
+import { lastBasePrices, lastPrices, priceHistory, receivedByLine } from './progress.js';
 
 // 采购单。规则见 docs/purchase.md,状态、审批和变更的做法跟销售订单一样(sales/sales.ts)
 
@@ -305,24 +305,31 @@ export class PurchaseService {
     return findRate(this.db, currencyCode, baseCurrencyCode, date);
   }
 
+  async prices(productId: string) {
+    const product = idField().safeParse(productId).success ? await this.db.product.findUnique({ where: { id: productId }, select: { code: true, nameZh: true, nameEn: true, unitCode: true } }) : null;
+    if (!product) throw notFound();
+    const { baseCurrencyCode } = await this.db.company.findUniqueOrThrow({ where: { id: 1 } });
+    return { ...product, baseCurrencyCode, items: await priceHistory(this.db, productId) };
+  }
+
   async setting() {
     const s = await this.db.purchaseSetting.findUniqueOrThrow({ where: { id: 1 } });
-    return { approvalLimit: s.approvalLimit?.toFixed() ?? null, version: s.version };
+    return { approvalLimit: s.approvalLimit?.toFixed() ?? null, priceRiseLimit: s.priceRiseLimit?.toFixed() ?? null, version: s.version };
   }
 
   async updateSetting(actor: Actor, body: unknown) {
     const { version } = parse(versionInput, body);
-    const { approvalLimit } = parse(purchaseSettingSchema, body);
+    const { approvalLimit, priceRiseLimit } = parse(purchaseSettingSchema, body);
     await this.db.$transaction(async (tx) => {
       const before = await tx.purchaseSetting.findUniqueOrThrow({ where: { id: 1 } });
-      const { count } = await tx.purchaseSetting.updateMany({ where: { id: 1, version }, data: { approvalLimit, version: { increment: 1 } } });
+      const { count } = await tx.purchaseSetting.updateMany({ where: { id: 1, version }, data: { approvalLimit, priceRiseLimit, version: { increment: 1 } } });
       if (count === 0) throw conflict();
       await writeAudit(tx, actor, {
         entity: 'purchase-settings',
         entityId: '1',
         label: '',
         action: 'UPDATE',
-        changes: { approvalLimit: [before.approvalLimit?.toFixed() ?? null, approvalLimit] },
+        changes: diff({ approvalLimit: before.approvalLimit?.toFixed() ?? null, priceRiseLimit: before.priceRiseLimit?.toFixed() ?? null }, { approvalLimit, priceRiseLimit }),
       });
     });
     return this.setting();
@@ -440,7 +447,7 @@ export class PurchaseService {
     this.checkComplete(input);
     // 重新抄一次基础资料并取汇率:草稿可能放了好几天
     const content = await this.resolve(tx, input, before, 'submit');
-    const reasons = await this.approvalReasons(tx, content);
+    const reasons = await this.approvalReasons(tx, doc.id, content);
     const effective = reasons.length === 0 || can(actor.permissions, 'purchase.approve');
     await this.bump(tx, doc, { ...toRow(content), approvalReasons: reasons, statusNote: '' });
     await this.writeLines(tx, doc.id, before.lines, content.lines);
@@ -467,7 +474,7 @@ export class PurchaseService {
       const content = await this.resolve(tx, input, before, 'change');
       if (Object.keys(diff({ ...before }, { ...content })).length === 0) throw new AppError(422, 'salesNoChange');
       await this.checkReceived(tx, before.lines, content.lines);
-      const reasons = await this.approvalReasons(tx, content);
+      const reasons = await this.approvalReasons(tx, id, content, before);
       const change = await tx.purchaseChange.create({
         data: {
           id: changeId,
@@ -551,11 +558,21 @@ export class PurchaseService {
     if (missing.length) throw new AppError(422, 'validation', missing);
   }
 
-  private async approvalReasons(tx: Tx, c: Content): Promise<PurchaseReason[]> {
-    const { approvalLimit } = await tx.purchaseSetting.findUniqueOrThrow({ where: { id: 1 } });
+  /** before 是变更前的内容:价格没变的行不用再看有没有涨价 */
+  private async approvalReasons(tx: Tx, id: string, c: Content, before?: Content): Promise<PurchaseReason[]> {
+    const { approvalLimit, priceRiseLimit } = await tx.purchaseSetting.findUniqueOrThrow({ where: { id: 1 } });
     const reasons: PurchaseReason[] = [];
     if (approvalLimit !== null && new D(c.baseTotal!).greaterThan(approvalLimit)) reasons.push('LIMIT');
     if (c.lines.some((l) => isZero(l.amount))) reasons.push('ZERO_PRICE');
+    if (priceRiseLimit !== null) {
+      const last = await lastBasePrices(tx, c.lines.map((l) => l.productId), id);
+      const most = priceRiseLimit.div(100).plus(1);
+      const dearer = (l: ContentLine) => {
+        const old = last.get(l.productId);
+        return old && !before?.lines.some((b) => b.productId === l.productId && b.unitPrice === l.unitPrice) && new D(l.unitPrice).times(c.rate!).greaterThan(old.times(most));
+      };
+      if (c.lines.some(dearer)) reasons.push('PRICE_UP');
+    }
     return reasons;
   }
 
@@ -736,6 +753,12 @@ export class PurchaseController {
   @Get('needs')
   needsList() {
     return this.needs.list();
+  }
+
+  @Need('purchase.view')
+  @Get('prices/:productId')
+  prices(@Param('productId') productId: string) {
+    return this.purchase.prices(productId);
   }
 
   @Need('purchase.view')

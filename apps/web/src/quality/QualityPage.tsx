@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router';
 import { CAUSE_TYPES, SEVERITIES } from '@erp/shared';
 import { api, useCan, useLookups, type Row } from '../api';
 import { errorText, localName, useI18n, type Key } from '../i18n';
+import { ExportButton } from '../ExportButton';
 import { EmptyList, PageHead, Person, TitleCell } from '../ui';
 import { Board } from './Board';
 import { CustomerSelect, DueDate, localToday, ProductSelect, QualityStatusTag, SeverityTag, SolverSelect } from './common';
@@ -15,11 +16,11 @@ const PAGE_SIZE = 20;
 const FILTERS = ['q', 'status', 'customerId', 'productId', 'orderId', 'defectTypeId', 'assigneeId', 'severity', 'causeType', 'from', 'to'];
 
 /** 列表上方的分类。'' 是全部(不含作废) */
-const TABS = ['', 'TODO', 'OPEN', 'PROCESSING', 'REVIEW', 'OVERDUE', 'CLOSED', 'VOID'] as const;
+const TABS = ['', 'TODO', 'OPEN', 'PROCESSING', 'REVIEW', 'OVERDUE', 'ACTIONS', 'CLOSED', 'VOID'] as const;
 /** 看板已经按状态分栏,上方只留这几个 */
 const BOARD_TABS = ['', 'TODO', 'OVERDUE'] as const;
 const VIEW_KEY = 'quality-view';
-const tabName = (tab: string) => (tab === '' ? 'ui.all' : tab in { TODO: 1, OVERDUE: 1, UNFINISHED: 1 } ? `quality.filter.${tab}` : `quality.status.${tab}`) as Key;
+const tabName = (tab: string) => (tab === '' ? 'ui.all' : tab in { TODO: 1, OVERDUE: 1, UNFINISHED: 1, ACTIONS: 1 } ? `quality.filter.${tab}` : `quality.status.${tab}`) as Key;
 
 /** 质量反馈列表。搜索条件和打开的反馈都记在网址里 */
 export function QualityPage() {
@@ -55,7 +56,7 @@ export function QualityPage() {
     enabled: !board,
   });
   // 从汇总页点“未结案”进来时,多显示一个分类
-  const tabs: string[] = board ? [...BOARD_TABS] : (TABS as readonly string[]).includes(status) || status === 'all' ? [...TABS] : [...TABS, status];
+  const tabs: string[] = board ? [...BOARD_TABS, 'ACTIONS'] : (TABS as readonly string[]).includes(status) || status === 'all' ? [...TABS] : [...TABS, status];
   const counts = useQueries({
     queries: tabs.map((tab) => {
       const q = new URLSearchParams(query);
@@ -101,6 +102,8 @@ export function QualityPage() {
   };
   const base = new URLSearchParams(query);
   for (const name of ['page', 'status', 'pageSize']) base.delete(name);
+  const exported = new URLSearchParams(query);
+  exported.delete('page');
   const total = board ? counts[tabs.indexOf(status)]?.data?.total : list.data?.total;
   const listed = list.data?.items.map((r) => r.id as string) ?? [];
   const clear = () => {
@@ -128,6 +131,7 @@ export function QualityPage() {
               ]}
             />
           )}
+          <ExportButton name="quality-cases" query={exported.toString()} />
           {create && (
             <Button type="primary" icon={<PlusOutlined />} onClick={create}>
               {t('quality.new')}
@@ -139,8 +143,8 @@ export function QualityPage() {
         <nav className="case-tabs" aria-label={t('ui.status')}>
           {tabs.map((tab, i) => {
             const n = counts[i]?.data?.total;
-            // 作废的很少看,没有就不占地方
-            if (tab === 'VOID' && !n && status !== tab) return null;
+            // 作废和整改未完成的,没有就不占地方
+            if ((tab === 'VOID' || tab === 'ACTIONS') && !n && status !== tab) return null;
             return (
               <button
                 type="button"

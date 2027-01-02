@@ -9,6 +9,7 @@ import { dayOf, toDate } from '../decimal.js';
 import { AppError, conflict, fieldError, notFound, parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { historyOf, lockShipment, pageQuery, todayOf, todayQuery } from './common.js';
+import { lcTodo } from './credits.js';
 import { addDocs, patchLogistics, usualDocTypes } from './links.js';
 
 // 单证跟踪。规则见 docs/customs.md
@@ -105,12 +106,18 @@ export class DocumentsService {
   async summary(actor: Actor, query: unknown) {
     const on = todayOf(parse(summaryQuery, query).today);
     const until = new Date(Date.parse(`${on}T00:00:00Z`) + 4 * 86_400_000).toISOString().slice(0, 10);
-    const [row] = await this.db.$queryRaw<{ late: number; send: number; cutoff: number; declare: number }[]>`
+    const [row] = await this.db.$queryRaw<{ late: number; send: number; cutoff: number; declare: number; lcShip: number; lcPresent: number; lcPay: number }[]>`
       WITH mine AS (
         SELECT s.* FROM "Shipment" s JOIN "Customer" c ON c.id = s."customerId" JOIN "User" o ON o.id = c."ownerId"
         WHERE s.status <> 'VOID' AND ${ownerScopeSql(actor, 'customer', Prisma.sql`o`)}
+      ), c AS (
+        SELECT c.* FROM "LetterOfCredit" c JOIN "Customer" b ON b.id = c."customerId" JOIN "User" o ON o.id = b."ownerId"
+        WHERE c.status IN ('ACTIVE', 'CLOSED') AND ${ownerScopeSql(actor, 'customer', Prisma.sql`o`)}
       )
       SELECT
+        (SELECT count(*)::int FROM c WHERE ${lcTodo.ship(on)}) AS "lcShip",
+        (SELECT count(*)::int FROM c WHERE ${lcTodo.present()}) AS "lcPresent",
+        (SELECT count(*)::int FROM c WHERE ${lcTodo.pay(on)}) AS "lcPay",
         (SELECT count(*)::int FROM "TradeDocument" d JOIN mine s ON s.id = d."shipmentId" WHERE ${openSql} AND ${dueSql} < ${on}::date) AS late,
         (SELECT count(*)::int FROM "TradeDocument" d JOIN mine s ON s.id = d."shipmentId" WHERE d.status = 'GOT' AND d.type IN (${Prisma.join(customerTypes)})) AS send,
         (SELECT count(*)::int FROM "Booking" b JOIN mine s ON s.id = b."shipmentId" WHERE b.status <> 'VOID' AND s.status <> 'SHIPPED'

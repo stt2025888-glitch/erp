@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { DeleteOutlined, QrcodeOutlined } from '@ant-design/icons';
-import { Button, Col, Drawer, Form, Input, Result, Row as GridRow, Skeleton, Table, Tabs } from 'antd';
+import { Alert, Button, Col, Drawer, Form, Input, Result, Row as GridRow, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { shipSchema } from '@erp/shared';
@@ -103,6 +103,8 @@ function DeliveryDrawer({ id, onClose }: { id: string; onClose: () => void }) {
       ) : !row ? (
         <Skeleton active />
       ) : (
+        <>
+        {row.failed.length > 0 && <Alert type="error" showIcon style={{ marginBottom: 16 }} title={t('qc.deliveryFailed')} />}
         <Tabs
           items={[
             {
@@ -145,6 +147,7 @@ function DeliveryDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             { key: 'moves', label: t('shipping.moves'), children: <SourceDocuments sourceId={id} empty={t('shipping.noMoves')} onReverse={setReversing} /> },
           ]}
         />
+        </>
       )}
       {reversing && (
         <ReasonModal

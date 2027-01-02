@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { diff, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { Db, type Tx } from '../db.js';
-import { addDays, D, dayOf } from '../decimal.js';
+import { addDays, D, dayOf, toDate } from '../decimal.js';
 import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
 import { stockTotals } from '../stock/ledger.js';
 import { orderLabel, ProductionService } from './orders.js';
@@ -316,6 +316,12 @@ export class ScheduleService {
 
   // ───────────── 报工汇总 ─────────────
 
+  /** 半年里报过工的人。报工时从这里选,名字写法才一样 */
+  async workers() {
+    const rows = await this.db.productionReport.groupBy({ by: ['worker'], where: { kind: 'REPORT', status: 'VALID', worker: { not: '' }, date: { gte: toDate(addDays(new Date().toISOString().slice(0, 10), -180)) } }, _count: true, orderBy: { _count: { worker: 'desc' } }, take: 300 });
+    return rows.map((r) => r.worker);
+  }
+
   /** 一段时间里每个人、每道工序做了多少。标准工时按产品现在的标准工时算,报废的也花了时间 */
   async work(query: unknown) {
     const { from, to } = parse(workQuery, query);
@@ -405,6 +411,12 @@ export class ScheduleController {
   @Get('schedule')
   schedule(@Query() query: unknown) {
     return this.service.schedule(query);
+  }
+
+  @Need('production.view')
+  @Get('workers')
+  workers() {
+    return this.service.workers();
   }
 
   @Need('production.view')

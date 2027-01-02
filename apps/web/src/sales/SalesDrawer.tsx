@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { compareDecimal, salesSchema, text, type AuditEntry, type BomProduct, type SalesAction, type SalesKind } from '@erp/shared';
 import { api, newId, useCan, useMe, type Row } from '../api';
+import { OrderCredits } from '../customs/CreditsPage';
 import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
@@ -263,7 +264,7 @@ export function SalesDrawer({
         margin={pending && showing === 'after' ? pending.margin : row.margin}
         base={row.baseCurrencyCode}
       />
-      {!(pending && showing === 'after') && <PackingLine packing={row.packing} lines={row.lines.length} />}
+      {!(pending && showing === 'after') && <PackingLine packing={row.packing} lines={row.lines.length} link={`/container-loading?from=${kind}&id=${row.id}`} />}
     </>
   );
 
@@ -318,7 +319,7 @@ export function SalesDrawer({
           }}
         />
       </Form>
-      {row && !dirty && !changing && <PackingLine packing={row.packing} lines={row.lines.length} />}
+      {row && !dirty && !changing && <PackingLine packing={row.packing} lines={row.lines.length} link={`/container-loading?from=${kind}&id=${row.id}`} />}
       {row?.status === 'DRAFT' && !dirty && <MarginLine margin={row.margin} base={row.baseCurrencyCode} />}
     </>
   ) : (
@@ -326,6 +327,7 @@ export function SalesDrawer({
       <>
         {notices}
         <SalesView kind={kind} doc={pending && showing === 'after' ? pending.content : row} ordered={row.ordered} />
+        {kind === 'orders' && can('customs.view') && <OrderCredits orderId={row.id} />}
       </>
     )
   );

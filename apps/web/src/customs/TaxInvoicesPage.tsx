@@ -15,6 +15,7 @@ import { TotalsBox } from '../sales/SalesView';
 import { Quantity, ReasonModal } from '../stock/common';
 import { grouped, Info, TitleCell } from '../ui';
 import { ActionModal, History, isNumber, SupplierSelect } from './common';
+import { ImportInvoices } from './ImportInvoices';
 
 const SUPPLIERS = '/tax-invoices/options/suppliers';
 const DEFAULT_RATE = '13';
@@ -34,6 +35,7 @@ export function TaxInvoicesPage() {
   const can = useCan();
   const canEdit = can('taxInvoice.edit');
   const [marking, setMarking] = useState(false);
+  const [importing, setImporting] = useState(false);
   return (
     <>
       <ListPage
@@ -50,6 +52,7 @@ export function TaxInvoicesPage() {
               <Button>{t('missing-invoices')}</Button>
             </Link>
             {canEdit && <Button onClick={() => setMarking(true)}>{t('taxInvoice.mark')}</Button>}
+            {canEdit && <Button onClick={() => setImporting(true)}>{t('taxImport.open')}</Button>}
             {canEdit && (
               <Button type="primary" icon={<PlusOutlined />} onClick={() => tools.change({ open: 'new' }, false)}>
                 {t('taxInvoice.new')}
@@ -101,6 +104,7 @@ export function TaxInvoicesPage() {
         {(id, { open, close }) => (id === 'new' ? <InvoiceForm onClose={close} onOpen={open} /> : <InvoiceDrawer key={id} id={id} onClose={close} />)}
       </ListPage>
       {marking && <MarkModal onClose={() => setMarking(false)} />}
+      {importing && <ImportInvoices onClose={() => setImporting(false)} />}
     </>
   );
 }
@@ -160,7 +164,7 @@ interface PurchaseLineOption extends Row {
   left: string;
   unitCode: string;
 }
-const PurchaseLineSelect = ({ supplierId, ...props }: RemoteSelectProps<PurchaseLineOption> & { supplierId?: string }) => (
+export const PurchaseLineSelect = ({ supplierId, ...props }: RemoteSelectProps<PurchaseLineOption> & { supplierId?: string }) => (
   <RemoteSelect<PurchaseLineOption>
     {...props}
     url="/tax-invoices/options/purchase-lines"
@@ -174,7 +178,7 @@ interface ProductOption extends Row {
   code: string;
   nameZh: string;
 }
-const ProductPick = (props: RemoteSelectProps<ProductOption>) => <RemoteSelect<ProductOption> {...props} url="/tax-invoices/options/products" label={(p) => [p.code, p.nameZh]} />;
+export const ProductPick = (props: RemoteSelectProps<ProductOption>) => <RemoteSelect<ProductOption> {...props} url="/tax-invoices/options/products" label={(p) => [p.code, p.nameZh]} />;
 
 /** 采购价含税:先算含税金额,再拆成不含税金额和税额 */
 function lineFrom(l: Row): Row {

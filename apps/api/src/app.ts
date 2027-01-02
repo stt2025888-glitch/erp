@@ -11,6 +11,8 @@ import { AuthService } from './auth/auth.service.js';
 import { BomController, BomService } from './bom/bom.js';
 import { config } from './config.js';
 import { BookingsController, BookingsService } from './customs/bookings.js';
+import { CreditsController, CreditsService } from './customs/credits.js';
+import { PlanningController, PlanningService } from './customs/planning.js';
 import { CustomsController, CustomsService } from './customs/common.js';
 import { DeclarationsController, DeclarationsService } from './customs/declarations.js';
 import { DocumentsController, DocumentsService } from './customs/documents.js';
@@ -25,6 +27,9 @@ import { ReconcileService } from './finance/reconcile.js';
 import { OverviewController, OverviewService } from './finance/overview.js';
 import { PlanController, PlanService } from './finance/plan.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
+import { MonthCheckController, MonthCheckService } from './finance/month-check.js';
+import { PaymentRequestsController, PaymentRequestsService } from './finance/requests.js';
+import { ClaimsController, ClaimsService } from './finance/claims.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
 import { GapsController, GapsService } from './master/gaps.js';
 import { SubstitutesController, SubstitutesService } from './bom/substitutes.js';
@@ -46,8 +51,10 @@ import { MasterService } from './master/master.service.js';
 import { FloorController, FloorService } from './production/floor.js';
 import { ProductionController, ProductionNeedsController, ProductionService } from './production/orders.js';
 import { ScheduleController, ScheduleService } from './production/schedule.js';
+import { WagesController, WagesService } from './production/wages.js';
 import { TraceController, TraceService } from './production/trace.js';
 import { NeedsService } from './purchase/needs.js';
+import { SupplierPerformanceController, SupplierPerformanceService } from './purchase/performance.js';
 import { PriceRequestsController, PriceRequestsService } from './purchase/requests.js';
 import { PurchasePricesController, PurchasePricesService } from './purchase/prices.js';
 import { PurchaseController, PurchaseService } from './purchase/purchase.js';
@@ -60,7 +67,9 @@ import { SalesController, SalesService } from './sales/sales.js';
 import { DeliveryController, DeliveryService } from './shipping/delivery.js';
 import { ReturnReceivingController, ReturnsController, ReturnsService } from './shipping/returns.js';
 import { ShippingController, ShippingService } from './shipping/shipping.js';
+import { InspectionController, InspectionService } from './inspection/inspection.js';
 import { StockAgingController, StockAgingService } from './stock/aging.js';
+import { StockReportController, StockReportService } from './stock/report.js';
 import { ScanController, ScanService } from './stock/scan.js';
 import { StockController, StockService } from './stock/stock.js';
 import { TargetsController, TargetsService } from './sales/targets.js';
@@ -74,6 +83,8 @@ import { QueriesController } from './system/queries.js';
 @Module({
   controllers: [
     BookingsController,
+    CreditsController,
+    PlanningController,
     CustomsController,
     DeclarationsController,
     DocumentsController,
@@ -111,7 +122,9 @@ import { QueriesController } from './system/queries.js';
     LossController,
     QualityController,
     ScanController,
+    InspectionController,
     StockAgingController,
+    StockReportController,
     StockController,
     ReceivingController,
     PurchaseController,
@@ -120,6 +133,7 @@ import { QueriesController } from './system/queries.js';
     ShippingController,
     TraceController,
     ScheduleController,
+    WagesController,
     ProductionController,
     ProductionNeedsController,
     FloorController,
@@ -127,6 +141,10 @@ import { QueriesController } from './system/queries.js';
     ReturnsController,
     ReturnReceivingController,
     ExpensesController,
+    PaymentRequestsController,
+    ClaimsController,
+    MonthCheckController,
+    SupplierPerformanceController,
     PaymentsController,
     ProfitController,
     OverviewController,
@@ -136,6 +154,8 @@ import { QueriesController } from './system/queries.js';
   ],
   providers: [
     BookingsService,
+    CreditsService,
+    PlanningService,
     CustomsService,
     DeclarationsService,
     DocumentsService,
@@ -171,7 +191,9 @@ import { QueriesController } from './system/queries.js';
     LossService,
     QualityService,
     ScanService,
+    InspectionService,
     StockAgingService,
+    StockReportService,
     StockService,
     PurchaseService,
     PriceRequestsService,
@@ -182,10 +204,15 @@ import { QueriesController } from './system/queries.js';
     TraceService,
     ProductionService,
     ScheduleService,
+    WagesService,
     FloorService,
     DeliveryService,
     ReturnsService,
     ExpensesService,
+    PaymentRequestsService,
+    ClaimsService,
+    MonthCheckService,
+    SupplierPerformanceService,
     PaymentsService,
     ProfitService,
     OverviewService,

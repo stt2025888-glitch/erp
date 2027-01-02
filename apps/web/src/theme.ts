@@ -19,6 +19,8 @@ export const theme: ThemeConfig = {
     colorInfo: COLORS.blue,
     colorLink: COLORS.blue,
     colorSuccess: COLORS.green,
+    colorSuccessBg: '#eef8f2',
+    colorSuccessBorder: '#b7dfca',
     colorWarning: COLORS.brass,
     colorError: COLORS.red,
     colorTextBase: COLORS.ink,
