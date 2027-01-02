@@ -82,6 +82,7 @@ import { StockAgingPage } from './stock/StockAgingPage';
 import { StockReportPage } from './stock/StockReportPage';
 import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
+import { PaymentRequestsPage } from './finance/PaymentRequestsPage';
 import { PieceRatesPage } from './production/PieceRatesPage';
 import { WagePrint } from './production/WagePrint';
 import { WagesPage } from './production/WagesPage';
@@ -205,6 +206,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'money-plan', permission: CASH_PERMISSIONS, element: <PlanPage /> },
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
+      { key: 'payment-requests', permission: 'payment.request', element: <PaymentRequestsPage /> },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
       { key: 'bank', permission: CASH_PERMISSIONS, element: <BankPage /> },

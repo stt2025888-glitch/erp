@@ -13,7 +13,7 @@ import { Money } from './common';
 const isNumber = (v: unknown): v is string => typeof v === 'string' && /^\d{1,14}(\.\d{1,4})?$/.test(v);
 
 /** 登记一笔付款。默认付清每张单现在欠的;没有欠款的(提前付)默认付到全额 */
-export function PaymentForm({ rows, onClose }: { rows: Row[]; onClose: (done: boolean) => void }) {
+export function PaymentForm({ rows, requestId, onClose }: { rows: Row[]; /** 按付款申请付:金额带过来,最多付到申请的 */ requestId?: string; onClose: (done: boolean) => void }) {
   const { t } = useI18n();
   const base = useMe().data!.company.baseCurrencyCode;
   const [form] = Form.useForm();
@@ -30,6 +30,7 @@ export function PaymentForm({ rows, onClose }: { rows: Row[]; onClose: (done: bo
       supplierId,
       payeeName,
       currencyCode,
+      requestId,
       lines: rows.map((r, i) => ({ [r.kind === 'EXPENSE' ? 'expenseId' : 'purchaseOrderId']: r.id, amount: values.lines[i].amount })),
     };
     if (await submit(paymentSchema, input, () => api('POST', '/finance/payments', input))) onClose(true);
@@ -56,7 +57,7 @@ export function PaymentForm({ rows, onClose }: { rows: Row[]; onClose: (done: bo
       <Form
         form={form}
         layout="vertical"
-        initialValues={{ date: localToday(), bankFee: '0', lines: rows.map((r) => ({ amount: r.owed === '0' ? r.most : r.owed })) }}
+        initialValues={{ date: localToday(), bankFee: '0', lines: rows.map((r) => ({ amount: r.amount ?? (r.owed === '0' ? r.most : r.owed) })) }}
         onFinish={save}
         onValuesChange={clearErrors}
       >
@@ -77,7 +78,7 @@ export function PaymentForm({ rows, onClose }: { rows: Row[]; onClose: (done: bo
                 title: t('payment.amount'),
                 width: 200,
                 render: (_, r, i) => (
-                  <Form.Item name={['lines', i, 'amount']} extra={compareDecimal(r.owed, '0') === 0 ? t('payment.early') : undefined}>
+                  <Form.Item name={['lines', i, 'amount']} extra={r.owed !== null && compareDecimal(r.owed, '0') === 0 ? t('payment.early') : undefined}>
                     <InputNumber aria-label={t('payment.amount')} stringMode controls={false} suffix={<span className="muted">{currencyCode}</span>} />
                   </Form.Item>
                 ),

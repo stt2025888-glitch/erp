@@ -25,6 +25,7 @@ import { ReconcileService } from './finance/reconcile.js';
 import { OverviewController, OverviewService } from './finance/overview.js';
 import { PlanController, PlanService } from './finance/plan.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
+import { PaymentRequestsController, PaymentRequestsService } from './finance/requests.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
 import { PricesController, PricesService } from './sales/prices.js';
 import { InquiriesController, InquiriesService } from './sales/inquiries.js';
@@ -127,6 +128,7 @@ import { QueriesController } from './system/queries.js';
     ReturnsController,
     ReturnReceivingController,
     ExpensesController,
+    PaymentRequestsController,
     PaymentsController,
     ProfitController,
     OverviewController,
@@ -186,6 +188,7 @@ import { QueriesController } from './system/queries.js';
     DeliveryService,
     ReturnsService,
     ExpensesService,
+    PaymentRequestsService,
     PaymentsService,
     ProfitService,
     OverviewService,

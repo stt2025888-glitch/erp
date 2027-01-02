@@ -82,6 +82,8 @@ export const PERMISSION_MODULES = {
   finance: {
     'payment.view': { needs: ['purchase.view'] }, // 应付和付款记录
     'payment.edit': { needs: ['payment.view'], sensitive: true }, // 登记和作废付款
+    'payment.request': {}, // 申请付款。采购单和费用要看得到才能申请;没有“查看应付和付款”的只看得到自己的申请
+    'payment.approve': { needs: ['payment.request', 'payment.view'], sensitive: true }, // 批准付款申请
     'expense.view': {}, // 运费、报关费等
     'expense.edit': { needs: ['expense.view'] },
     'period.lock': { sensitive: true }, // 锁账和解锁

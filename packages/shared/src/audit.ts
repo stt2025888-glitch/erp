@@ -47,6 +47,7 @@ export const AUDIT_ACCESS = {
   'refund-settings': ['refund.view'],
   'refund-rates': ['refundRate.view'],
   payments: ['payment.view'],
+  'payment-requests': ['payment.view'],
   payables: ['payment.view'],
   'order-profit': ['sales.margin'],
   'sales-compare': ['order.view', 'customer.viewAll'],
