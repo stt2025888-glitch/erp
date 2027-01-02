@@ -644,3 +644,46 @@ it('买过的产品和哪些客户买过:按产品合计,近一年和再前一�
   expect(await get(`productId=${p.id}`, stranger)).toEqual([]);
   expect((await sales.get('/sales-stats/bought')).status).toBe(422);
 });
+
+it('每周小结:只算这一周和上一周的,按业务员分开,看不到别人客户的', async () => {
+  const who = await ctx.as('SALES');
+  const c = await ctx.boss.make('customers', customer(who.userId, { currencyCode: 'USD', tradeTerm: 'FOB', paymentTermId: net30 }));
+  const p = await ctx.boss.make('products', product());
+  const order = async (date: string, quantity: string) => {
+    const o = await ok(who.post('/sales/orders', { id: randomUUID(), customerId: c.id, date, deliveryDate: dayFrom(1), currencyCode: 'USD', tradeTerm: 'FOB', paymentTermId: net30, lines: [{ id: randomUUID(), productId: p.id, quantity, unitPrice: '10' }] }));
+    return ok(act(o.id, 'SUBMIT'));
+  };
+  const from = dayFrom(-20);
+  const mine = await order(dayFrom(-20), '2'); // 这一周第一天
+  await order(dayFrom(-14), '3'); // 这一周最后一天
+  await order(dayFrom(-21), '5'); // 上一周
+  await order(dayFrom(-13), '7'); // 下一周,不算
+  await ok(ctx.boss.post('/sales-receipts', { id: randomUUID(), documentId: mine.id, date: from, amount: '4' }));
+  const get = async (client: Client) => ok(client.get(`/sales-stats/week?from=${from}&today=${today}`));
+  const w = await get(who);
+  const total = (kind: string) => w.totals.find((x: Json) => x.kind === kind);
+  expect(total('order')).toEqual({ kind: 'order', count: 2, amount: '350', beforeCount: 1, beforeAmount: '350' });
+  expect(total('receipt')).toMatchObject({ count: 1, amount: '28' });
+  expect(w.owners).toMatchObject([{ id: who.userId, order: { count: 2, amount: '350' } }]);
+  expect(w.orders.map((o: Json) => o.total)).toEqual(['30', '20']);
+  expect(w.due.total).toBe(4);
+  const other = await get(await ctx.as('SALES'));
+  expect([other.owners, other.orders, other.due.total]).toEqual([[], [], 0]);
+  const all = await get(ctx.boss);
+  expect(all.owners.length).toBeGreaterThanOrEqual(1);
+});
+
+it('暂停接单的客户:新订单要审批,报价不用;只有能设额度的人能改', async () => {
+  const p = await ctx.boss.make('products', product());
+  const c = await buyer({ holdReason: '货款有争议' });
+  const o = await draft(c.id, [{ productId: p.id, quantity: '1' }]);
+  const waiting = await ok(act(o.id, 'SUBMIT', sales));
+  expect(waiting).toMatchObject({ status: 'PENDING', approvalReasons: ['HOLD'] });
+  expect((await ok(sales.get(`/sales-receipts/balance/${c.id}`))).hold).toBe('货款有争议');
+  const seen = await ok(sales.get(`/master/customers/${c.id}`));
+  expect(await failed(sales.patch(`/master/customers/${c.id}`, { ...seen, holdReason: '' }))).toEqual({ path: 'holdReason', code: 'creditPermission' });
+  const cleared = await ok(ctx.boss.patch(`/master/customers/${c.id}`, { ...seen, holdReason: '' }));
+  expect(cleared.holdReason).toBe('');
+  const next = await draft(c.id, [{ productId: p.id, quantity: '1' }]);
+  expect((await ok(act(next.id, 'SUBMIT', sales))).status).toBe('EFFECTIVE');
+});

@@ -130,6 +130,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
       if (!can(actor.permissions, 'customer.credit') && input.creditLimit !== before) {
         throw fieldError('creditLimit', 'creditPermission');
       }
+      if (!can(actor.permissions, 'customer.credit') && input.holdReason !== (existing?.holdReason ?? '')) throw fieldError('holdReason', 'creditPermission');
       // 额度按客户的币种算,改币种等于改额度:100 万日元会变成 100 万美元
       if (before !== null && input.currencyCode !== existing!.currencyCode && !can(actor.permissions, 'customer.credit')) {
         throw fieldError('currencyCode', 'creditCurrency');

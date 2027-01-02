@@ -73,8 +73,7 @@ export async function shippedInFull(client: Db | Tx, ids?: string[]): Promise<st
 }
 
 /** 生效中的订单里,还没出够的明细最早哪天要交。分批交货的明细有自己的交期 */
-export async function nextDelivery(client: Db | Tx, filter: { ids?: string[]; until?: Date }): Promise<Map<string, string>> {
-  const rows = await client.$queryRaw<{ id: string; date: string }[]>`
+export const nextDeliverySql = (filter: { ids?: string[]; until?: Date }) => Prisma.sql`
     SELECT d.id, min(coalesce(l."deliveryDate", d."deliveryDate"))::text AS date
     FROM "SalesDocument" d
     JOIN "SalesLine" l ON l."documentId" = d.id
@@ -92,6 +91,9 @@ export async function nextDelivery(client: Db | Tx, filter: { ids?: string[]; un
       ${filter.until ? Prisma.sql`AND coalesce(l."deliveryDate", d."deliveryDate") <= ${filter.until}::date` : Prisma.empty}
       AND coalesce(out.quantity, 0) - coalesce(again.quantity, 0) < l.quantity * (100 - d."tolerancePercent") / 100
     GROUP BY d.id HAVING min(coalesce(l."deliveryDate", d."deliveryDate")) IS NOT NULL`;
+
+export async function nextDelivery(client: Db | Tx, filter: { ids?: string[]; until?: Date }): Promise<Map<string, string>> {
+  const rows = await client.$queryRaw<{ id: string; date: string }[]>(nextDeliverySql(filter));
   return new Map(rows.map((r) => [r.id, r.date]));
 }
 

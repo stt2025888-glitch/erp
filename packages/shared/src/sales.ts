@@ -27,7 +27,7 @@ export const SALES_ACTIONS = ['SUBMIT', 'APPROVE', 'REJECT', 'WITHDRAW', 'VOID',
 /** 报价没成交的原因 */
 export const LOSS_REASONS = ['PRICE', 'TERMS', 'DELIVERY', 'PRODUCT', 'COMPETITOR', 'CANCELLED', 'SILENT', 'OTHER'] as const;
 export type LossReason = (typeof LOSS_REASONS)[number];
-export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT', 'OVERDUE'] as const;
+export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT', 'OVERDUE', 'HOLD'] as const;
 export type SalesKind = (typeof SALES_KINDS)[number];
 export type SalesStatus = (typeof SALES_STATUSES)[number];
 export type SalesAction = (typeof SALES_ACTIONS)[number];

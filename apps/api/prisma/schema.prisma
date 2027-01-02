@@ -316,6 +316,8 @@ model Customer {
   tradeTerm         String?
   destinationPortId String?            @db.Uuid
   creditLimit       Decimal?           @db.Decimal(18, 2)
+  // 暂停接单的原因。写了以后新订单都要审批
+  holdReason        String             @default("")
   ownerId           String             @db.Uuid
   source            String?
   level             String?

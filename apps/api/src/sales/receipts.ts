@@ -382,7 +382,7 @@ export class ReceiptsService {
     if (!idField().safeParse(customerId).success) throw notFound();
     const customer = await this.db.customer.findFirst({
       where: { AND: [{ id: customerId }, ownerScope(actor, 'customer')] },
-      select: { id: true, currencyCode: true },
+      select: { id: true, currencyCode: true, holdReason: true },
     });
     if (!customer) throw notFound();
     const [{ totals }, credit, habit] = await Promise.all([
@@ -390,7 +390,7 @@ export class ReceiptsService {
       this.sales.customerCredit(customer),
       paymentHabit(this.db, customerId, dayOf(new Date())!),
     ]);
-    return { totals, credit, habit };
+    return { totals, credit, habit, hold: customer.holdReason };
   }
 
   /** 给客户的对账单:一段时间里的订单和收款,每种币种一本账,接着之前的余额往下算 */

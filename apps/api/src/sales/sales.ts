@@ -1254,6 +1254,7 @@ export class SalesService {
     if (!samePricing && (c.lines.some((l) => isZero(l.amount)) || c.discount === c.goodsAmount)) reasons.push('ZERO_PRICE');
     if (kind === 'orders' && !sameCredit && (await this.creditUse(tx, id, c))?.over) reasons.push('CREDIT');
     if (kind === 'orders' && !sameCredit && overdueDays !== null && (await this.overdue(tx, c.customerId, overdueDays)).length) reasons.push('OVERDUE');
+    if (kind === 'orders' && !sameCredit && (await tx.customer.count({ where: { id: c.customerId, holdReason: { not: '' } } }))) reasons.push('HOLD');
     return reasons;
   }
 

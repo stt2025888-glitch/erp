@@ -69,7 +69,7 @@ export function sampleEmail(kind: 'sent' | 'ask', row: Row, sender: string, comp
   return kind === 'sent'
     ? {
         subject: `Samples ${row.code} sent${row.trackingNo ? `, tracking number ${row.trackingNo}` : ''}`,
-        body: letter(row.contactName, [`The samples below were sent to you${shipped}.`, '', ...items, '', row.trackingNo && `Tracking number: ${row.trackingNo}`, 'Please let us know when they arrive.'], sender, company),
+        body: letter(row.contactName, [`The samples below were sent to you${shipped}.`, '', ...items, '', row.trackingNo ? `Tracking number: ${row.trackingNo}` : null, 'Please let us know when they arrive.'], sender, company),
       }
     : {
         subject: `Your feedback on samples ${row.code}`,

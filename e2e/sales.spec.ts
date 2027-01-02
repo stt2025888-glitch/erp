@@ -761,6 +761,22 @@ test('从买过的产品再下一单,分两批交货', async () => {
   await expect(drawer(sales).getByText('2099-05-01 交')).toBeVisible();
 });
 
+test('每周小结和追问邮件', async () => {
+  await sales.goto('/sales-stats');
+  await button(sales, '每周小结').click();
+  await expect(sales.locator('.week-totals')).toContainText('新询盘');
+  await expect(sales.getByRole('row', { name: /陈晓/ })).toBeVisible();
+  await shot(sales, '每周小结');
+  await sales.getByRole('button', { name: '前一周' }).click();
+  await expect(sales).toHaveURL(/from=/);
+  await sales.goto('/quotations');
+  await sales.getByRole('row', { name: /Nordwind.*已转 1 张订单/ }).getByRole('link', { name: /Nordwind/ }).click();
+  await button(sales, '写邮件').click();
+  await sales.locator('.ant-modal').getByText('追问结果').click();
+  await expect(sales.getByLabel('正文')).toHaveValue(/would like to know if you have had a chance to review it/);
+  await shot(sales, '追问邮件');
+});
+
 test('列表和首页搜索', async () => {
   await sales.goto('/orders');
   await expect(sales.getByRole('button', { name: /导出$/ })).toHaveCount(0);

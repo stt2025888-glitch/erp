@@ -87,6 +87,8 @@ export const RESOURCES = {
       tradeTerm: z.enum(INCOTERMS, { error: 'invalid' }).nullish().transform((v) => v ?? null),
       destinationPortId: optionalRef(),
       creditLimit: optionalDecimal(18, 2),
+      /** 写了原因就是暂停接单:新订单要审批 */
+      holdReason: optionalText(200),
       ownerId: ref(),
       source: z.enum(CUSTOMER_SOURCES, { error: 'invalid' }).nullish().transform((v) => v ?? null),
       level: z.enum(CUSTOMER_LEVELS, { error: 'invalid' }).nullish().transform((v) => v ?? null),

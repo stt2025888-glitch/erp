@@ -1,12 +1,14 @@
 import { Controller, Get, Injectable, Query } from '@nestjs/common';
-import { can, COMPARE_BY, COMPARE_FILTERS, day, id as idField } from '@erp/shared';
+import { can, COMPARE_BY, COMPARE_FILTERS, day, id as idField, type Permission } from '@erp/shared';
 import { z } from 'zod';
 import type { Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { ownerScopeSql } from '../auth/scope.js';
 import { Db } from '../db.js';
+import { addDays, toDate } from '../decimal.js';
 import { parse } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { nextDeliverySql } from './follow.js';
 
 // 销售汇总。只算已生效和已完成的订单,金额一律用单据上抄下的汇率换成本位币。规则见 docs/sales.md
 
@@ -33,6 +35,8 @@ const compareQuery = z
 const boughtQuery = z
   .object({ customerId: idField().optional(), productId: idField().optional(), today: day().default(() => new Date().toISOString().slice(0, 10)) })
   .refine((v) => Boolean(v.customerId) !== Boolean(v.productId), { path: ['customerId'], error: 'required' });
+/** from 是那一周的第一天 */
+const weekQuery = z.object({ from: day(), today: day().default(() => new Date().toISOString().slice(0, 10)) });
 const QUIET_DAYS = 90;
 type Filter = z.output<typeof statsQuery>;
 
@@ -243,6 +247,62 @@ export class SalesStatsService {
     return row!;
   }
 
+  /** 一周小结:做了什么、和上一周比、每个业务员各做了多少,以及接下来七天要交的货。客户的事都算在现在的负责人头上 */
+  async week(actor: Actor, query: unknown) {
+    const { from, today } = parse(weekQuery, query);
+    const see = (p: Permission) => can(actor.permissions, p);
+    const document = (kind: string, name: string) => Prisma.sql`SELECT ${name} AS kind, "customerId", NULL::uuid AS "ownerId", date, "baseTotal" AS amount FROM "SalesDocument" WHERE kind = ${kind} AND status IN ('EFFECTIVE', 'DONE')`;
+    const parts = [
+      see('inquiry.view') && Prisma.sql`SELECT 'inquiry' AS kind, "customerId", "ownerId", date, 0 AS amount FROM "Inquiry" WHERE status <> 'VOID' AND "closeReason" IS DISTINCT FROM 'SPAM'`,
+      see('customer.view') && Prisma.sql`SELECT 'followUp', "customerId", NULL::uuid, date, 0 FROM "CustomerFollowUp" WHERE status = 'VALID'`,
+      see('sample.view') && Prisma.sql`SELECT 'sample', "customerId", NULL::uuid, "sentDate", 0 FROM "Sample" WHERE status <> 'VOID' AND "sentDate" IS NOT NULL`,
+      see('quotation.view') && document('QUOTATION', 'quotation'),
+      document('ORDER', 'order'),
+      see('shipment.view') && Prisma.sql`SELECT 'shipment', "customerId", NULL::uuid, "shippedOn", "baseTotal" FROM "Shipment" WHERE status = 'SHIPPED'`,
+      Prisma.sql`SELECT 'receipt', d."customerId", NULL::uuid, r.date, r."baseAmount" FROM "SalesReceipt" r JOIN "SalesDocument" d ON d.id = r."documentId" WHERE r.status = 'VALID'`,
+    ].filter((x): x is Prisma.Sql => Boolean(x));
+    const scoped = Prisma.sql`${ownerScopeSql(actor, 'customer', Prisma.sql`u`)}`;
+    const [rows, orders, due, company] = await Promise.all([
+      this.db.$queryRaw<{ kind: string; ownerId: string; ownerName: string; count: number; amount: string; beforeCount: number; beforeAmount: string }[]>`
+        SELECT e.kind, u.id AS "ownerId", u.name AS "ownerName",
+          (count(*) FILTER (WHERE e.date >= ${from}::date))::int AS count, round(coalesce(sum(e.amount) FILTER (WHERE e.date >= ${from}::date), 0), 0)::text AS amount,
+          (count(*) FILTER (WHERE e.date < ${from}::date))::int AS "beforeCount", round(coalesce(sum(e.amount) FILTER (WHERE e.date < ${from}::date), 0), 0)::text AS "beforeAmount"
+        FROM (${Prisma.join(parts, ' UNION ALL ')}) e
+        LEFT JOIN "Customer" c ON c.id = e."customerId" JOIN "User" u ON u.id = coalesce(c."ownerId", e."ownerId")
+        WHERE e.date BETWEEN ${from}::date - 7 AND ${from}::date + 6 AND ${scoped}
+        GROUP BY e.kind, u.id`,
+      this.db.$queryRaw<Record<string, unknown>[]>`
+        WITH o AS (${this.documents(actor, 'ORDER', { from, to: addDays(from, 6), today })})
+        SELECT id, code, date::text AS date, "customerName", "ownerName", "currencyCode", trim_scale(total)::text AS total FROM o ORDER BY "baseTotal" DESC, code LIMIT 8`,
+      this.db.$queryRaw<{ id: string; code: string; customerName: string; date: string; total: number }[]>`
+        SELECT d.id, d.code, d."customerName", x.date, (count(*) OVER ())::int AS total
+        FROM (${nextDeliverySql({ until: toDate(addDays(today, 7)) })}) x
+        JOIN "SalesDocument" d ON d.id = x.id JOIN "Customer" c ON c.id = d."customerId" JOIN "User" u ON u.id = c."ownerId"
+        WHERE ${scoped} ORDER BY x.date, d.code LIMIT 8`,
+      this.db.company.findUniqueOrThrow({ where: { id: 1 }, select: { baseCurrencyCode: true } }),
+    ]);
+    const kinds = ['inquiry', 'followUp', 'sample', 'quotation', 'order', 'shipment', 'receipt'] as const;
+    const allowed = { inquiry: see('inquiry.view'), followUp: see('customer.view'), sample: see('sample.view'), quotation: see('quotation.view'), order: true, shipment: see('shipment.view'), receipt: true };
+    const add = (list: string[]) => list.reduce((a, b) => a.plus(b), new Prisma.Decimal(0)).toFixed();
+    const owners = [...new Map(rows.filter((r) => r.count > 0).map((r) => [r.ownerId, r.ownerName]))].map(([id, name]) => ({
+      id,
+      name,
+      ...Object.fromEntries(rows.filter((r) => r.ownerId === id).map((r) => [r.kind, { count: r.count, amount: r.amount }])),
+    }));
+    return {
+      ...company,
+      from,
+      to: addDays(from, 6),
+      totals: kinds.filter((k) => allowed[k]).map((kind) => {
+        const mine = rows.filter((r) => r.kind === kind);
+        return { kind, count: mine.reduce((n, r) => n + r.count, 0), amount: add(mine.map((r) => r.amount)), beforeCount: mine.reduce((n, r) => n + r.beforeCount, 0), beforeAmount: add(mine.map((r) => r.beforeAmount)) };
+      }),
+      owners: owners.sort((a, b) => a.name.localeCompare(b.name, 'zh')),
+      orders,
+      due: { total: due[0]?.total ?? 0, items: due.map(({ total: _, ...r }) => r) },
+    };
+  }
+
   /** 一个客户买过哪些产品,或者一个产品有哪些客户买过:一共多少、近一年和再前一年多少、最近一次的价格 */
   async bought(actor: Actor, query: unknown) {
     const { customerId, productId, today } = parse(boughtQuery, query);
@@ -350,6 +410,12 @@ export class SalesStatsController {
   @Get('quiet')
   quiet(@CurrentActor() actor: Actor, @Query() query: unknown) {
     return this.stats.quiet(actor, query);
+  }
+
+  @Need('order.view')
+  @Get('week')
+  week(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.stats.week(actor, query);
   }
 
   @Need('order.view')
