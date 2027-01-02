@@ -497,3 +497,98 @@ it('粘贴明细:先找编号,再找这个客户用过的货号和条码;别的�
   expect(await ask(other.id, ['their-1'])).toEqual([null]);
   expect(await ask(c.id, ['their-1'], await ctx.as('SALES'))).toEqual([null]);
 });
+
+describe('客户协议价', () => {
+  it('按单据日期和数量给出;开始晚的优先;停用后不再给;不能改也不能删;重复提交只有一份', async () => {
+    const [p, q] = [await ctx.boss.make('products', product()), await ctx.boss.make('products', product())];
+    const c = await buyer();
+    const add = (extra: Json = {}, who: Client = ctx.boss) =>
+      who.post(`/customer-prices/${c.id}`, { currencyCode: 'USD', validFrom: dayFrom(-30), validTo: dayFrom(30), items: [{ id: randomUUID(), productId: p.id, tiers: [{ minQuantity: '1000', unitPrice: '2.85' }, { minQuantity: '1', unitPrice: '3' }] }], ...extra });
+    const ask = async (date = today, currencyCode = 'USD', who: Client = sales) =>
+      (await ok(who.post('/sales/quotations/options/prices', { customerId: c.id, currencyCode, date, productIds: [p.id, q.id] }))).agreed;
+    expect((await add({}, sales)).status).toBe(403); // 只有能设售价的人
+    const first = { items: [{ id: randomUUID(), productId: p.id, tiers: [{ minQuantity: '1000', unitPrice: '2.85' }, { minQuantity: '1', unitPrice: '3' }] }] };
+    expect((await Promise.all([add(first), add(first)])).map((r) => r.status)).toEqual([201, 201]);
+    expect(await ctx.db.customerPrice.count({ where: { customerId: c.id } })).toBe(1);
+    const tiers = [{ minQuantity: '1', unitPrice: '3' }, { minQuantity: '1000', unitPrice: '2.85' }];
+    expect(await ask()).toEqual([{ productId: p.id, tiers, validTo: dayFrom(30) }]);
+    expect(await ask(dayFrom(30))).toHaveLength(1);
+    expect(await ask(dayFrom(31))).toEqual([]);
+    expect(await ask(dayFrom(-31))).toEqual([]);
+    expect(await ask(today, 'EUR')).toEqual([]);
+    // 新谈的从今天开始,今天起用新的,以前的日期仍用旧的
+    const later = randomUUID();
+    await ok(add({ validFrom: today, validTo: null, note: '涨价', items: [{ id: later, productId: p.id, tiers: [{ minQuantity: '1', unitPrice: '3.2' }] }] }));
+    expect((await ask())[0].tiers[0].unitPrice).toBe('3.2');
+    expect((await ask(dayFrom(-1)))[0].tiers[0].unitPrice).toBe('3');
+    await ok(ctx.boss.post(`/customer-prices/${c.id}/${later}/stop`));
+    expect((await ctx.boss.post(`/customer-prices/${c.id}/${later}/stop`)).status).toBe(409);
+    expect((await ask())[0].tiers[0].unitPrice).toBe('3');
+    await expect(ctx.db.customerPrice.update({ where: { id: later }, data: { note: '改' } })).rejects.toThrow(/locked/);
+    await expect(ctx.db.customerPrice.delete({ where: { id: later } })).rejects.toThrow(/locked/);
+    expect((await ok(sales.get(`/customer-prices/${c.id}`))) as unknown as Json[]).toHaveLength(2);
+  });
+
+  it('别的业务员看不到;填错时指出是哪一个;一个产品不对就都不登记', async () => {
+    const p = await ctx.boss.make('products', product());
+    const c = await buyer();
+    const stranger = await ctx.as('SALES');
+    const item = (extra: Json = {}) => ({ id: randomUUID(), productId: p.id, tiers: [{ minQuantity: '1', unitPrice: '3' }], ...extra });
+    const send = (extra: Json) => ctx.boss.post(`/customer-prices/${c.id}`, { currencyCode: 'USD', validFrom: today, items: [item()], ...extra });
+    expect(await failed(send({ validTo: dayFrom(-1) }))).toEqual({ path: 'validTo', code: 'validToEarly' });
+    expect(await failed(send({ items: [item(), item()] }))).toEqual({ path: 'items', code: 'duplicate' });
+    expect(await failed(send({ items: [item({ tiers: [] })] }))).toEqual({ path: 'items.0.tiers', code: 'required' });
+    expect(await failed(send({ items: [item({ tiers: [{ minQuantity: '1', unitPrice: '0' }] })] }))).toMatchObject({ code: 'positive' });
+    expect(await failed(send({ items: [item(), item({ productId: randomUUID() })] }))).toEqual({ path: 'items.1.productId', code: 'reference' });
+    expect(await ctx.db.customerPrice.count({ where: { customerId: c.id } })).toBe(0);
+    await ok(send({}));
+    expect((await stranger.get(`/customer-prices/${c.id}`)).status).toBe(404);
+    expect((await ok(stranger.post('/sales/quotations/options/prices', { customerId: c.id, currencyCode: 'USD', productIds: [p.id] }))).agreed).toEqual([]);
+  });
+});
+
+it('该问结果的报价:发出 5 天、没下单、没联系过;写了跟进或约了以后就不再提醒', async () => {
+  const p = await ctx.boss.make('products', product());
+  const quote = async (customerId: string, date: string, validUntil = dayFrom(20)) => {
+    const id = randomUUID();
+    const made = await ok(sales.post('/sales/quotations', { id, customerId, date, validUntil, currencyCode: 'USD', tradeTerm: 'FOB', paymentTermId: net30, lines: [{ id: randomUUID(), productId: p.id, quantity: '10', unitPrice: '10' }] }));
+    return ok(ctx.boss.post(`/sales/quotations/${id}/status`, { version: made.version, action: 'SUBMIT' }));
+  };
+  const chase = async (who: Client = sales) => (await ok(who.get(`/sales/quotations?status=CHASE&today=${today}&pageSize=100`))).items.map((r: Json) => r.customerId);
+  const [a, b, c, d] = [await buyer(), await buyer(), await buyer(), await buyer()];
+  await quote(a.id, dayFrom(-5));
+  await quote(b.id, dayFrom(-4)); // 还不到 5 天
+  await quote(c.id, dayFrom(-20), dayFrom(-1)); // 过期了
+  const sold = await quote(d.id, dayFrom(-10));
+  await ok(sales.post(`/sales/quotations/${sold.id}/order`, { id: randomUUID(), date: today }));
+  const mine = async () => (await chase()).filter((id: string) => [a.id, b.id, c.id, d.id].includes(id));
+  expect(await mine()).toEqual([a.id]);
+  expect(await chase(await ctx.as('SALES'))).toEqual([]);
+  const follow = (extra: Json) => ok(sales.post('/follow-ups', { id: randomUUID(), customerId: a.id, date: today, kind: 'EMAIL', content: '问了报价', ...extra }));
+  await follow({ date: dayFrom(-6) }); // 报价以前的联系不算
+  expect(await mine()).toEqual([a.id]);
+  await follow({});
+  expect(await mine()).toEqual([]);
+});
+
+it('付款习惯:按每次出货的到期日看钱哪天收够;没付的算晚到今天;还没到期的不算', async () => {
+  const p = await ctx.boss.make('products', product());
+  await stockIn(p.id, '100');
+  const c = await buyer();
+  const habit = async () => (await ok(sales.get(`/sales-receipts/balance/${c.id}`))).habit;
+  expect(await habit()).toEqual({ times: 0, late: 0, average: null, longest: null });
+  const pay = (o: Json, amount: string, date: string) => ok(finance.post('/sales-receipts', { id: randomUUID(), documentId: o.id, date, amount }));
+  // 出货后 30 天到期
+  const a = await order(c.id, [{ productId: p.id, quantity: '10' }]);
+  await ship(a, '4', dayFrom(-50)); // 第 -20 天到期 40 元
+  await ship(a, '6', dayFrom(-40)); // 第 -10 天到期 60 元
+  await pay(a, '40', dayFrom(-20)); // 准时
+  await pay(a, '59', dayFrom(-9)); // 还差 1 元
+  await pay(a, '1', dayFrom(-4)); // 晚 6 天
+  expect(await habit()).toEqual({ times: 2, late: 1, average: 6, longest: 6 });
+  const b = await order(c.id, [{ productId: p.id, quantity: '10' }]);
+  await ship(b, '10', dayFrom(-46)); // 第 -16 天到期,一直没付
+  const open = await order(c.id, [{ productId: p.id, quantity: '10' }]);
+  await ship(open, '10', dayFrom(-5));
+  expect(await habit()).toEqual({ times: 3, late: 2, average: 11, longest: 16 });
+});

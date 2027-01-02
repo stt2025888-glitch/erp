@@ -8,8 +8,8 @@ export function Balance({ id, brief }: { id: string; brief?: boolean }) {
   const { t } = useI18n();
   const allowed = useCan()('order.view');
   const { data } = useQuery({ queryKey: ['balance', id], queryFn: () => api('GET', `/sales-receipts/balance/${id}`), enabled: allowed });
-  if (!data || (!data.credit && data.totals.length === 0)) return null;
-  const { totals, credit } = data;
+  if (!data || (!data.credit && data.totals.length === 0 && data.habit.times === 0)) return null;
+  const { totals, credit, habit } = data;
   const sum = (field: string, rows: Row[]) => rows.map((x) => `${grouped(x[field])} ${x.currencyCode}`).join(' + ');
   const late = totals.filter((x: Row) => x.overdue !== '0');
   const values = credit && { limit: grouped(credit.limit), used: grouped(credit.used ?? ''), currency: credit.currencyCode };
@@ -18,6 +18,11 @@ export function Balance({ id, brief }: { id: string; brief?: boolean }) {
       {totals.length > 0 && <b>{t('balance.outstanding', { amount: sum('outstanding', totals) })}</b>}
       {late.length > 0 && <span className="late">{t('sales.overdueShort', { amount: sum('overdue', late) })}</span>}
       {credit && <span className={credit.over ? 'late' : 'muted'}>{t(credit.used === null ? 'sales.creditNoRate' : credit.over ? 'balance.over' : 'balance.credit', values)}</span>}
+      {habit.times > 0 && (
+        <span className={habit.late * 2 > habit.times ? 'late' : 'muted'}>
+          {t(habit.late ? 'balance.habit' : 'balance.onTime', { n: habit.times, late: habit.late, average: habit.average ?? '', longest: habit.longest ?? '' })}
+        </span>
+      )}
     </>
   );
   return brief ? <div className="balance-brief num">{lines}</div> : <section className="form-card balance num">{lines}</section>;

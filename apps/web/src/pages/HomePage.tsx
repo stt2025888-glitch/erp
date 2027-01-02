@@ -55,6 +55,7 @@ export function HomePage() {
           <OrderTodo />
           <AtRisk />
           <SalesDue />
+          <Chase />
           <Expiring />
           <Inquiries />
           <ToContact />
@@ -198,6 +199,7 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'quotations' || e.entity === 'samples' || e.entity === 'inquiries' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
   if (e.entity === 'commission-rates') return '/sales-commission';
+  if (e.entity === 'customer-prices') return `/customers?open=${e.entityId}&tab=agreed`;
   if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
   return `/${e.entity}`;
@@ -586,6 +588,30 @@ function SalesDue() {
       </section>
     );
   });
+}
+
+/** 报价发出几天了还没动静,该去问问结果。点开是客户的跟进记录,联系完写一条就不再提醒 */
+function Chase() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['sales', 'quotations', 'list', 'home-chase', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales/quotations?status=CHASE&pageSize=4&today=${today}`),
+    enabled: can('quotation.edit') && can('customer.view'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('chase.title')} (${list.data.total})`} to="/quotations?status=CHASE" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/customers?open=${r.customerId}&tab=follow`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+          <span className="push muted num nowrap">{t('chase.days', { n: daysBetween(r.date, today) })}</span>
+        </Link>
+      ))}
+    </section>
+  );
 }
 
 /** 轮到自己处理的质量反馈:指派给我的、等人接手的、等我确认的 */

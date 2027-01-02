@@ -18,6 +18,7 @@ export const AUDIT_ACCESS = {
   'sales-targets': ['order.view', 'customer.viewAll'],
   'product-costs': ['sales.margin'],
   'product-prices': ['product.view', 'quotation.view'],
+  'customer-prices': ['customer.view', 'customer.viewAll', 'quotation.view'],
   'sales-settings': ['sales.margin'],
   'quality-cases': ['quality.view', 'quality.viewAll'],
   suppliers: ['supplier.view'],

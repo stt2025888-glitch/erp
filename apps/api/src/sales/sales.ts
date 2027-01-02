@@ -33,6 +33,7 @@ import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound,
 import { Prisma } from '../generated/prisma/client.js';
 import { stockTotals } from '../stock/ledger.js';
 import { lockBaseCurrency } from '../system/company.js';
+import { agreedPrices } from './customer-prices.js';
 import { receivableRows } from './receivable.js';
 import { beforeOrderChange, checkNotShipped, openWorkOf, receivedByOrder, releaseReservations, shippedInFull } from './follow.js';
 
@@ -50,12 +51,14 @@ const copyInput = newIdInput.extend({ date: day() });
 const convertInput = newIdInput.extend({ date: day(), mode: z.enum(['rest', 'all']).default('rest') });
 /** 提前几天提醒报价和订单快到期 */
 const DUE_DAYS = 7;
+/** 报价发出几天没动静就该去问 */
+const CHASE_DAYS = 5;
 const listQuery = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).default(''),
   /** 默认不列作废的。PENDING 也包括有变更等待审批的;CONFIRMED 是已生效和已完成;LOST 是没成交的报价 */
-  status: z.enum([...SALES_STATUSES, 'DUE', 'SHIPPED', 'CONFIRMED', 'LOST', 'all']).optional(),
+  status: z.enum([...SALES_STATUSES, 'DUE', 'CHASE', 'SHIPPED', 'CONFIRMED', 'LOST', 'all']).optional(),
   /** 只有 DUE 用:以使用者那里的今天为准 */
   today: day().default(() => new Date().toISOString().slice(0, 10)),
   customerId: idField().optional(),
@@ -69,6 +72,8 @@ const pricesInput = z.object({
   customerId: idField(),
   currencyCode: currencyField(),
   productIds: z.array(idField()).max(200),
+  /** 单据日期,协议价看这一天有没有效 */
+  date: day().optional(),
   /** 正在编辑的这一张不算 */
   exceptId: idField().optional(),
 });
@@ -331,6 +336,16 @@ export class SalesService {
       kind === 'quotations'
         ? { status: 'EFFECTIVE', validUntil: { gte: toDate(today)!, lte: soon }, orders: { none: { status: { not: 'VOID' } } }, losses: { none: { status: 'VALID' } } }
         : { status: 'EFFECTIVE', deliveryDate: { lte: soon }, id: { notIn: done } };
+    // 该去问结果的报价:发出几天了,没下单、没标没成交、没过期,这几天也没联系过客户、没约好以后再联系
+    const silent = new Date(toDate(today)!.getTime() - CHASE_DAYS * 86_400_000);
+    const chase: Prisma.SalesDocumentWhereInput = {
+      status: 'EFFECTIVE',
+      date: { lte: silent },
+      validUntil: { gte: toDate(today)! },
+      orders: { none: { status: { not: 'VOID' } } },
+      losses: { none: { status: 'VALID' } },
+      customer: { active: true, followUps: { none: { status: 'VALID', OR: [{ date: { gt: silent } }, { nextDate: { gt: toDate(today)! } }] } } },
+    };
     const contains = { contains: q, mode: 'insensitive' as const };
     const pendingChange = { changes: { some: { status: 'PENDING' } } };
     const where: Prisma.SalesDocumentWhereInput = {
@@ -348,6 +363,10 @@ export class SalesService {
               ? {}
               : status === 'DUE'
                 ? due
+                : status === 'CHASE'
+                  ? kind === 'quotations'
+                    ? chase
+                    : { id: { in: [] } }
                 : status === 'SHIPPED'
                   ? { id: { in: done } }
                 : status === 'LOST'
@@ -377,6 +396,7 @@ export class SalesService {
           status: true,
           revision: true,
           date: true,
+          customerId: true,
           customerCode: true,
           customerName: true,
           customerRef: true,
@@ -394,6 +414,7 @@ export class SalesService {
           },
         },
         orderBy: [
+          ...(status === 'CHASE' ? [{ date: 'asc' as const }] : []),
           ...(status === 'DUE' ? [kind === 'quotations' ? { validUntil: 'asc' as const } : { deliveryDate: 'asc' as const }] : []),
           { date: 'desc' as const },
           { code: 'desc' as const },
@@ -594,7 +615,7 @@ export class SalesService {
    */
   async prices(actor: Actor, kind: SalesKind, body: unknown) {
     this.authorize(actor, kind, 'view');
-    const { customerId, currencyCode, productIds, exceptId } = parse(pricesInput, body);
+    const { customerId, currencyCode, productIds, exceptId, date } = parse(pricesInput, body);
     const kinds = SALES_KINDS.filter((k) => can(actor.permissions, `${SALES_PERMISSION[k]}.view`)).map((k) => DB_KIND[k]);
     const itemNos = await this.db.salesLine.findMany({
       where: { productId: { in: productIds }, customerItemNo: { not: '' }, document: { kind: { in: kinds }, status: { not: 'VOID' }, customerId, customer: scope(actor) } },
@@ -605,6 +626,10 @@ export class SalesService {
     const standard = can(actor.permissions, 'quotation.view')
       ? await this.db.productPrice.findMany({ where: { productId: { in: productIds }, currencyCode }, select: { productId: true, tiers: true } })
       : [];
+    const agreed =
+      can(actor.permissions, 'quotation.view') && can(actor.permissions, 'customer.view') && (await this.db.customer.count({ where: { id: customerId, ...scope(actor) } }))
+        ? await agreedPrices(this.db, { customerId, currencyCode, productIds, date: date ?? dayOf(new Date())! })
+        : [];
     const rows = await this.db.salesLine.findMany({
       where: {
         productId: { in: productIds },
@@ -642,7 +667,7 @@ export class SalesService {
       where: { id: { in: productIds }, OR: [{ minOrder: { gt: 0 } }, { qtyPerCarton: { gt: 0 } }] },
       select: { id: true, minOrder: true, qtyPerCarton: true },
     });
-    return { last, itemNos, standard, stock, packing: packing.map((p) => ({ productId: p.id, minOrder: p.minOrder, qtyPerCarton: p.qtyPerCarton })), ...(costs && { costs }) };
+    return { last, itemNos, standard, agreed, stock, packing: packing.map((p) => ({ productId: p.id, minOrder: p.minOrder, qtyPerCarton: p.qtyPerCarton })), ...(costs && { costs }) };
   }
 
   /** 填单价时看利润率用的参考成本和最低利润率 */

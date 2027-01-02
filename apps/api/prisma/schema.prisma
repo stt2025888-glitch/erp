@@ -215,6 +215,7 @@ model Currency {
   purchaseOrders PurchaseOrder[]
   shipments      Shipment[]
   productPrices  ProductPrice[]
+  customerPrices CustomerPrice[]
 }
 
 // 1 单位交易货币 = rate 单位本位币。同时记下当时的本位币,换本位币后旧汇率不会被误用
@@ -322,6 +323,7 @@ model Customer {
   samples      Sample[]
   inquiries    Inquiry[]
   certificates Certificate[]
+  prices       CustomerPrice[]
 
   @@index([ownerId])
 }
@@ -456,6 +458,7 @@ model Product {
   categoryId        String?              @db.Uuid
   category          ProductCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   certificates      Certificate[]
+  customerPrices    CustomerPrice[]
 
   @@index([categoryId])
 }
@@ -716,6 +719,31 @@ model ProductPrice {
   currency      Currency @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
 
   @@id([productId, currencyCode])
+}
+
+// 和客户谈好的协议价。登记后不能改,只能停用(触发器保护)
+model CustomerPrice {
+  id            String    @id @db.Uuid
+  customerId    String    @db.Uuid
+  productId     String    @db.Uuid
+  currencyCode  String
+  // [{minQuantity, unitPrice}],按数量从小到大
+  tiers         Json
+  validFrom     DateTime  @db.Date
+  // 空的表示一直有效
+  validTo       DateTime? @db.Date
+  note          String    @default("")
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  stoppedAt     DateTime? @db.Timestamptz(3)
+  stoppedByName String    @default("")
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  currency      Currency  @relation(fields: [currencyCode], references: [code], onUpdate: Restrict)
+
+  @@index([customerId, currencyCode])
+  @@index([productId])
 }
 
 // 报价没成交的原因。每张报价同时最多一条 VALID(部分唯一索引)

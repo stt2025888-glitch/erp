@@ -18,6 +18,7 @@ import { SimilarCustomers } from './SimilarCustomers';
 import { PriceAdjustModal } from '../sales/PriceAdjustModal';
 import { PriceList } from '../sales/PriceList';
 import { ProductPhoto } from './ProductPhoto';
+import { CustomerPrices } from '../sales/CustomerPrices';
 import { Certificates } from './Certificates';
 import { Related } from './Related';
 import { isImportable } from './table';
@@ -474,6 +475,7 @@ function RecordDrawer({
           items={[
             { key: 'details', label: t('ui.details'), children: view },
             ...(resource === 'customers' ? [{ key: 'follow', label: t('follow.title'), children: <FollowUps customerId={id!} /> }] : []),
+            ...(resource === 'customers' && can(me.permissions, 'quotation.view') ? [{ key: 'agreed', label: t('agreed.title'), children: <CustomerPrices customer={row!} /> }] : []),
             ...(resource === 'products' && can(me.permissions, 'quotation.view')
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
               : []),

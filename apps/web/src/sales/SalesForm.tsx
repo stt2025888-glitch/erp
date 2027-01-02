@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { DeleteOutlined, PlusOutlined, SnippetsOutlined } from '@ant-design/icons';
-import { AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
+import { Alert, AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { compareDecimal, INCOTERMS, isZero, marginPercentOf, multiply, salesTotals, standardPrice, wholeCartons, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
+import { compareDecimal, convertPrice, INCOTERMS, isZero, marginPercentOf, multiply, salesTotals, standardPrice, wholeCartons, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
 import { api, newId, useLookups, useMe, type Row } from '../api';
 import { ProductSelect } from '../bom/ProductSelect';
 import { useI18n } from '../i18n';
@@ -200,6 +200,7 @@ export function SalesForm({
 
       <section className="form-card">
         <h2>{t('sales.lines')}</h2>
+        {!fixed && <ConvertPrices kind={kind} onTouched={onTouched} />}
         <Lines kind={kind} fixed={fixed} known={known} onKnown={onKnown} docId={doc?.id} onTouched={onTouched} />
         <Money kind={kind} fixedRate={fixed ? doc : undefined} />
       </section>
@@ -220,6 +221,56 @@ export function SalesForm({
         </GridRow>
       </section>
     </>
+  );
+}
+
+/** 换了币种,明细里的单价还是原来的数字。问一下要不要按汇率换算,不自动改 */
+function ConvertPrices({ kind, onTouched }: { kind: SalesKind; onTouched: (changed?: Row) => void }) {
+  const { t } = useI18n();
+  const form = Form.useFormInstance();
+  const currency: string | undefined = Form.useWatch('currencyCode');
+  const date: string | undefined = Form.useWatch('date');
+  const priced = ((Form.useWatch('lines') ?? []) as Row[]).some((l) => isNumber(l?.unitPrice) && !isZero(l.unitPrice));
+  const decimals = useDecimals()(currency);
+  /** 单价现在是按哪种币种填的 */
+  const [meant, setMeant] = useState<string>();
+  useEffect(() => {
+    if (currency && (!meant || !priced)) setMeant(currency);
+  }, [currency, meant, priced]);
+  const ask = Boolean(priced && meant && currency && meant !== currency);
+  const from = useRate(kind, meant, date, ask)?.rate;
+  const to = useRate(kind, currency, date, ask)?.rate;
+  if (!ask) return null;
+  const convert = () => {
+    const rates = { from: from!, to: to! };
+    const money = (v: unknown, places: number) => (isNumber(v) && !isZero(v) ? convertPrice(v, rates, places) : v);
+    const next = {
+      lines: (form.getFieldValue('lines') as Row[]).map((l) => ({ ...l, unitPrice: money(l?.unitPrice, 4) })),
+      charges: ((form.getFieldValue('charges') ?? []) as Row[]).map((c) => ({ ...c, amount: money(c?.amount, decimals) })),
+      discount: money(form.getFieldValue('discount'), decimals),
+    };
+    form.setFieldsValue(next);
+    onTouched(next);
+    setMeant(currency);
+  };
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      style={{ marginBottom: 14 }}
+      title={t('convert.ask', { from: meant!, to: currency! })}
+      description={from && to ? t('convert.rate', { from: meant!, to: currency!, rate: grouped(convertPrice('1', { from, to }, 6)) }) : t('convert.noRate')}
+      action={
+        <span className="tags">
+          <Button size="small" type="primary" disabled={!from || !to} onClick={convert}>
+            {t('convert.go')}
+          </Button>
+          <Button size="small" onClick={() => setMeant(currency)}>
+            {t('convert.keep')}
+          </Button>
+        </span>
+      }
+    />
   );
 }
 
@@ -260,6 +311,7 @@ interface PriceHints {
   last: LastPrice[];
   itemNos: { productId: string; customerItemNo: string }[];
   standard: { productId: string; tiers: PriceTier[] }[];
+  agreed: { productId: string; tiers: PriceTier[]; validTo: string | null }[];
   stock: { productId: string; available: string }[];
   packing: { productId: string; minOrder: string | null; qtyPerCarton: string | null }[];
   /** 只有能看利润的人才有 */
@@ -354,6 +406,10 @@ function PriceHint({ index, hints, onTouched }: { index: number; hints?: PriceHi
   const last = hints?.last.find((p) => p.productId === productId);
   const tiers = hints?.standard.find((p) => p.productId === productId)?.tiers ?? [];
   const standard = tiers.length && isNumber(quantity) ? standardPrice(tiers, quantity) : null;
+  const deal = hints?.agreed.find((p) => p.productId === productId);
+  const agreed = deal && isNumber(quantity) ? standardPrice(deal.tiers, quantity) : null;
+  /** 填了单价,却和谈好的不一样 */
+  const differs = agreed !== null && isNumber(current) && compareDecimal(current, agreed) !== 0;
   const fill = (unitPrice: string) => {
     const lines: Row[] = form.getFieldValue('lines');
     // 整个 lines 一起设,金额和合计才会跟着更新;和手动输入一样算作有改动
@@ -362,6 +418,17 @@ function PriceHint({ index, hints, onTouched }: { index: number; hints?: PriceHi
   };
   return (
     <>
+      {agreed && agreed !== current && (
+        <Button
+          type="link"
+          size="small"
+          className={`last-price num${differs ? ' rate-stale' : ''}`}
+          title={[...deal!.tiers.map((p) => `≥ ${grouped(p.minQuantity)}: ${grouped(p.unitPrice)}`), deal!.validTo ? t('agreed.until', { date: deal!.validTo }) : ''].filter(Boolean).join('\n')}
+          onClick={() => fill(agreed)}
+        >
+          {t('agreed.price', { price: grouped(agreed) })}
+        </Button>
+      )}
       {standard && standard !== current && (
         <Button
           type="link"
@@ -409,11 +476,12 @@ function Lines({
   const customerId: string | undefined = Form.useWatch('customerId');
   const currencyCode: string | undefined = Form.useWatch('currencyCode');
   const lines: Row[] = Form.useWatch('lines') ?? [];
+  const date: string | undefined = Form.useWatch('date');
   const [pasting, setPasting] = useState(false);
   const productIds = [...new Set(lines.map((l) => l?.productId).filter(Boolean))].sort();
   const hints = useQuery({
-    queryKey: ['options', 'prices', kind, customerId, currencyCode, docId, productIds],
-    queryFn: () => api<PriceHints>('POST', `/sales/${kind}/options/prices`, { customerId, currencyCode, productIds, exceptId: docId }),
+    queryKey: ['options', 'prices', kind, customerId, currencyCode, date, docId, productIds],
+    queryFn: () => api<PriceHints>('POST', `/sales/${kind}/options/prices`, { customerId, currencyCode, productIds, date: date || undefined, exceptId: docId }),
     enabled: Boolean(customerId && currencyCode && productIds.length),
     placeholderData: keepPreviousData,
   }).data;
