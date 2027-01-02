@@ -545,6 +545,7 @@ describe('收款', () => {
     expect(ok(await balance(sales))).toEqual({
       totals: [{ currencyCode: 'USD', outstanding: '950', overdue: '0' }],
       credit: { limit: '1000', currencyCode: 'USD', used: '950', over: false },
+      habit: { times: 0, late: 0, average: null, longest: null },
     });
     expect([(await balance(other)).status, (await balance(await app.as('WAREHOUSE'))).status]).toEqual([404, 403]);
     // 再来 60 就超过了

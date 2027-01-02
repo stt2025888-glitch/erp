@@ -32,6 +32,7 @@ scripts           升级演练、压力测试,demo-operations.mjs 往演示系�
 - 用户、角色、部门和数据范围的规则在 `docs/access.md`。新模块接入权限的步骤在那份文档最后一节,照着做。
 - 物料清单的规则在 `docs/bom.md`。加工费只有 `bom.cost` 权限能看,新接口和操作记录都不能漏出去。生产单要抄下当时的用料、工序和加工费,不能只引用 BOM。
 - 报价和订单的规则在 `docs/sales.md`。成本、利润和“低于最低利润率”只有 `sales.margin` 权限能看,新接口和操作记录都不能漏出去。已生效的单据由数据库触发器保护,只能走变更。做采购、生产、出货时引用订单明细的 id,并抄下当时的内容。
+- 客户协议价(`sales/customer-prices.ts`)登记后不能改,由触发器保护。订单明细可以有自己的交期:要用交期时取 `line.deliveryDate ?? document.deliveryDate`,一张订单最早还没交的用 `follow.ts` 的 `nextDelivery`。
 - 收款(`SalesReceipt`)登记后不能改,只能作废重录,由触发器保护。已收的钱不占信用额度。汇总页共用的图在 `web/src/stats.tsx`。
 - 应收只有一份算法:`sales/receivable.ts`。跟单(`tracking.ts`)、样品领出(`sample-stock.ts`)、业务提成(`commission.ts`)、同期对比(`stats.ts` 的 `compare`)的规则在 `docs/sales.md`。
 - 跟单事项(`sales/tasks.ts`)的规则在 `docs/sales.md`,证书和合同(`master/certificates.ts`)在 `docs/phase-1.md`。证书登记后不能改,由触发器保护。

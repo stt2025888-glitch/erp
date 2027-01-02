@@ -201,7 +201,7 @@ export function SalesPage({ kind }: { kind: SalesKind }) {
                       <span className="code-chip">{t('sales.expired')}</span>
                     )}
                     {r.allShipped && <span className="code-chip kind-in">{t('sales.allShipped')}</span>}
-                    {kind === 'orders' && r.status === 'EFFECTIVE' && !r.allShipped && r.deliveryDate && r.deliveryDate < today && (
+                    {kind === 'orders' && r.status === 'EFFECTIVE' && !r.allShipped && r.nextDelivery && r.nextDelivery < today && (
                       <span className="code-chip warn">{t('sales.late')}</span>
                     )}
                   </span>

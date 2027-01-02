@@ -47,6 +47,8 @@ const salesLine = z.object({
   /** 客户自己的货号 */
   customerItemNo: optionalText(100),
   remark: optionalText(500),
+  /** 分批交货时这一行自己的交期,只有订单用。空的按整张订单的 */
+  deliveryDate: day().nullish().transform((v) => v ?? null),
 });
 const charge = z.object({
   id: id(),
@@ -88,6 +90,9 @@ export function missingForSubmit(kind: SalesKind, v: SalesInput) {
   const until = kind === 'quotations' ? 'validUntil' : 'deliveryDate';
   if (!v[until]) missing.push({ path: until, code: 'required' });
   else if (v[until]! < v.date) missing.push({ path: until, code: 'beforeDate' });
+  if (kind === 'orders') {
+    v.lines.forEach((l, i) => l.deliveryDate && l.deliveryDate < v.date && missing.push({ path: `lines.${i}.deliveryDate`, code: 'beforeDate' }));
+  }
   return missing;
 }
 

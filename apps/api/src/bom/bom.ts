@@ -25,6 +25,7 @@ import { diff, toAuditEntry, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
 import { incomingByProduct } from '../purchase/progress.js';
 import { stockTotals } from '../stock/ledger.js';
+import { substitutesOf } from './substitutes.js';
 import { D } from '../decimal.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, notFound, parse } from '../errors.js';
@@ -472,12 +473,25 @@ export class BomService {
     if (can(actor.permissions, 'stock.view')) {
       const ids = [...totals.keys()];
       const [stock, incoming] = await Promise.all([stockTotals(this.db, ids), incomingByProduct(this.db, ids)]);
+      const free = (from: typeof stock, productId: string) => {
+        const s = from.get(productId);
+        return s ? D.max(new D(s.usable).minus(s.reserved), 0) : new D(0);
+      };
       for (const [productId, total] of totals) {
-        const s = stock.get(productId);
-        const available = s ? D.max(new D(s.usable).minus(s.reserved), 0) : new D(0);
+        const available = free(stock, productId);
         total.available = available.toFixed();
         total.incoming = (incoming.get(productId) ?? new D(0)).toFixed();
         total.short = D.max(new D(total.required).minus(available), 0).toFixed();
+      }
+      const others = await substitutesOf(this.db, ids.filter((x) => totals.get(x)!.short !== '0'));
+      const otherStock = await stockTotals(this.db, others.map((x) => x.substitute.id));
+      for (const { materialId, ratio, substitute } of others) {
+        const total = totals.get(materialId)!;
+        (total.substitutes ??= []).push({
+          product: substitute,
+          required: ratio.times(total.short!).toDecimalPlaces(decimals.get(substitute.unitCode)!, D.ROUND_UP).toFixed(),
+          available: free(otherStock, substitute.id).toFixed(),
+        });
       }
     }
     return { tree, totals: [...totals.values()].sort((a, b) => (a.product.code < b.product.code ? -1 : 1)) };

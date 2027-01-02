@@ -60,6 +60,7 @@ export const AUDIT_ACCESS = {
   'calendar-days': ['production.view'],
   'product-times': ['production.view'],
   boms: ['bom.view'],
+  substitutes: ['bom.view'],
   'bom-fees': ['bom.cost'],
   'exchange-rates': ['rate.view'],
   currencies: ['basic.view'],

@@ -181,7 +181,7 @@ export class StockService {
       this.db.stockBatch.findMany({ where: { productId: id }, orderBy: [{ date: 'desc' }, { batchNo: 'desc' }], take: 200 }),
       this.db.stockReservation.findMany({
         where: { productId: id, quantity: { gt: 0 } },
-        include: { salesLine: { select: { document: { select: { id: true, code: true, deliveryDate: true } } } } },
+        include: { salesLine: { select: { deliveryDate: true, document: { select: { id: true, code: true, deliveryDate: true } } } } },
       }),
       this.incoming([id]),
     ]);
@@ -202,7 +202,7 @@ export class StockService {
           salesLineId: r.salesLineId,
           orderId: r.salesLine.document.id,
           orderCode: r.salesLine.document.code,
-          deliveryDate: dayOf(r.salesLine.document.deliveryDate),
+          deliveryDate: dayOf(r.salesLine.deliveryDate ?? r.salesLine.document.deliveryDate),
           quantity: r.quantity.toFixed(),
         }))
         .sort((a, b) => ((a.deliveryDate ?? '') < (b.deliveryDate ?? '') ? -1 : 1)),

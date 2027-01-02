@@ -90,6 +90,9 @@ export const bomReplaceSchema = z
   })
   .refine((v) => v.fromId !== v.toId, { path: ['toId'], error: 'bomSameMaterial' });
 
+/** 替代料:缺料时用 substituteId 顶上,用量 = 原用量 × 倍数 */
+export const substituteSchema = z.object({ id: id(), substituteId: ref(), ratio: positive(12, 6), note: optionalText(500) });
+
 /** 每张 BOM 各自成功或失败,error 是错误代码 */
 export interface BomReplaceResult {
   id: string;
@@ -157,6 +160,8 @@ export interface BomTotal {
   incoming?: string;
   /** 减去库存还差多少,够用是 0 */
   short?: string;
+  /** 缺料时可以用的替代料。required 是补上全部缺口要用多少 */
+  substitutes?: { product: BomProduct; required: string; available: string }[];
   unitCode: string;
   missingBom: boolean;
 }

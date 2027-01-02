@@ -76,7 +76,7 @@ describe('权限清单', () => {
     expect(visible()).toEqual([]);
     expect(visible('customer.view', 'order.view')).toEqual([]);
     expect(visible('customer.view', 'customer.viewAll')).toEqual(['customers']);
-    expect(visible('bom.view')).toEqual(['boms']);
+    expect(visible('bom.view')).toEqual(['boms', 'substitutes']);
     expect(visible('quality.view')).toEqual([]);
     expect(visible('quality.view', 'quality.viewAll')).toEqual(['quality-cases']);
     expect(visible('*')).toContain('bom-fees');

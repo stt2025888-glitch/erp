@@ -879,3 +879,5 @@ small.late { color: #b0452f; }
 .ant-btn.last-price.rate-stale { color: #96660f; }
 .agreed-head { display: grid; grid-template-columns: 1.2fr 1fr 1fr 2fr; gap: 0 12px; }
 @media (max-width: 720px) { .agreed-head { grid-template-columns: 1fr 1fr; } }
+.who-row > :first-child { width: 290px; }
+@media (max-width: 720px) { .who-row { flex-direction: column; gap: 6px; } .who-row > :first-child { width: auto; } }

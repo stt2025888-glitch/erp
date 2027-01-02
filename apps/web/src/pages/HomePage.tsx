@@ -199,6 +199,7 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'quotations' || e.entity === 'samples' || e.entity === 'inquiries' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
   if (e.entity === 'commission-rates') return '/sales-commission';
+  if (e.entity === 'substitutes') return `/products?open=${e.entityId}&tab=substitutes`;
   if (e.entity === 'customer-prices') return `/customers?open=${e.entityId}&tab=agreed`;
   if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
@@ -581,7 +582,7 @@ function SalesDue() {
           <Link className="news" key={r.id} to={`/${k}?open=${r.id}`}>
             <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
             <span className="push">
-              <DaysLeft date={k === 'quotations' ? r.validUntil : r.deliveryDate} />
+              <DaysLeft date={k === 'quotations' ? r.validUntil : (r.nextDelivery ?? r.deliveryDate)} />
             </span>
           </Link>
         ))}

@@ -7,7 +7,8 @@ import {
   type Permission,
   type PermissionModule,
 } from '@erp/shared';
-import { localName, permissionAction, useI18n, type Key } from '../i18n';
+import type { Row } from '../api';
+import { localName, permissionAction, permissionText, useI18n, type Key } from '../i18n';
 
 // 'customer.view' → 资料 'customer'、动作 'view'。新模块在 shared/permissions.ts 登记后,这里自动出现
 const MODULES = (Object.keys(PERMISSION_MODULES) as PermissionModule[]).map((module) => ({
@@ -97,6 +98,49 @@ export function PermissionView({ permissions, source }: { permissions: string[];
         ))
       }
     />
+  );
+}
+
+/** 每个敏感权限现在有哪些人、从哪个角色来的。老板什么都有,只在上面写一次 */
+export function SensitiveAccess({ roles }: { roles: Row[] }) {
+  const { t, locale } = useI18n();
+  const active = roles.filter((r) => r.active);
+  const names = (r: Row) => (r.users as Row[]).filter((u) => u.active);
+  const bosses = [...new Set(active.filter((r) => r.permissions.includes('*')).flatMap(names).map((u) => u.name as string))];
+  const holders = (p: Permission) => {
+    const found = new Map<string, { name: string; roles: string[] }>();
+    for (const r of active.filter((x) => x.permissions.includes(p)))
+      for (const u of names(r)) found.set(u.id, { name: u.name, roles: [...(found.get(u.id)?.roles ?? []), localName(locale, r as never)] });
+    return [...found.values()];
+  };
+  return (
+    <>
+      <p className="muted">{t('perm.whoHint')}</p>
+      <p>{t('perm.boss', { names: bosses.join(t('ui.comma')) })}</p>
+      {MODULES.map(({ module, subjects }) => {
+        const list = subjects.flatMap(([, permissions]) => permissions).filter(isSensitive);
+        if (!list.length) return null;
+        return (
+          <section className="permission-module" key={module}>
+            <h3>{t(`nav.${module}` as Key)}</h3>
+            {list.map((p) => {
+              const people = holders(p);
+              return (
+                <div className="permission-row who-row" key={p}>
+                  <span>{permissionText(t, p)}</span>
+                  <span>
+                    {people.length === 0 && <span className="muted">{t('perm.onlyBoss')}</span>}
+                    {people.map((u, i) => (
+                      <Tag key={i} title={u.roles.join(t('ui.comma'))}>{`${u.name} · ${u.roles.join(t('ui.comma'))}`}</Tag>
+                    ))}
+                  </span>
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+    </>
   );
 }
 

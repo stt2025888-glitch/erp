@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { DeleteOutlined, PlusOutlined, SnippetsOutlined } from '@ant-design/icons';
-import { Alert, AutoComplete, Button, Col, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
+import { DeleteOutlined, PlusOutlined, SnippetsOutlined, SplitCellsOutlined } from '@ant-design/icons';
+import { Alert, AutoComplete, Button, Col, DatePicker, Form, Input, InputNumber, Row as GridRow, Select, Table } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { compareDecimal, convertPrice, INCOTERMS, isZero, marginPercentOf, multiply, salesTotals, standardPrice, wholeCartons, type BomProduct, type PriceTier, type SalesKind } from '@erp/shared';
@@ -555,24 +555,42 @@ function Lines({
               },
               { title: t('f.amount'), width: 130, align: 'right', render: (_, r) => <Amount index={r.name} /> },
               {
-                title: t('f.remark'),
+                title: kind === 'orders' ? `${t('f.remark')} / ${t('f.deliveryDate')}` : t('f.remark'),
                 width: 170,
                 render: (_, r) => (
-                  <Form.Item name={[r.name, 'remark']}>
-                    <Input aria-label={t('f.remark')} />
-                  </Form.Item>
+                  <>
+                    <Form.Item name={[r.name, 'remark']}>
+                      <Input aria-label={t('f.remark')} />
+                    </Form.Item>
+                    {kind === 'orders' && (
+                      <Form.Item name={[r.name, 'deliveryDate']} getValueProps={(v) => ({ value: v ? dayjs(v) : null })} normalize={(v) => v?.format('YYYY-MM-DD') ?? null}>
+                        <DatePicker size="small" aria-label={t('batch.date')} placeholder={t('batch.same')} style={{ width: '100%' }} />
+                      </Form.Item>
+                    )}
+                  </>
                 ),
               },
               {
                 width: 52,
                 render: (_, r) => (
-                  <Button
-                    type="text"
-                    icon={<DeleteOutlined />}
-                    aria-label={t('act.remove')}
-                    title={t('act.remove')}
-                    onClick={() => remove(r.name)}
-                  />
+                  <>
+                    <Button
+                      type="text"
+                      icon={<DeleteOutlined />}
+                      aria-label={t('act.remove')}
+                      title={t('act.remove')}
+                      onClick={() => remove(r.name)}
+                    />
+                    {kind === 'orders' && lines[r.name]?.productId && (
+                      <Button
+                        type="text"
+                        icon={<SplitCellsOutlined />}
+                        aria-label={t('batch.split')}
+                        title={t('batch.split')}
+                        onClick={() => add({ ...form.getFieldValue(['lines', r.name]), id: newId(), quantity: null, deliveryDate: null }, r.name + 1)}
+                      />
+                    )}
+                  </>
                 ),
               },
             ]}

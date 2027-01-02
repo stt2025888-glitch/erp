@@ -26,6 +26,7 @@ import { OverviewController, OverviewService } from './finance/overview.js';
 import { PlanController, PlanService } from './finance/plan.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
+import { SubstitutesController, SubstitutesService } from './bom/substitutes.js';
 import { CustomerPricesController, CustomerPricesService } from './sales/customer-prices.js';
 import { PricesController, PricesService } from './sales/prices.js';
 import { InquiriesController, InquiriesService } from './sales/inquiries.js';
@@ -83,6 +84,7 @@ import { QueriesController } from './system/queries.js';
     SimilarCustomersController,
     PricesController,
     CustomerPricesController,
+    SubstitutesController,
     InquiriesController,
     SalesFilesController,
     SamplesController,
@@ -144,6 +146,7 @@ import { QueriesController } from './system/queries.js';
     SimilarCustomersService,
     PricesService,
     CustomerPricesService,
+    SubstitutesService,
     InquiriesService,
     SalesFilesService,
     SamplesService,

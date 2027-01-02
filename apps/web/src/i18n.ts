@@ -613,7 +613,7 @@ const zh = {
   'price.updated': '{name} 改于 {date}',
   'price.standard': '标准价 {price}',
   'product-prices': '标准售价',
-  'perm.price': '设置产品的标准售价',
+  'perm.price': '设置标准售价和客户协议价',
   'err.priceTiers': '同一个起订数量只能填一次',
   'samples': '样品',
   'sample.new': '新建样品单',

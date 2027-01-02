@@ -18,6 +18,7 @@ import { SimilarCustomers } from './SimilarCustomers';
 import { PriceAdjustModal } from '../sales/PriceAdjustModal';
 import { PriceList } from '../sales/PriceList';
 import { ProductPhoto } from './ProductPhoto';
+import { Substitutes } from '../bom/Substitutes';
 import { CustomerPrices } from '../sales/CustomerPrices';
 import { Certificates } from './Certificates';
 import { Related } from './Related';
@@ -479,6 +480,7 @@ function RecordDrawer({
             ...(resource === 'products' && can(me.permissions, 'quotation.view')
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
               : []),
+            ...(resource === 'products' && row!.type !== 'FINISHED' && can(me.permissions, 'bom.view') ? [{ key: 'substitutes', label: t('sub.title'), children: <Substitutes product={row!} /> }] : []),
             ...(resource === 'work-centers' && can(me.permissions, 'bom.cost')
               ? [{ key: 'rate', label: t('rate.title'), children: <HourlyRate id={id!} /> }]
               : []),

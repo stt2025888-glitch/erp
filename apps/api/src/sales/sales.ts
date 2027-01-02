@@ -35,7 +35,7 @@ import { stockTotals } from '../stock/ledger.js';
 import { lockBaseCurrency } from '../system/company.js';
 import { agreedPrices } from './customer-prices.js';
 import { receivableRows } from './receivable.js';
-import { beforeOrderChange, checkNotShipped, openWorkOf, receivedByOrder, releaseReservations, shippedInFull } from './follow.js';
+import { beforeOrderChange, checkNotShipped, openWorkOf, nextDelivery, receivedByOrder, releaseReservations, shippedInFull } from './follow.js';
 
 // 报价单和销售订单。业务规则见 docs/sales.md,字段和金额算法在 @erp/shared 的 sales.ts
 
@@ -156,6 +156,8 @@ interface ContentLine {
   remark: string;
   sourceLineId: string | null;
   imageId: string | null;
+  /** 以前提交的变更里没有 */
+  deliveryDate?: string | null;
 }
 
 const dayOf = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
@@ -203,6 +205,7 @@ const contentOf = (d: FullDocument): Content => ({
     unitPrice: l.unitPrice.toFixed(),
     amount: l.amount.toFixed(),
     unitCost: l.unitCost?.toFixed() ?? null,
+    deliveryDate: dayOf(l.deliveryDate),
   })),
 });
 
@@ -235,7 +238,7 @@ const describe = (c: Content) => ({
   leadTime: c.leadTime,
   tolerancePercent: c.tolerancePercent,
   items: c.lines.map((l) =>
-    [`${l.productCode} ${l.nameZh} × ${l.quantity} ${l.unitCode} @ ${l.unitPrice}`, l.customerItemNo && `[${l.customerItemNo}]`, l.remark && `(${l.remark})`]
+    [`${l.productCode} ${l.nameZh} × ${l.quantity} ${l.unitCode} @ ${l.unitPrice}`, l.customerItemNo && `[${l.customerItemNo}]`, l.deliveryDate, l.remark && `(${l.remark})`]
       .filter(Boolean)
       .join(' '),
   ),
@@ -330,12 +333,13 @@ export class SalesService {
     this.authorize(actor, kind, 'view');
     const { page, pageSize, q, status, today, customerId, productId, from, to } = parse(listQuery, query);
     const soon = new Date(toDate(today)!.getTime() + DUE_DAYS * 86_400_000);
-    const done = kind === 'orders' && (status === 'DUE' || status === 'SHIPPED') ? await shippedInFull(this.db) : [];
+    const done = kind === 'orders' && status === 'SHIPPED' ? await shippedInFull(this.db) : [];
+    const waiting = kind === 'orders' && status === 'DUE' ? [...(await nextDelivery(this.db, { until: soon }))] : [];
     // 快到期:报价快过有效期、还没转订单;订单快到交期或已经过了、货还没出够
     const due: Prisma.SalesDocumentWhereInput =
       kind === 'quotations'
         ? { status: 'EFFECTIVE', validUntil: { gte: toDate(today)!, lte: soon }, orders: { none: { status: { not: 'VOID' } } }, losses: { none: { status: 'VALID' } } }
-        : { status: 'EFFECTIVE', deliveryDate: { lte: soon }, id: { notIn: done } };
+        : { status: 'EFFECTIVE', id: { in: waiting.map(([id]) => id) } };
     // 该去问结果的报价:发出几天了,没下单、没标没成交、没过期,这几天也没联系过客户、没约好以后再联系
     const silent = new Date(toDate(today)!.getTime() - CHASE_DAYS * 86_400_000);
     const chase: Prisma.SalesDocumentWhereInput = {
@@ -425,10 +429,13 @@ export class SalesService {
       this.db.salesDocument.count({ where }),
     ]);
     const shipped = new Set(kind === 'orders' ? await shippedInFull(this.db, rows.map((d) => d.id)) : []);
+    const next = kind === 'orders' ? await nextDelivery(this.db, { ids: rows.map((d) => d.id) }) : new Map<string, string>();
     return {
       items: rows.map(({ customer, _count, lines, losses, ...d }) => ({
         ...d,
         allShipped: shipped.has(d.id),
+        /** 还没出够的明细里最早的交期,分批交货时和整单的交期不一样 */
+        nextDelivery: next.get(d.id) ?? null,
         lossReason: losses[0]?.reason ?? null,
         ...(lines && { lines: lines.map((l) => ({ ...l, quantity: l.quantity.toFixed(), unitPrice: l.unitPrice.toFixed() })) }),
         date: dayOf(d.date),
@@ -702,7 +709,7 @@ export class SalesService {
         validUntil: null,
         deliveryDate: null,
         charges: content.charges.map((c) => ({ ...c, id: crypto.randomUUID() })),
-        lines: content.lines.map((l) => ({ ...l, id: crypto.randomUUID() })),
+        lines: content.lines.map((l) => ({ ...l, id: crypto.randomUUID(), deliveryDate: null })),
       });
       return { input, source: null, copiedFrom: source };
     });
@@ -1115,7 +1122,7 @@ export class SalesService {
 
     const { rate, rateDate } = keep ?? (await this.findRate(tx, input.currencyCode, company.baseCurrencyCode, input.date));
     if (rate === null && mode !== 'draft') throw fieldError('currencyCode', 'rateMissing');
-    const lines = await this.resolveLines(tx, input, before, keep, company.baseCurrencyCode, check);
+    const lines = await this.resolveLines(tx, kind, input, before, keep, company.baseCurrencyCode, check);
     const decimals = keep?.currencyDecimals ?? currency.decimals;
     if (!hasScale(input.discount, decimals)) throw fieldError('discount', 'scale');
     input.charges.forEach((c, i) => {
@@ -1165,6 +1172,7 @@ export class SalesService {
 
   private async resolveLines(
     tx: Tx,
+    kind: SalesKind,
     input: SalesInput,
     before: Content | null,
     keep: Content | null,
@@ -1183,7 +1191,7 @@ export class SalesService {
       const same = before?.lines.some((x) => x.productId === l.productId) ?? false;
       const p = check(products.find((x) => x.id === l.productId) ?? null, `lines.${i}.productId`, same);
       if (!hasScale(l.quantity, p.unit.decimals)) throw fieldError(`lines.${i}.quantity`, 'scale');
-      const base = { ...l, sourceLineId: old?.sourceLineId ?? null };
+      const base = { ...l, deliveryDate: kind === 'orders' ? l.deliveryDate : null, sourceLineId: old?.sourceLineId ?? null };
       const kept = keep?.lines.find((x) => x.id === l.id && x.productId === l.productId);
       if (kept) {
         const { productCode, nameZh, nameEn, spec, specEn, hsCode, unitCode, unitCost } = kept;
@@ -1320,7 +1328,7 @@ export class SalesService {
     const added: Prisma.SalesLineCreateManyInput[] = [];
     for (const [i, line] of after.entries()) {
       const at = before.findIndex((b) => b.id === line.id);
-      const data = { ...line, position: i + 1 };
+      const data = { ...line, deliveryDate: toDate(line.deliveryDate ?? null), position: i + 1 };
       if (at < 0) added.push({ ...data, documentId });
       else if (at !== i || removed.length || Object.keys(diff({ ...before[at]! }, { ...line })).length) {
         await tx.salesLine.updateMany({ where: { id: line.id, documentId }, data });

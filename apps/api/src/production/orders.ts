@@ -257,16 +257,16 @@ export class ProductionService {
     if (!idField().safeParse(productId).success) throw notFound();
     const lines = await this.db.salesLine.findMany({
       where: { productId, document: { kind: 'ORDER', status: 'EFFECTIVE' } },
-      select: { id: true, documentId: true, document: { select: { code: true, deliveryDate: true } } },
+      select: { id: true, documentId: true, deliveryDate: true, document: { select: { code: true, deliveryDate: true } } },
       orderBy: { document: { deliveryDate: 'asc' } },
       take: 100,
     });
     const items = [];
     for (const l of lines) {
       const [demand] = await orderDemand(this.db, l.documentId, [l.id]);
-      if (demand && demand.remaining !== '0') items.push({ id: l.id, code: l.document.code, deliveryDate: dayOf(l.document.deliveryDate), remaining: demand.remaining, unitCode: demand.unitCode });
+      if (demand && demand.remaining !== '0') items.push({ id: l.id, code: l.document.code, deliveryDate: dayOf(l.deliveryDate ?? l.document.deliveryDate), remaining: demand.remaining, unitCode: demand.unitCode });
     }
-    return items;
+    return items.sort((a, b) => ((a.deliveryDate ?? '9') < (b.deliveryDate ?? '9') ? -1 : 1));
   }
 
   // ───────────── 新建、修改、改状态 ─────────────

@@ -226,14 +226,16 @@ export class SalesStatsService {
         FROM "ShipmentLine" l JOIN "Shipment" s ON s.id = l."shipmentId" AND s.status = 'SHIPPED'
         WHERE l."orderId" IN (SELECT id FROM o) GROUP BY 1, 2
       ), each AS (
-        SELECT o.id, o.status, o."deliveryDate", max(out.last) AS last,
-               bool_and(coalesce(out.quantity, 0) >= l.quantity * (100 - o."tolerancePercent") / 100) AS complete
+        SELECT o.id, o.status,
+               bool_and(coalesce(out.quantity, 0) >= l.quantity * (100 - o."tolerancePercent") / 100) AS complete,
+               bool_or(out.last > coalesce(l."deliveryDate", o."deliveryDate")) AS "lateLine",
+               bool_or(coalesce(out.quantity, 0) < l.quantity * (100 - o."tolerancePercent") / 100 AND coalesce(l."deliveryDate", o."deliveryDate") < ${today}::date) AS "lateOpen"
         FROM o JOIN "SalesLine" l ON l."documentId" = o.id LEFT JOIN out ON out."salesLineId" = l.id
-        WHERE o."deliveryDate" IS NOT NULL GROUP BY o.id, o.status, o."deliveryDate"
+        WHERE o."deliveryDate" IS NOT NULL GROUP BY o.id, o.status
       )
-      SELECT (count(*) FILTER (WHERE (complete OR status = 'DONE') AND last <= "deliveryDate"))::int AS "onTime",
-             (count(*) FILTER (WHERE ((complete OR status = 'DONE') AND last > "deliveryDate")
-               OR (NOT complete AND status = 'EFFECTIVE' AND "deliveryDate" < ${today}::date)))::int AS late
+      SELECT (count(*) FILTER (WHERE (complete OR status = 'DONE') AND NOT "lateLine"))::int AS "onTime",
+             (count(*) FILTER (WHERE ((complete OR status = 'DONE') AND "lateLine")
+               OR (NOT complete AND status = 'EFFECTIVE' AND "lateOpen")))::int AS late
       FROM each`;
     return row!;
   }

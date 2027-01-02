@@ -459,6 +459,8 @@ model Product {
   category          ProductCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   certificates      Certificate[]
   customerPrices    CustomerPrice[]
+  substitutes       MaterialSubstitute[] @relation("material")
+  substituteFor     MaterialSubstitute[] @relation("substitute")
 
   @@index([categoryId])
 }
@@ -541,6 +543,26 @@ model Bom {
   operations  BomOperation[]
 
   @@unique([productId, revision])
+}
+
+// 替代料。登记后不能改,由触发器保护;同一对料只能有一条有效的(部分唯一索引)
+model MaterialSubstitute {
+  id            String    @id @db.Uuid
+  materialId    String    @db.Uuid
+  substituteId  String    @db.Uuid
+  // 替代料用量 = 原用量 × 倍数
+  ratio         Decimal   @db.Decimal(12, 6)
+  note          String    @default("")
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  stoppedAt     DateTime? @db.Timestamptz(3)
+  stoppedByName String    @default("")
+  material      Product   @relation("material", fields: [materialId], references: [id], onDelete: Restrict)
+  substitute    Product   @relation("substitute", fields: [substituteId], references: [id], onDelete: Restrict)
+
+  @@index([materialId])
+  @@index([substituteId])
 }
 
 // 主键带 bomId:复制成新版本时行的 id 不变,并保证用料只能指向同一张 BOM 的工序
@@ -697,7 +719,8 @@ model SalesLine {
   productionOrders ProductionOrder[]
   // 客户自己的货号
   customerItemNo   String               @default("")
-  // 由报价单的哪一行转来
+  // 分批交货时这一行自己的交期。空的按整张订单的
+  deliveryDate     DateTime?            @db.Date
   // 选产品当时用的图片
   imageId          String?              @db.Uuid
   image            ProductImage?        @relation(fields: [imageId], references: [id], onDelete: Restrict)

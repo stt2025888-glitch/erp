@@ -592,3 +592,32 @@ it('付款习惯:按每次出货的到期日看钱哪天收够;没付的算晚�
   await ship(open, '10', dayFrom(-5));
   expect(await habit()).toEqual({ times: 3, late: 2, average: 11, longest: 16 });
 });
+
+it('分批交货:按还没出够的那一行的交期提醒、跟单和算缺料;只改交期不用审批;报价单没有', async () => {
+  const p = await ctx.boss.make('products', product());
+  await stockIn(p.id, '4');
+  const c = await buyer();
+  const made = await draft(c.id, [{ productId: p.id, quantity: '4', deliveryDate: dayFrom(2) }, { productId: p.id, quantity: '6', deliveryDate: dayFrom(40) }, { productId: p.id, quantity: '1' }]);
+  const o = await ok(act(made.id, 'SUBMIT'));
+  expect(o.lines.map((l: Json) => l.deliveryDate)).toEqual([dayFrom(2), dayFrom(40), null]);
+  const inList = async (status: string) => (await ok(sales.get(`/sales/orders?status=${status}&today=${today}&pageSize=100`))).items.find((x: Json) => x.id === o.id);
+  const tracked = async () => (await ok(ctx.boss.get(`/sales-tracking?customerId=${c.id}&today=${today}`))).items[0];
+  // 整单的交期改到 60 天后,这时最早的是第一批
+  await ok(change(o, { lines: o.lines, deliveryDate: dayFrom(60) }));
+  expect((await inList('DUE')).nextDelivery).toBe(dayFrom(2));
+  expect(await tracked()).toMatchObject({ deliveryDate: dayFrom(2), risk: null });
+  const needed = async () => (await ok(ctx.boss.get(`/purchase/options/demands/${p.id}`)) as unknown as Json[]).map((d) => [d.deliveryDate, d.remaining]);
+  expect(await needed()).toEqual([[dayFrom(2), '4'], [dayFrom(40), '6'], [dayFrom(60), '1']]);
+  await ship(o, '4', today);
+  expect(await inList('DUE')).toBeUndefined();
+  expect(await tracked()).toMatchObject({ deliveryDate: dayFrom(40), risk: null });
+  // 第二批提前到 5 天后,又没安排,要提醒
+  const changed = await ok(change(o, { deliveryDate: dayFrom(60), lines: o.lines.map((l: Json, i: number) => (i === 1 ? { ...l, deliveryDate: dayFrom(5) } : l)) }));
+  expect(changed.status).toBe('EFFECTIVE');
+  expect(await tracked()).toMatchObject({ deliveryDate: dayFrom(5), risk: 'NOT_ARRANGED' });
+  // 日期早于单据日期不能提交;报价单不存
+  const early = await draft(c.id, [{ productId: p.id, quantity: '1', deliveryDate: dayFrom(-61) }]);
+  expect(await failed(act(early.id, 'SUBMIT'))).toEqual({ path: 'lines.0.deliveryDate', code: 'beforeDate' });
+  const q = await ok(sales.post('/sales/quotations', { id: randomUUID(), customerId: c.id, date: today, currencyCode: 'USD', lines: [{ id: randomUUID(), productId: p.id, quantity: '1', unitPrice: '1', deliveryDate: today }] }));
+  expect(q.lines[0].deliveryDate).toBeNull();
+});
