@@ -1,4 +1,4 @@
-import type { ExportName, Locale } from '@erp/shared';
+import { STOCK_REPORT_PARTS, type ExportName, type Locale } from '@erp/shared';
 import type { Row } from './api';
 import { expenseNote, moveName } from './finance/common';
 import { localName, translator, type Key } from './i18n';
@@ -70,6 +70,12 @@ const COLUMNS = {
     ...([0, 1, 2, 3, 4] as const).map((i): Column => [`age.part.${i}`, (r) => number(r.parts[i])]),
     text('age.oldest', 'oldest'), text('age.lastOut', 'lastOut'), amount('age.used', 'used'), ['age.enough', (r) => number(r.enough === null ? null : String(r.enough))], amount('stock.value', 'value'),
   ],
+  'stock-report': [
+    text('f.code', 'code'), ['f.product', (r, _, locale) => localName(locale, r)], text('f.spec', 'spec'), ['f.type', (r, t) => t(`type.${r.type}` as Key)], text('f.unitCode', 'unitCode'),
+    ...(['opening', ...STOCK_REPORT_PARTS, 'closing'] as const).map((c): Column => [`flow.${c}`, (r) => number(r.quantities[c])]),
+    // 看不到成本的人没有这几列
+    ...(['opening', ...STOCK_REPORT_PARTS, 'closing'] as const).map((c): Column => [`flow.amount.${c}`, (r) => number(r.amounts?.[c] ?? null)]),
+  ],
   'cash-flow': [
     text('f.date', 'date'), ['f.type', (r, t) => moveName(t, r)], text('f.documentCode', 'code'), text('f.partner', 'party'), text('f.bankAccount', 'bank'), text('f.reference', 'reference'),
     text('f.currencyCode', 'currencyCode'), amount('cash.amount', 'amount'), amount('cash.fee', 'bankFee'),
@@ -104,6 +110,6 @@ export const isOperationExport = (name: ExportName): name is OperationExport => 
 export function operationSheet(name: OperationExport, items: Row[], locale: Locale): Sheet {
   const t = translator(locale);
   // 看不到成本的人,后端不给这两栏,标题也不要出现
-  const columns = (COLUMNS[name] as Column[]).filter(([title]) => !['stock.averageCost', 'stock.value'].includes(title) || items.some((r) => 'value' in r));
+  const columns = (COLUMNS[name] as Column[]).filter(([title]) => !['stock.averageCost', 'stock.value'].includes(title) || items.some((r) => 'value' in r)).filter(([title]) => !title.startsWith('flow.amount.') || items.some((r) => 'amounts' in r));
   return { name: t(name), header: columns.map(([title]) => t(title)), rows: items.map((r) => columns.map(([, value]) => value(r, t, locale))) };
 }

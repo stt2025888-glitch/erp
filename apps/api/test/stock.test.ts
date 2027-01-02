@@ -297,3 +297,39 @@ describe('库龄', () => {
     expect(items[0]).toMatchObject({ quantity: '6', parts: ['0', '0', '4', '0', '2'], lastOut: null, used: '0', enough: null });
   });
 });
+
+describe('收发存', () => {
+  const report = async (client: Client, query: string) => (await client.get(`/stock/report?${query}`)).body;
+  const before = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+
+  it('期初加收进减发出等于期末,金额也一样;冲回算在冲回那天', async () => {
+    const p = await ctx.boss.make('products', product());
+    const at = (quantity: string, extra: Json = {}) => [{ productId: p.id, locationId: locationA, quantity, ...extra }];
+    await post(ctx.boss, 'IN', at('100', { unitCost: '2' }), { date: before(40) });
+    const out = await post(ctx.boss, 'OUT', at('10'), { date: before(35) });
+    await post(ctx.boss, 'IN', at('100', { unitCost: '4' }), { date: before(5) });
+    await post(ctx.boss, 'OUT', at('20'), { date: before(4) });
+    await post(ctx.boss, 'TRANSFER', at('30', { toLocationId: locationB }), { date: before(3) });
+    await ctx.boss.post(`/stock/documents/${out.id}/reverse`, { id: randomUUID(), date: before(2), reason: '录错' });
+    const q = `q=${p.code}`;
+    const month = (await report(ctx.boss, `from=${before(30)}&to=${today}&${q}`)).items[0];
+    expect(month.quantities).toEqual({ opening: '90', purchase: '0', finish: '0', otherIn: '100', ship: '0', issue: '0', otherOut: '10', adjust: '0', closing: '180' });
+    const a = Object.fromEntries(Object.entries(month.amounts as Record<string, string>).map(([k, v]) => [k, Number(v)]));
+    expect(a.opening! + a.otherIn! - a.otherOut!).toBeCloseTo(a.closing!, 2);
+    expect(month.amounts.closing).toBe(Number((await stockOf(p.id)).value).toString());
+    // 以前的月份不因为后来冲回而改变
+    expect((await report(ctx.boss, `from=${before(60)}&to=${before(30)}&${q}`)).items[0].quantities).toMatchObject({ opening: '0', otherIn: '100', otherOut: '10', closing: '90' });
+  });
+
+  it('按仓库看时不列金额;看不到成本的人拿不到金额;日期反了会提示', async () => {
+    const p = await ctx.boss.make('products', product());
+    await post(ctx.boss, 'IN', [{ productId: p.id, locationId: locationA, quantity: '5', unitCost: '3' }]);
+    const range = `from=${before(1)}&to=${today}&q=${p.code}`;
+    const { id } = (await ctx.db.warehouse.findUniqueOrThrow({ where: { code: 'WH1' } }));
+    const byWarehouse = await report(ctx.boss, `${range}&warehouseId=${id}`);
+    expect([byWarehouse.items[0].quantities.closing, byWarehouse.items[0].amounts, byWarehouse.amounts]).toEqual(['5', undefined, undefined]);
+    const seen = await report(warehouse, range);
+    expect([seen.items[0].quantities.closing, JSON.stringify(seen).includes('amounts')]).toEqual(['5', false]);
+    expect((await ctx.boss.get(`/stock/report?from=${today}&to=${before(1)}`)).body.fields[0]).toEqual({ path: 'to', code: 'beforeDate' });
+  });
+});

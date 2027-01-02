@@ -26,6 +26,7 @@ export const AUDIT_ACCESS = {
   locations: ['warehouse.view'],
   stock: ['stock.view'],
   'stock-aging': ['stock.view'],
+  'stock-report': ['stock.view'],
   'stock-documents': ['stock.view'],
   'stock-batches': ['stock.view'],
   'stock-reservations': ['stock.view'],
