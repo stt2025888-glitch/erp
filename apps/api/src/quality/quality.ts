@@ -259,6 +259,7 @@ export class QualityService {
         customerId: true, customerName: true,
         productId: true, productCode: true, productNameZh: true, productNameEn: true,
         assigneeId: true, assignee: { select: { name: true } },
+        tasks: { where: { status: { not: 'VOID' } }, select: { status: true, dueDate: true, doneDate: true } },
       },
       // 名称以最近一次的为准
       orderBy: [{ date: 'asc' }, { code: 'asc' }],
@@ -293,7 +294,15 @@ export class QualityService {
           },
         })
       : 0;
+    const tasks = rows.flatMap((r) => r.tasks);
     return {
+      /** 整改事项:按时是在期限当天或以前做好 */
+      actions: {
+        total: tasks.length,
+        done: tasks.filter((k) => k.status === 'DONE').length,
+        onTime: tasks.filter((k) => k.status === 'DONE' && k.doneDate! <= k.dueDate).length,
+        overdue: tasks.filter((k) => k.status === 'TODO' && dayOf(k.dueDate)! < filter.today).length,
+      },
       shipments,
       /** 每 100 次发货有几条反馈 */
       perHundred: shipments ? ((rows.length / shipments) * 100).toFixed(1) : null,

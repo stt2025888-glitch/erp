@@ -219,6 +219,16 @@ describe('汇总', () => {
     const mine = await stats(sales!);
     expect(mine.total).toBeGreaterThan(2);
     expect(mine).toMatchObject({ shipments: 1, perHundred: (mine.total * 100).toFixed(1), repeats: [{ id: `${cup.id}|${type}`, count: mine.total }], solvers: [{ id: engineer!.userId, count: 1 }] });
+    // 整改事项:按时做好、超期做好、超期没做、不做了
+    const p = await ctx.boss.make('products', product());
+    const c = await make({ productId: p.id });
+    const old = '2020-01-01';
+    for (const [dueDate, action] of [[today, 'DONE'], [old, 'DONE'], [old, ''], [old, 'VOID']] as const) {
+      const id = randomUUID();
+      await ok(sales!.post(`/quality/cases/${c.id}/tasks`, { id, title: 'x', assigneeId: engineer!.userId, dueDate }));
+      if (action) await ok(sales!.post(`/quality/cases/${c.id}/tasks/${id}/status`, { version: 1, action, doneDate: today }));
+    }
+    expect((await ok(sales!.get(`/quality/stats?productId=${p.id}&today=${today}`))).actions).toEqual({ total: 3, done: 2, onTime: 1, overdue: 1 });
     expect(await stats(other!)).toMatchObject({ total: 0, shipments: 0, perHundred: null, repeats: [], solvers: [] });
   });
 });

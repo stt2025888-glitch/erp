@@ -10,6 +10,7 @@ export const qualityTexts = {
   'trace.quality.newReturn': ['登记退货扣款', 'New return or credit'],
 
   'qstat.perHundred': ['这段时间发货 {shipments} 次，平均每 100 次发货有 {n} 条反馈。', '{shipments} shipments in this period, {n} feedbacks per 100 shipments.'],
+  'qstat.actions': ['整改事项共 {total} 件，做好 {done} 件，其中按时 {onTime} 件；超期没做 {overdue} 件。', '{total} actions, {done} done, {onTime} of them on time; {overdue} overdue.'],
   'qstat.repeats': ['反复出现的问题', 'Problems that came back'],
   'qstat.solvers': ['处理人', 'Handled by'],
 

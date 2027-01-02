@@ -1,4 +1,4 @@
-import { BulbOutlined, SendOutlined } from '@ant-design/icons';
+import { BulbOutlined, CarryOutOutlined, SendOutlined } from '@ant-design/icons';
 import { DatePicker, Result, Segmented, Skeleton } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -30,6 +30,7 @@ interface Stats {
   customers: Group[];
   repeats: Group[];
   solvers: Group[];
+  actions: { total: number; done: number; onTime: number; overdue: number };
   shipments: number;
   perHundred: string | null;
 }
@@ -139,6 +140,12 @@ export function StatsPage() {
               <p>
                 <SendOutlined />
                 {t('qstat.perHundred', { shipments: s.shipments, n: s.perHundred })}
+              </p>
+            )}
+            {s.actions.total > 0 && (
+              <p>
+                <CarryOutOutlined />
+                {t('qstat.actions', s.actions)}
               </p>
             )}
             {type && (
