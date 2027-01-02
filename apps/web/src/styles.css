@@ -866,6 +866,8 @@ small.late { color: #b0452f; }
   .load-sheet, .load-sheet.off { display: block; break-after: page; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .load-sheet:last-child { break-after: auto; }
   .load-picture { max-height: 110mm; }
+  .load-sheet .ant-table-content > table { width: 100% !important; font-size: 12px; }
+  .load-sheet .ant-table-cell { padding: 6px !important; white-space: normal; }
 }
 @media screen { .print-only, .load-sheet.off { display: none; } }
 
