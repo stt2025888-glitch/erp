@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { compareDecimal, salesSchema, text, type AuditEntry, type BomProduct, type SalesAction, type SalesKind } from '@erp/shared';
 import { api, newId, useCan, useMe, type Row } from '../api';
+import { OrderCredits } from '../customs/CreditsPage';
 import { AuditTable, Changes } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
@@ -321,6 +322,7 @@ export function SalesDrawer({
       <>
         {notices}
         <SalesView kind={kind} doc={pending && showing === 'after' ? pending.content : row} ordered={row.ordered} />
+        {kind === 'orders' && can('customs.view') && <OrderCredits orderId={row.id} />}
       </>
     )
   );

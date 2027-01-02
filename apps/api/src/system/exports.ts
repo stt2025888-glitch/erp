@@ -3,6 +3,7 @@ import { can, CASH_PERMISSIONS, EXPORT_MAX, EXPORTS, type ExportName } from '@er
 import { z } from 'zod';
 import { writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { CreditsService } from '../customs/credits.js';
 import { DeclarationsService } from '../customs/declarations.js';
 import { RefundsService } from '../customs/refunds.js';
 import { TaxInvoicesService } from '../customs/tax-invoices.js';
@@ -45,6 +46,7 @@ export class ExportsService {
     private readonly profit: ProfitService,
     private readonly cash: CashService,
     private readonly declarations: DeclarationsService,
+    private readonly credits: CreditsService,
     private readonly taxInvoices: TaxInvoicesService,
     private readonly refunds: RefundsService,
     private readonly stats: SalesStatsService,
@@ -133,6 +135,9 @@ export class ExportsService {
       case 'declarations':
         if (!can(actor.permissions, 'customs.view')) throw forbidden();
         return this.declarations.list(actor, filters, take);
+      case 'letters-of-credit':
+        if (!can(actor.permissions, 'customs.view')) throw forbidden();
+        return this.credits.list(actor, filters, take);
       case 'tax-invoices':
         if (!can(actor.permissions, 'taxInvoice.view')) throw forbidden();
         return this.taxInvoices.list(filters, take);

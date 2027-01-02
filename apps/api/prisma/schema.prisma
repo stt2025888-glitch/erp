@@ -322,6 +322,7 @@ model Customer {
   samples      Sample[]
   inquiries    Inquiry[]
   certificates Certificate[]
+  credits      LetterOfCredit[]
 
   @@index([ownerId])
 }
@@ -1290,6 +1291,7 @@ model Shipment {
   bookings          Booking[]
   declarations      CustomsDeclaration[]
   tradeDocuments    TradeDocument[]
+  presentations     LcPresentation[]
 
   @@index([date])
   @@index([customerId])
@@ -2445,4 +2447,92 @@ model SupplierQuoteLine {
 
   @@id([quoteId, lineId])
   @@index([lineId])
+}
+
+// ───────────── 信用证(规则见 docs/customs.md) ─────────────
+
+// 客户开来的信用证。审证通过以后内容只能通过改证来改(触发器保护)
+model LetterOfCredit {
+  id              String           @id @db.Uuid
+  // DRAFT 审证中;ACTIVE 可以出货;CLOSED 已结;VOID 已作废
+  status          String           @default("DRAFT")
+  lcNo            String
+  customerId      String           @db.Uuid
+  customerCode    String
+  customerName    String
+  issuingBank     String
+  advisingBank    String           @default("")
+  currencyCode    String
+  amount          Decimal          @db.Decimal(18, 2)
+  plusPercent     Decimal          @default(0) @db.Decimal(5, 2)
+  minusPercent    Decimal          @default(0) @db.Decimal(5, 2)
+  issuedOn        DateTime?        @db.Date
+  receivedOn      DateTime?        @db.Date
+  latestShipment  DateTime?        @db.Date
+  expiresOn       DateTime         @db.Date
+  expiryPlace     String           @default("")
+  // 装运后多少天内交单
+  presentDays     Int              @default(21)
+  tenor           String
+  usanceDays      Int?
+  partialAllowed  Boolean          @default(true)
+  transhipAllowed Boolean          @default(true)
+  tradeTerm       String?
+  loadingPort     String           @default("")
+  destinationPort String           @default("")
+  goods           String           @default("")
+  // [{ id, type, copies, note }]
+  documents       Json             @default("[]")
+  terms           String           @default("")
+  orderIds        String[]         @default([]) @db.Uuid
+  remark          String           @default("")
+  // 改过几次证
+  amendments      Int              @default(0)
+  amendNo         String           @default("")
+  amendedOn       DateTime?        @db.Date
+  statusNote      String           @default("")
+  version         Int              @default(1)
+  createdById     String?          @db.Uuid
+  createdByName   String
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+  customer        Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  presentations   LcPresentation[]
+
+  @@index([customerId])
+  @@index([status, latestShipment])
+  @@index([orderIds], type: Gin)
+}
+
+// 一票货向银行交单的进度。这里只记进度,收到的钱在订单里登记收款
+model LcPresentation {
+  id            String         @id @db.Uuid
+  creditId      String         @db.Uuid
+  shipmentId    String         @db.Uuid
+  shipmentCode  String
+  // PRESENTED 已交单;ACCEPTED 已承兑;PAID 已收汇;REFUSED 被拒付;VOID 登记错了
+  status        String         @default("PRESENTED")
+  presentedOn   DateTime       @db.Date
+  currencyCode  String
+  amount        Decimal        @db.Decimal(18, 2)
+  courier       String         @default("")
+  trackingNo    String         @default("")
+  discrepancy   String         @default("")
+  acceptedOn    DateTime?      @db.Date
+  // 远期信用证承兑后的付款日
+  dueOn         DateTime?      @db.Date
+  paidOn        DateTime?      @db.Date
+  paidAmount    Decimal?       @db.Decimal(18, 2)
+  closedOn      DateTime?      @db.Date
+  note          String         @default("")
+  version       Int            @default(1)
+  createdById   String?        @db.Uuid
+  createdByName String
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
+  credit        LetterOfCredit @relation(fields: [creditId], references: [id], onDelete: Restrict)
+  shipment      Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+
+  @@index([creditId])
+  @@index([shipmentId])
 }

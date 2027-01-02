@@ -80,6 +80,10 @@ const COLUMNS = {
     ['f.refundable', (r, t) => t(r.refundable ? 'ui.yes' : 'ui.no')],
     text('f.currencyCode', 'currencyCode'), amount('f.total', 'total'), amount('f.fob', 'fob'),
   ],
+  'letters-of-credit': [
+    text('f.lcNo', 'lcNo'), status('lc.status'), text('f.customer', 'customerName'), text('f.issuingBank', 'issuingBank'), ['orders', (r) => r.orders.join(', ')],
+    text('f.currencyCode', 'currencyCode'), amount('f.amount', 'amount'), amount('lc.presentedTotal', 'presented'), text('f.latestShipment', 'latestShipment'), text('f.lcExpiresOn', 'expiresOn'), text('f.presentBy', 'presentBy'),
+  ],
   'tax-invoices': [
     text('f.taxInvoiceNo', 'invoiceNo'), text('f.invoiceDate', 'date'), status('finance.status'), ['f.invoiceKind', (r, t) => t(`taxInvoice.kind.${r.kind}` as Key)], text('f.supplier', 'supplierName'),
     ['purchase-orders', (r) => r.orders.join(', ')], ['f.invoiceName', (r) => r.goods.join(', ')],

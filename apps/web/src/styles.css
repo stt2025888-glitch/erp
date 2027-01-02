@@ -179,6 +179,11 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .inline-list > span { display: inline-flex; align-items: center; gap: 4px; }
 .line-title { margin: 0 0 12px; }
 .line-title .code-chip { margin-left: 8px; }
+.lc-issues { margin: 0; padding-left: 18px; }
+.lc-issues .error { color: var(--red); }
+.lc-pre { white-space: pre-line; }
+.lc-docs { display: grid; gap: 8px; justify-items: start; }
+.lc-docs > div { display: grid; grid-template-columns: 190px 130px minmax(0, 1fr) 32px; gap: 8px; width: 100%; }
 .customs-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .customs-cards p { margin: 0 0 10px; }
 .customs-cards .ant-btn { margin-bottom: 14px; }

@@ -2,7 +2,7 @@
 export const EXPORTS = [
   'customers', 'suppliers', 'products', 'quotations', 'orders', 'receivables', 'inquiries', 'samples', 'sales-compare',
   'stock', 'stock-aging', 'purchase-orders', 'shipments', 'payables', 'payments', 'expenses', 'order-profit', 'cash-flow',
-  'declarations', 'tax-invoices', 'refund-tracking', 'refund-claims', 'refund-rates',
+  'declarations', 'letters-of-credit', 'tax-invoices', 'refund-tracking', 'refund-claims', 'refund-rates',
 ] as const;
 export type ExportName = (typeof EXPORTS)[number];
 /** 一次最多导出这么多条,再多请先筛选 */

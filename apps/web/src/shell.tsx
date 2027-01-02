@@ -34,6 +34,7 @@ import { ProductionPrint } from './production/ProductionPrint';
 import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
 import { BookingsPage } from './customs/BookingsPage';
+import { CreditsPage } from './customs/CreditsPage';
 import { BookingPrint, DeclarationPrint, FilingPrint } from './customs/CustomsPrint';
 import { DeclarationsPage } from './customs/DeclarationsPage';
 import { DocumentsPage as TradeDocumentsPage } from './customs/Documents';
@@ -180,6 +181,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'bookings', permission: 'customs.view', element: <BookingsPage /> },
       { key: 'declarations', permission: 'customs.view', element: <DeclarationsPage /> },
       { key: 'trade-documents', permission: 'customs.view', element: <TradeDocumentsPage /> },
+      { key: 'letters-of-credit', permission: 'customs.view', element: <CreditsPage /> },
       { key: 'tax-invoices', permission: 'taxInvoice.view', element: <TaxInvoicesPage /> },
       { key: 'missing-invoices', permission: 'taxInvoice.view', element: <MissingInvoicesPage />, inside: 'tax-invoices' },
       { key: 'refund-tracking', permission: 'refund.view', element: <RefundTrackingPage /> },

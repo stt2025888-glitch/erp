@@ -10,7 +10,7 @@ const translated = (t: T, key: string, fallback: string) => (isKey(key) ? t(key)
 const CODES: Record<string, string> = {
   severity: 'quality.severity', causeType: 'quality.cause', lossReason: 'loss', source: 'source', closeReason: 'inquiry.reason',
   mode: 'booking.mode', freightTerm: 'booking.freight', blType: 'booking.bl', docType: 'doc.type', docTypes: 'doc.type', docStatus: 'doc.status',
-  invoiceKind: 'taxInvoice.kind', invoiceUsage: 'taxInvoice.usage', refundMethod: 'refund.method',
+  invoiceKind: 'taxInvoice.kind', invoiceUsage: 'taxInvoice.usage', refundMethod: 'refund.method', tenor: 'lc.tenor',
   rest: 'rest', priority: 'schedule.priority', bankKind: 'bank.kind', bankType: 'bank.type',
 };
 
