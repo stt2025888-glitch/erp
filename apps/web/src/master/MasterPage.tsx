@@ -22,6 +22,7 @@ import { Certificates } from './Certificates';
 import { Related } from './Related';
 import { isImportable } from './table';
 import { PAGES, type PageConfig } from './pages';
+import { PriceHistory } from '../purchase/PriceHistory';
 
 const PAGE_SIZE = 20;
 const EMPTY_LOOKUPS = {
@@ -477,6 +478,7 @@ function RecordDrawer({
             ...(resource === 'products' && can(me.permissions, 'quotation.view')
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
               : []),
+            ...(resource === 'products' && can(me.permissions, 'purchase.view') ? [{ key: 'purchase-prices', label: t('prices.title'), children: <PriceHistory productId={id!} /> }] : []),
             ...(resource === 'work-centers' && can(me.permissions, 'bom.cost')
               ? [{ key: 'rate', label: t('rate.title'), children: <HourlyRate id={id!} /> }]
               : []),

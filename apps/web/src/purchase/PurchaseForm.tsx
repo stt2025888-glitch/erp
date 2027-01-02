@@ -10,6 +10,7 @@ import { DateItem } from '../sales/common';
 import { TotalsBox } from '../sales/SalesView';
 import { grouped } from '../ui';
 import { PurchaseProductSelect, SupplierSelect, type PurchaseProduct, type SupplierOption } from './common';
+import { PriceHistoryButton } from './PriceHistory';
 
 const isNumber = (v: unknown): v is string => typeof v === 'string' && /^\d{1,14}(\.\d{1,6})?$/.test(v);
 
@@ -220,6 +221,7 @@ function Lines({
                       {last && (
                         <small className="muted num">
                           {t('purchase.lastPrice', { price: grouped(last.unitPrice), currency: last.currencyCode, date: last.date })}
+                          <PriceHistoryButton product={known[lines[r.name]!.productId]!} />
                         </small>
                       )}
                     </>
