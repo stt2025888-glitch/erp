@@ -82,6 +82,9 @@ import { StockAgingPage } from './stock/StockAgingPage';
 import { StockReportPage } from './stock/StockReportPage';
 import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
+import { PieceRatesPage } from './production/PieceRatesPage';
+import { WagePrint } from './production/WagePrint';
+import { WagesPage } from './production/WagesPage';
 import { InspectionPrint } from './inspection/InspectionPrint';
 import { InspectionsPage } from './inspection/InspectionsPage';
 import { SamplePrint } from './sales/SamplePrint';
@@ -174,6 +177,8 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'production-needs', permission: 'production.edit', element: <NeedsPage key="making" making /> },
       { key: 'boms', permission: 'bom.view', element: <BomPage /> },
       { key: 'production-work', permission: 'production.view', element: <WorkPage /> },
+      { key: 'wages', permission: 'wage.view', element: <WagesPage /> },
+      { key: 'piece-rates', permission: 'wage.view', element: <PieceRatesPage />, inside: 'wages' },
       master('work-centers'),
       master('calendar-days'),
     ],
@@ -278,6 +283,7 @@ export function Root() {
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/price-requests/:id" element={<RequestPrint />} />
       <Route path="/print/inspections/:id" element={<InspectionPrint />} />
+      <Route path="/print/wages/:id" element={<WagePrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />
       <Route path="/print/shipments/:id/:kind" element={<ShipmentPrint />} />

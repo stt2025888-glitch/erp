@@ -94,6 +94,8 @@ export const PERMISSION_MODULES = {
     'production.edit': { needs: ['production.view', 'bom.view'] }, // 开生产单、下达和完成
     'production.report': { needs: ['production.view'] }, // 报工,外加工发出和收回
     'production.stock': { needs: ['production.view', 'stock.view'] }, // 仓库发料、退料和完工入库
+    'wage.view': { sensitive: true }, // 计件单价和工资单
+    'wage.edit': { needs: ['wage.view'], sensitive: true }, // 定单价,算工资
   },
   settings: {
     'rate.view': {},
