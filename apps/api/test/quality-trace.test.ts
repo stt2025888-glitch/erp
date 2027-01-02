@@ -171,6 +171,28 @@ describe('整改事项', () => {
   });
 });
 
+describe('以前出过的质量问题', () => {
+  it('按问题类型合并,只给提交过的方案;做生产和验货的人看得到内容,看不到客户也不能点进去', async () => {
+    const worker = await ctx.as('PRODUCTION');
+    const p = await ctx.boss.make('products', product());
+    const a = await make({ productId: p.id, assigneeId: engineer!.userId, title: '不能给车间看的标题', severity: 'CRITICAL' });
+    await make({ productId: p.id });
+    const path = `/quality/products/${a.productId}/lessons`;
+    const c = await ok(engineer!.patch(`/quality/cases/${a.id}/solution`, { version: a.version, rootCause: '草稿原因', causeType: 'MATERIAL', corrective: '更换', preventive: '每批抽检内径' }));
+    const draft = JSON.stringify((await worker.get(path)).body);
+    expect(draft).not.toContain('草稿原因');
+    await ok(engineer!.post(`/quality/cases/${a.id}/status`, { version: c.version, action: 'SUBMIT' }));
+    const list = (await ok(worker.get(path))) as unknown as Json[];
+    expect(list[0]).toMatchObject({ count: 2, open: 2, serious: true, rootCause: '草稿原因', preventive: '每批抽检内径', caseId: null });
+    expect(JSON.stringify(list)).not.toContain('不能给车间看的标题');
+    expect(JSON.stringify(list)).not.toContain(a.customerName);
+    expect(((await ok(sales!.get(path))) as unknown as Json[])[0]!.caseId).toBe(a.id);
+    expect(((await ok(other!.get(path))) as unknown as Json[])[0]!.caseId).toBeNull();
+    expect((await (await ctx.as('ADMIN')).get(path)).status).toBe(403);
+    expect((await worker.get('/quality/products/abc/lessons')).status).toBe(422);
+  });
+});
+
 describe('给客户的回复', () => {
   it('写好以后方案又重新提交过,提醒核对;改了回复就不再提醒', async () => {
     let c = await make({ assigneeId: engineer!.userId });

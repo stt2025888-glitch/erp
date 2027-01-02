@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { OPERATION_TYPES } from '@erp/shared';
 import { api, newId, type Row } from '../api';
 import { useI18n } from '../i18n';
+import { Lessons } from '../quality/Lessons';
 import { DateItem } from '../sales/common';
 import { grouped } from '../ui';
 import { FactorySelect, MakeSelect, MaterialSelect } from './common';
@@ -115,6 +116,7 @@ export function ProductionForm({ doc, touched, onChanged }: { doc?: Row; touched
         />
       )}
       {productId && isQuantity(quantity) && !changed && bomId === null && <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('production.noBom')} />}
+      <Lessons productId={productId} />
       <section className="form-card">
         <h2>{t('bom.lines')}</h2>
         <Materials />

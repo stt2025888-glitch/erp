@@ -3,6 +3,7 @@ import { useParams } from 'react-router';
 import { api, type Row } from '../api';
 import { useI18n } from '../i18n';
 import { englishDate, PrintFrame } from '../print';
+import { useLessons } from '../quality/Lessons';
 import { grouped } from '../ui';
 
 /** 给车间的生产任务单,A4 纸。没有任何价格,工序后面留空给车间手写 */
@@ -11,8 +12,11 @@ export function ProductionPrint() {
   const { id } = useParams();
   const record = useQuery({ queryKey: ['production', 'record', id], queryFn: () => api('GET', `/production/orders/${id}`) });
   const doc = record.data;
+  // 以前出过的质量问题印在单子上,让车间看得到
+  const lessons = useLessons(doc?.productId);
+  const warnings = (lessons.data ?? []).filter((l) => l.preventive || l.corrective);
   return (
-    <PrintFrame doc={doc} error={record.error?.message} ready={doc && ['EFFECTIVE', 'DONE'].includes(doc.status)} name={doc?.code} notReady={t('production.notPrintable')}>
+    <PrintFrame doc={doc} error={record.error?.message} ready={doc && !lessons.isLoading && ['EFFECTIVE', 'DONE'].includes(doc.status)} name={doc?.code} notReady={t('production.notPrintable')}>
       {(d) => (
         <article className="sheet">
           <h2>生产任务单 WORK ORDER</h2>
@@ -108,6 +112,16 @@ export function ProductionPrint() {
                 ))}
               </tbody>
             </table>
+          )}
+          {warnings.length > 0 && (
+            <div className="keep">
+              <h3>质量注意 Quality notes</h3>
+              {warnings.map((l) => (
+                <p key={l.defectTypeZh}>
+                  <b>{l.defectTypeZh}</b>：{l.preventive || l.corrective}
+                </p>
+              ))}
+            </div>
           )}
           {d.remark && (
             <div className="keep">

@@ -263,6 +263,34 @@ test('给客户的处理报告:填英文,内部内容不印;导出 Excel', async
   expect((await stat((await (await file).path())!)).size).toBeGreaterThan(3000);
 });
 
+test('开生产单和打印任务单时,提醒以前出过的质量问题', async () => {
+  await boss.goto('/production-orders?open=new');
+  await pick(boss, '产品', 'VB-500');
+  const card = drawer(boss).locator('.lessons');
+  await expect(card.locator('li').first()).toContainText('功能和性能2 条反馈');
+  await expect(card.locator('li').first()).toContainText('来料每批抽检 20 个');
+  await card.scrollIntoViewIfNeeded();
+  await shot(boss, '11-以前出过的问题');
+  // 真的开一张来打印,用完作废,不影响别的测试
+  const request = boss.context().request;
+  const products = await (await request.get('/api/master/products?search=VB-500')).json();
+  const order = randomUUID();
+  const date = new Date().toISOString().slice(0, 10);
+  const made = await request.post('/api/production/orders', { data: { id: order, date, productId: products.items[0].id, quantity: '100', materials: [], operations: [{ id: randomUUID(), name: '装配', type: 'INHOUSE' }] } });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  const step = async (action: string, note = '') => {
+    const { version } = await (await request.get(`/api/production/orders/${order}`)).json();
+    const res = await request.post(`/api/production/orders/${order}/status`, { data: { version, action, note } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
+  await step('RELEASE');
+  await boss.goto(`/print/production-orders/${order}`);
+  await expect(boss.locator('.sheet')).toContainText('质量注意 Quality notes');
+  await shot(boss, '12-生产任务单');
+  await step('WITHDRAW', '测试');
+  await step('VOID', '测试');
+});
+
 test('列表、汇总和权限', async () => {
   await tech.goto('/quality-cases');
   await expect(tech.getByRole('button', { name: '登记反馈' })).toHaveCount(0);

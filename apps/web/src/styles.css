@@ -393,6 +393,16 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .case-trace-batch small { grid-column: 1 / -1; }
 .case-trace-batch em { color: #96660f; font-size: 12.5px; font-style: normal; }
 
+/* 以前出过的质量问题 */
+.lessons li { padding: 10px 0; border-top: 1px solid var(--line); }
+.lessons li:first-child { border-top: 0; padding-top: 0; }
+.lessons { padding-bottom: 20px; }
+.lessons li:last-child { padding-bottom: 0; }
+.lessons ul { list-style: none; margin: 0; padding: 0; }
+.lessons p { margin: 4px 0 0; white-space: pre-line; }
+.lessons p b { margin-inline-end: 8px; font-weight: 500; color: var(--soft); }
+.lessons .case-trace-head > span { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
 /* 回复要核对 */
 .reply-check { margin-bottom: 12px; }
 

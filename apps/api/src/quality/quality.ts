@@ -39,7 +39,7 @@ import {
 import type { Request } from 'express';
 import { z } from 'zod';
 import { diff, toAuditEntry, writeAudit, type Actor, type Changes } from '../audit.js';
-import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { CurrentActor, Need, SignedIn } from '../auth/auth.guard.js';
 import { ownerScope } from '../auth/scope.js';
 import { Db, type Tx } from '../db.js';
 import { AppError, conflict, fieldError, forbidden, isUniqueViolation, notFound, parse } from '../errors.js';
@@ -356,6 +356,50 @@ export class QualityService {
     const product = productId && both.length < 5 ? await search({ productId, defectTypeId: { not: defectTypeId } }, 5) : [];
     const type = await search({ defectTypeId, ...(productId && { OR: [{ productId: null }, { productId: { not: productId } }] }) }, 5);
     return [...both, ...product, ...type].slice(0, 5).map((r) => ({ ...r, date: dayOf(r.date) }));
+  }
+
+  /**
+   * 这个产品以前出过的质量问题,给做生产和验货的人看,免得再犯。按问题类型合并,次数多的在前。
+   * 不返回客户、标题和描述;看得到反馈的人另外给一个 id,可以点进去。
+   */
+  async lessons(actor: Actor, id: string) {
+    this.any(actor, ['quality.view', 'production.view', 'inspection.view']);
+    const { id: productId } = parse(newIdInput, { id });
+    const rows = await this.db.qualityCase.findMany({
+      where: { productId, status: { not: 'VOID' } },
+      select: {
+        id: true, date: true, status: true, severity: true, defectTypeId: true, defectTypeZh: true, defectTypeEn: true,
+        rootCause: true, corrective: true, preventive: true,
+      },
+      orderBy: [{ date: 'desc' }, { code: 'desc' }],
+      take: 200,
+    });
+    const groups = new Map<string, typeof rows>();
+    for (const r of rows) groups.set(r.defectTypeId, [...(groups.get(r.defectTypeId) ?? []), r]);
+    const items = [...groups.values()]
+      .sort((a, b) => b.length - a.length)
+      .slice(0, 5)
+      .map((list) => {
+        // 提交过的方案才算数,取最近的一条
+        const solved = list.find((r) => r.status === 'REVIEW' || r.status === 'CLOSED');
+        const shown = solved ?? list[0]!;
+        return {
+          caseId: shown.id,
+          defectTypeZh: list[0]!.defectTypeZh,
+          defectTypeEn: list[0]!.defectTypeEn,
+          count: list.length,
+          open: list.filter((r) => r.status !== 'CLOSED').length,
+          serious: list.some((r) => r.severity === 'CRITICAL'),
+          date: dayOf(list[0]!.date),
+          rootCause: solved?.rootCause ?? '',
+          corrective: solved?.corrective ?? '',
+          preventive: solved?.preventive ?? '',
+        };
+      });
+    const visible = can(actor.permissions, 'quality.view')
+      ? await this.db.qualityCase.findMany({ where: { AND: [scope(actor), { id: { in: items.map((i) => i.caseId) } }] }, select: { id: true } })
+      : [];
+    return items.map((i) => ({ ...i, caseId: visible.some((v) => v.id === i.caseId) ? i.caseId : null }));
   }
 
   // ───────────── 追溯 ─────────────
@@ -1011,6 +1055,18 @@ export class QualityService {
       RETURNING last`;
     if (!row) throw new AppError(500, 'server');
     return `${prefix}-${String(row.last).padStart(3, '0')}`;
+  }
+}
+
+/** 做生产和验货的人也要看以前出过的问题,不含客户。三种权限有一种就行,所以在服务里判断 */
+@Controller('quality/products')
+@SignedIn()
+export class QualityLessonController {
+  constructor(private readonly quality: QualityService) {}
+
+  @Get(':id/lessons')
+  lessons(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.quality.lessons(actor, id);
   }
 }
 

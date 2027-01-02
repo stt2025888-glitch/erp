@@ -31,6 +31,11 @@ export const qualityTexts = {
   'quality.draftReplyAgain': ['按新方案重新生成', 'Write again from the new solution'],
   'quality.replyOutdated': ['写好这份回复以后，方案又重新提交过，请核对内容。', 'The solution was submitted again after this reply was written. Please check it.'],
 
+  'lesson.title': ['以前出过的质量问题', 'Past quality problems'],
+  'lesson.count': ['{n} 条反馈，最近 {date}', '{n} reported, latest {date}'],
+  'lesson.open': ['还有 {n} 条没结案', '{n} still open'],
+  'lesson.working': ['还在分析原因', 'The cause is still being looked into'],
+
   'f.english.title': ['英文标题', 'English title'],
   'f.english.description': ['英文问题描述', 'English description'],
   'f.english.containment': ['英文临时措施', 'English containment'],
