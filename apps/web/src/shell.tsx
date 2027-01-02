@@ -31,6 +31,7 @@ import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
 import { ProductionPage } from './production/ProductionPage';
 import { ProductionPrint } from './production/ProductionPrint';
+import { BoardPage } from './production/BoardPage';
 import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
 import { BookingsPage } from './customs/BookingsPage';
@@ -305,6 +306,7 @@ export function Root() {
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/price-requests/:id" element={<RequestPrint />} />
       <Route path="/print/inspections/:id" element={<InspectionPrint />} />
+      <Route path="/board" element={<BoardPage />} />
       <Route path="/print/expense-claims/:id" element={<ExpenseClaimPrint />} />
       <Route path="/print/wages/:id" element={<WagePrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />

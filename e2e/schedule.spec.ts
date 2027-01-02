@@ -113,4 +113,13 @@ test('看排程:赶不上交期的标出来,改成急单就排到前面', async 
   await page.goto('/production-work');
   await expect(page.getByRole('row', { name: /焊工小方/ })).toContainText('125%'); // 标准 10 小时,用了 8 小时
   await shot(page, '报工汇总');
+
+  // 车间看板:不带菜单的大屏
+  await page.goto('/production-schedule');
+  await expect(page.getByRole('link', { name: '车间看板' })).toHaveAttribute('href', '/board');
+  await page.goto('/board');
+  await expect(page.locator('.floor-orders .row').filter({ hasText: first.code })).toContainText('急');
+  await expect(page.locator('.floor-reports')).toContainText('焊工小方');
+  await expect(page.locator('.rail')).toHaveCount(0);
+  await shot(page, '91-车间看板');
 });

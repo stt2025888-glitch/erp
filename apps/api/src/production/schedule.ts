@@ -17,6 +17,8 @@ import { sameTime, timesOf, type Times } from './times.js';
 
 /** 显示几个星期 */
 const WEEKS = 8;
+/** 车间看板画最近几天的入库 */
+const BOARD_DAYS = 14;
 const versionInput = z.object({ version: z.number().int().min(0) });
 const workQuery = z.object({ from: z.iso.date(), to: z.iso.date() });
 const scheduleQuery = z.object({
@@ -183,6 +185,44 @@ export class ScheduleService {
             }),
           };
         }),
+    };
+  }
+
+  /** 车间看板:挂在电视上看的,没有客户、没有价格 */
+  async board() {
+    const plan = await this.schedule({});
+    const from = addDays(plan.today, -(BOARD_DAYS - 1));
+    const [reports, doneToday, people, finished] = await Promise.all([
+      this.db.productionReport.findMany({
+        where: { status: 'VALID' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 7,
+        select: { id: true, kind: true, date: true, quantity: true, scrap: true, worker: true, createdAt: true, operation: { select: { name: true } }, order: { select: { code: true, nameZh: true, nameEn: true, unitCode: true } } },
+      }),
+      this.db.productionReport.groupBy({ by: ['operationId'], where: { status: 'VALID', kind: { not: 'SEND' }, date: toDate(plan.today) }, _sum: { quantity: true } }),
+      this.db.productionReport.groupBy({ by: ['worker'], where: { status: 'VALID', kind: 'REPORT', date: toDate(plan.today), worker: { not: '' } } }),
+      // 冲回的是负数,加起来就抵掉了
+      this.db.$queryRaw<{ date: Date; unitCode: string; quantity: D }[]>`
+        SELECT d.date, o."unitCode", sum(m.quantity) AS quantity FROM "StockMove" m JOIN "StockDocument" d ON d.id = m."documentId" JOIN "ProductionOrder" o ON o.id = m."refId"
+        WHERE d.kind = 'FINISH' AND d.date BETWEEN ${toDate(from)} AND ${toDate(plan.today)} GROUP BY 1, 2`,
+    ]);
+    // 不同单位不能加在一起,画入库最多的那种单位
+    const units = new Map<string, D>();
+    for (const f of finished) units.set(f.unitCode, (units.get(f.unitCode) ?? new D(0)).plus(f.quantity));
+    const unitCode = [...units].sort((a, b) => b[1].comparedTo(a[1]))[0]?.[0] ?? '';
+    const on = (date: string) => finished.filter((f) => f.unitCode === unitCode && dayOf(f.date) === date).reduce((s, f) => s.plus(f.quantity), new D(0)).toFixed();
+    const today = new Map(doneToday.map((r) => [r.operationId, r._sum.quantity?.toFixed() ?? '0']));
+    return {
+      today: plan.today,
+      orders: plan.orders.map((o) => ({
+        id: o.id, code: o.code, type: o.type, productCode: o.productCode, nameZh: o.nameZh, nameEn: o.nameEn, unitCode: o.unitCode, quantity: o.quantity, finished: o.finished, dueDate: o.dueDate, priority: o.priority, late: o.late, short: o.short.length,
+        operations: o.operations.map((p) => ({ id: p.id, name: p.name, good: new D(o.quantity).minus(p.remaining).toFixed(), today: today.get(p.id) ?? '0' })),
+      })),
+      people: people.length,
+      unitCode,
+      days: Array.from({ length: BOARD_DAYS }, (_, i) => addDays(from, i)).map((date) => ({ date, quantity: on(date) })),
+      centers: plan.centers.map((c) => ({ id: c.id, nameZh: c.nameZh, nameEn: c.nameEn, freeOn: c.freeOn, capacity: c.weeks[0]!.capacity, booked: c.weeks[0]!.booked })),
+      reports: reports.map((r) => ({ id: r.id, kind: r.kind, at: r.createdAt, quantity: r.quantity.toFixed(), scrap: r.scrap.toFixed(), worker: r.kind === 'REPORT' ? r.worker : '', operation: r.operation.name, ...r.order })),
     };
   }
 
@@ -411,6 +451,12 @@ export class ScheduleController {
   @Get('schedule')
   schedule(@Query() query: unknown) {
     return this.service.schedule(query);
+  }
+
+  @Need('production.view')
+  @Get('board')
+  board() {
+    return this.service.board();
   }
 
   @Need('production.view')
