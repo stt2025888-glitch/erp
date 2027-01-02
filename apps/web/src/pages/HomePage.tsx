@@ -55,6 +55,8 @@ export function HomePage() {
           <OrderTodo />
           <AtRisk />
           <SalesDue />
+          <Chase />
+          <RateDrops />
           <Expiring />
           <Inquiries />
           <ToContact />
@@ -65,6 +67,7 @@ export function HomePage() {
           <OverduePayables />
           <PurchaseTodo />
           <PaymentTodo />
+          <ClaimTodo />
           <QualityTodo />
           <QualityTasks />
           <Drafts />
@@ -200,6 +203,8 @@ const target = (e: AuditEntry) => {
   if (e.entity === 'quotations' || e.entity === 'samples' || e.entity === 'inquiries' || e.entity === 'orders') return `/${e.entity}?open=${e.entityId}`;
   if (e.entity === 'product-costs' || e.entity === 'sales-settings') return '/sales-costs';
   if (e.entity === 'commission-rates') return '/sales-commission';
+  if (e.entity === 'substitutes') return `/products?open=${e.entityId}&tab=substitutes`;
+  if (e.entity === 'customer-prices') return `/customers?open=${e.entityId}&tab=agreed`;
   if (e.entity === 'product-prices') return `/products?open=${e.entityId}&tab=prices`;
   if (e.entity === 'bom-fees') return `/boms?open=${e.entityId}`;
   return `/${e.entity}`;
@@ -581,13 +586,63 @@ function SalesDue() {
           <Link className="news" key={r.id} to={`/${k}?open=${r.id}`}>
             <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
             <span className="push">
-              <DaysLeft date={k === 'quotations' ? r.validUntil : r.deliveryDate} />
+              <DaysLeft date={k === 'quotations' ? r.validUntil : (r.nextDelivery ?? r.deliveryDate)} />
             </span>
           </Link>
         ))}
       </section>
     );
   });
+}
+
+/** 报价发出几天了还没动静,该去问问结果。点开是客户的跟进记录,联系完写一条就不再提醒 */
+function Chase() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['sales', 'quotations', 'list', 'home-chase', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales/quotations?status=CHASE&pageSize=4&today=${today}`),
+    enabled: can('quotation.edit') && can('customer.view'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('chase.title')} (${list.data.total})`} to="/quotations?status=CHASE" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/customers?open=${r.customerId}&tab=follow`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+          <span className="push muted num nowrap">{t('chase.days', { n: daysBetween(r.date, today) })}</span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 报价以后汇率变差的,成交前可能要重新报 */
+function RateDrops() {
+  const { t } = useI18n();
+  const can = useCan();
+  const today = localToday();
+  const list = useQuery({
+    queryKey: ['sales', 'quotations', 'list', 'home-rate', today],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', `/sales/quotations?status=RATE&pageSize=3&today=${today}`),
+    enabled: can('quotation.edit'),
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('rateDrop.title')} (${list.data.total})`} to="/quotations?status=RATE" />
+      {list.data.items.map((r) => (
+        <Link className="news" key={r.id} to={`/quotations?open=${r.id}`}>
+          <TitleCell mark title={r.customerName} sub={`${r.code} · ${grouped(r.total)} ${r.currencyCode}`} />
+          <span className="push">
+            <DaysLeft date={r.validUntil} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
 }
 
 /** 轮到自己处理的质量反馈:指派给我的、等人接手的、等我确认的 */
@@ -692,6 +747,33 @@ function PaymentTodo() {
         {data.items.map((r) => (
           <Link className="news" key={r.id} to={`/payment-requests?open=${r.id}`}>
             <TitleCell mark title={r.payeeName} sub={`${r.code} · ${grouped(r.amount)} ${r.currencyCode}${r.payBy ? ` · ${r.payBy}` : ''}`} />
+          </Link>
+        ))}
+      </section>
+    );
+  });
+}
+
+/** 报销:等我批准的,和自己被退回的 */
+function ClaimTodo() {
+  const { t } = useI18n();
+  const can = useCan();
+  const kinds = [...(can('claim.approve') ? (['PENDING'] as const) : []), ...(can('claim.edit') ? (['RETURNED'] as const) : [])];
+  const lists = useQueries({
+    queries: kinds.map((status) => ({
+      queryKey: ['list', '/finance/claims', 'home', status],
+      queryFn: () => api<{ items: Row[]; total: number }>('GET', `/finance/claims?status=${status}${status === 'RETURNED' ? '&mine=true' : ''}&pageSize=3`),
+    })),
+  });
+  return kinds.map((status, i) => {
+    const data = lists[i]?.data;
+    if (!data?.total) return null;
+    return (
+      <section className="panel panel-pad" key={status}>
+        <Head title={`${t(status === 'PENDING' ? 'bx.homeApprove' : 'bx.homeReturned')} (${data.total})`} to={`/expense-claims?status=${status}`} />
+        {data.items.map((r) => (
+          <Link className="news" key={r.id} to={`/expense-claims?open=${r.id}`}>
+            <TitleCell mark title={`${r.personName} ${grouped(r.amount)} ${r.currencyCode}`} sub={status === 'RETURNED' ? `${r.code} · ${r.reason}` : `${r.code} · ${r.items.join('，')}`} />
           </Link>
         ))}
       </section>

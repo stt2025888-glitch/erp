@@ -14,12 +14,14 @@ import { stockTexts } from './texts/stock';
 import { checkTexts } from './texts/checks';
 import { inspectionTexts } from './texts/inspection';
 import { paymentRequestTexts } from './texts/paymentRequests';
+import { boardTexts } from './texts/board';
+import { expenseClaimTexts } from './texts/expenseClaims';
 import { wageTexts } from './texts/wages';
 
 // 界面文字的唯一来源。中文是基准;英文少一条或多一条,类型检查都会报错。
 // 库存以后的模块各有一个文件在 texts/ 里,每条写成 [中文, 英文]。
 
-const modules = { ...salesTexts, ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts, ...bankTexts, ...customsTexts, ...labelTexts, ...inspectionTexts, ...wageTexts, ...paymentRequestTexts, ...checkTexts, ...qualityTexts } as const satisfies Record<string, readonly [string, string]>;
+const modules = { ...salesTexts, ...stockTexts, ...purchaseTexts, ...shippingTexts, ...returnTexts, ...financeTexts, ...productionTexts, ...bankTexts, ...customsTexts, ...labelTexts, ...inspectionTexts, ...wageTexts, ...paymentRequestTexts, ...checkTexts, ...qualityTexts, ...expenseClaimTexts, ...boardTexts } as const satisfies Record<string, readonly [string, string]>;
 type ModuleKey = keyof typeof modules;
 const pick = (at: 0 | 1) =>
   Object.fromEntries(Object.entries(modules).map(([key, pair]) => [key, pair[at]])) as Record<ModuleKey, string>;
@@ -346,7 +348,7 @@ const zh = {
   'users.loginOk': '成功',
   'users.loginFailed': '密码错误',
   'users.effective': '能用的功能',
-  'users.effectiveText': '由所有角色合起来得出。',
+  'users.effectiveText': '由所有角色和临时授权合起来得出。',
   'users.restricted': '这个账号有敏感权限，只有老板能修改。',
   'users.more': '更多操作',
   'roles.members': '使用的人',
@@ -618,7 +620,7 @@ const zh = {
   'price.updated': '{name} 改于 {date}',
   'price.standard': '标准价 {price}',
   'product-prices': '标准售价',
-  'perm.price': '设置产品的标准售价',
+  'perm.price': '设置标准售价和客户协议价',
   'err.priceTiers': '同一个起订数量只能填一次',
   'samples': '样品',
   'sample.new': '新建样品单',

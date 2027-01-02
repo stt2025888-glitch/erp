@@ -17,19 +17,21 @@ export function CatalogPrint() {
   const categoryId = params.get('categoryId') ?? '';
   const categories = (useLookups().data?.productCategories ?? []).filter((c) => c.active || c.id === categoryId);
   const currency = params.get('currency') ?? '';
+  const customerId = params.get('customerId') ?? '';
+  const only = params.get('only') ?? '';
   const [search, setSearch] = useState(q);
   const [hidden, setHidden] = useState<string[]>([]);
   const currencies = useLookups().data?.currencies ?? [];
   const catalog = useQuery({
-    queryKey: ['product-prices', 'catalog', q, currency, categoryId],
+    queryKey: ['product-prices', 'catalog', q, currency, categoryId, customerId, only],
     queryFn: () =>
-      api<{ seller: Record<string, string>; items: Row[]; total: number }>('GET', `/product-prices/catalog?${new URLSearchParams({ q, ...(currency && { currencyCode: currency }), ...(categoryId && { categoryId }) })}`),
+      api<{ seller: Record<string, string>; customer: string | null; items: Row[]; total: number }>('GET', `/product-prices/catalog?${new URLSearchParams({ q, ...(currency && { currencyCode: currency }), ...(categoryId && { categoryId }), ...(customerId && { customerId, today: localToday() }), ...(only && { only }) })}`),
     placeholderData: keepPreviousData,
   });
   const data = catalog.data;
   useEffect(() => {
-    document.title = `Product catalogue ${localToday()}`; // 存成 PDF 时的文件名
-  }, []);
+    document.title = data?.customer ? `Price list ${data.customer} ${localToday()}` : `Product catalogue ${localToday()}`; // 存成 PDF 时的文件名
+  }, [data?.customer]);
   const set = (values: Record<string, string>) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -73,6 +75,11 @@ export function CatalogPrint() {
           onChange={(v) => set({ currency: v })}
           options={[{ value: '', label: t('catalog.noPrice') }, ...currencies.filter((c) => c.active).map((c) => ({ value: c.code, label: t('catalog.inCurrency', { currency: c.code }) }))]}
         />
+        {data.customer && (
+          <Checkbox checked={Boolean(only)} onChange={(e) => set({ only: e.target.checked ? 'agreed' : '' })}>
+            {t('catalog.onlyAgreed')}
+          </Checkbox>
+        )}
         <span className="muted">{t('catalog.hint', { n: shown.length })}</span>
         {data.total > data.items.length && <Alert type="warning" showIcon title={t('catalog.more', { n: data.items.length, total: data.total })} />}
         {noName.length > 0 && <Alert type="warning" showIcon title={t('catalog.missingName', { names: noName.slice(0, 10).join('、') })} />}
@@ -80,7 +87,8 @@ export function CatalogPrint() {
       </div>
       <article className="sheet" lang="en">
         <SheetHead seller={data.seller} />
-        <h2>PRODUCT CATALOGUE</h2>
+        <h2>{data.customer ? 'PRICE LIST' : 'PRODUCT CATALOGUE'}</h2>
+        {data.customer && <p style={{ textAlign: 'center', marginBottom: 16 }}>{`Prepared for ${data.customer}`}</p>}
         <div className="catalog">
           {data.items.map((p) => (
             <section key={p.id} className={hidden.includes(p.id) ? 'keep off' : 'keep'}>
@@ -110,6 +118,7 @@ export function CatalogPrint() {
                         </dd>
                       </div>
                     ))}
+                    {p.validTo && <div className="muted">{`Valid until ${englishDate(p.validTo)}`}</div>}
                   </dl>
                 ) : (
                   <p>Price on request</p>
@@ -119,7 +128,7 @@ export function CatalogPrint() {
         </div>
         <p className="keep" style={{ marginTop: 16 }}>
           {englishDate(localToday())}
-          {currency && '. Prices are for reference only and subject to our final confirmation.'}
+          {currency && shown.some((p) => !p.agreed) && '. Prices are for reference only and subject to our final confirmation.'}
         </p>
       </article>
     </div>

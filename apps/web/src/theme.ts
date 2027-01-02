@@ -47,6 +47,8 @@ export const theme: ThemeConfig = {
       headerSplitColor: 'transparent',
       borderColor: '#edf1f6',
       rowHoverBg: '#f6f9fd',
+      rowSelectedBg: '#eef4fc',
+      rowSelectedHoverBg: '#e6effa',
       cellPaddingBlock: 10,
       cellPaddingInline: 16,
       cellPaddingBlockSM: 9,

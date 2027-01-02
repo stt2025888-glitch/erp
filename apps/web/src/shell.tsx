@@ -31,6 +31,7 @@ import { PaymentsPage } from './finance/PaymentsPage';
 import { ProfitPage } from './finance/ProfitPage';
 import { ProductionPage } from './production/ProductionPage';
 import { ProductionPrint } from './production/ProductionPrint';
+import { BoardPage } from './production/BoardPage';
 import { SchedulePage } from './production/SchedulePage';
 import { TracePage } from './production/TracePage';
 import { BookingsPage } from './customs/BookingsPage';
@@ -67,6 +68,8 @@ import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
 import { InquiriesPage } from './sales/InquiriesPage';
+import { GapsPage } from './master/GapsPage';
+import { WeekPage } from './sales/WeekPage';
 import { SalesComparePage } from './sales/SalesComparePage';
 import { CommissionPage } from './sales/CommissionPage';
 import { TrackingPage } from './sales/TrackingPage';
@@ -89,6 +92,8 @@ import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
 import { MonthCheckPage } from './finance/MonthCheckPage';
 import { SupplierPerformancePage } from './purchase/SupplierPerformancePage';
+import { ExpenseClaimPrint } from './finance/ExpenseClaimPrint';
+import { ExpenseClaimsPage } from './finance/ExpenseClaimsPage';
 import { PaymentRequestsPage } from './finance/PaymentRequestsPage';
 import { PieceRatesPage } from './production/PieceRatesPage';
 import { WagePrint } from './production/WagePrint';
@@ -134,6 +139,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'receivables', permission: 'order.view', element: <ReceivablesPage /> },
       { key: 'receivable-aging', permission: 'order.view', element: <AgingPage key="in" side="IN" />, inside: 'receivables' },
       { key: 'sales-stats', permission: 'order.view', element: <SalesStatsPage /> },
+      { key: 'sales-week', permission: 'order.view', element: <WeekPage />, inside: 'sales-stats' },
       { key: 'sales-compare', permission: 'order.view', element: <SalesComparePage />, inside: 'sales-stats' },
       { key: 'sales-targets', permission: 'order.view', element: <TargetsPage /> },
       { key: 'sales-commission', permission: 'order.view', element: <CommissionPage />, inside: 'sales-targets' },
@@ -175,6 +181,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'sample-stock', permission: 'stock.edit', element: <SampleStockPage /> },
       { key: 'trace', permission: 'stock.view', element: <TracePage /> },
       master('products'),
+      { key: 'data-check', permission: 'product.view', element: <GapsPage />, inside: 'products' },
       master('warehouses'),
       master('locations'),
     ],
@@ -221,6 +228,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },
       { key: 'payment-requests', permission: 'payment.request', element: <PaymentRequestsPage /> },
+      { key: 'expense-claims', permission: 'claim.view', element: <ExpenseClaimsPage /> },
       { key: 'payments', permission: 'payment.view', element: <PaymentsPage /> },
       { key: 'month-check', permission: 'period.lock', element: <MonthCheckPage />, inside: 'payments' },
       { key: 'expenses', permission: 'expense.view', element: <ExpensesPage /> },
@@ -300,6 +308,8 @@ export function Root() {
       <Route path="/print/purchase-orders/:id" element={<PurchasePrint />} />
       <Route path="/print/price-requests/:id" element={<RequestPrint />} />
       <Route path="/print/inspections/:id" element={<InspectionPrint />} />
+      <Route path="/board" element={<BoardPage />} />
+      <Route path="/print/expense-claims/:id" element={<ExpenseClaimPrint />} />
       <Route path="/print/wages/:id" element={<WagePrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />
       <Route path="/print/production-orders/:id" element={<ProductionPrint />} />

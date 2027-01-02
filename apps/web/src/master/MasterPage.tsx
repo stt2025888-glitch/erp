@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { EditOutlined, ImportOutlined, PercentageOutlined, PictureOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { AuditOutlined, EditOutlined, ImportOutlined, PercentageOutlined, PictureOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { can, differencePercent, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
@@ -18,6 +18,9 @@ import { SimilarCustomers } from './SimilarCustomers';
 import { PriceAdjustModal } from '../sales/PriceAdjustModal';
 import { PriceList } from '../sales/PriceList';
 import { ProductPhoto } from './ProductPhoto';
+import { Substitutes } from '../bom/Substitutes';
+import { Bought } from '../sales/Bought';
+import { CustomerPrices } from '../sales/CustomerPrices';
 import { Certificates } from './Certificates';
 import { Related } from './Related';
 import { isImportable } from './table';
@@ -98,6 +101,11 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
           <Button icon={<PictureOutlined />} href={`/print/catalog?${new URLSearchParams({ q: params.get('q') ?? '', categoryId: params.get('categoryId') ?? '' })}`} target="_blank">
             {t('catalog.open')}
           </Button>
+        )}
+        {(resource === 'products' || resource === 'customers' || resource === 'suppliers') && canEdit && allowed('product.view') && (
+          <Link to={`/data-check?kind=${resource}`}>
+            <Button icon={<AuditOutlined />}>{t('data-check')}</Button>
+          </Link>
         )}
         {resource === 'products' && allowed('sales.price') && (
           <Button icon={<PercentageOutlined />} onClick={() => setAdjusting(true)}>
@@ -475,10 +483,15 @@ function RecordDrawer({
           items={[
             { key: 'details', label: t('ui.details'), children: view },
             ...(resource === 'customers' ? [{ key: 'follow', label: t('follow.title'), children: <FollowUps customerId={id!} /> }] : []),
+            ...(resource === 'customers' && can(me.permissions, 'quotation.view') ? [{ key: 'agreed', label: t('agreed.title'), children: <CustomerPrices customer={row!} /> }] : []),
             ...(resource === 'products' && can(me.permissions, 'quotation.view')
               ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
               : []),
             ...(resource === 'products' && can(me.permissions, 'purchase.view') ? [{ key: 'purchase-prices', label: t('prices.title'), children: <PriceHistory productId={id!} /> }] : []),
+            ...((resource === 'customers' || resource === 'products') && can(me.permissions, 'order.view')
+              ? [{ key: 'bought', label: t(resource === 'customers' ? 'bought.products' : 'bought.customers'), children: <Bought by={resource === 'customers' ? 'customerId' : 'productId'} id={id!} active={row!.active} /> }]
+              : []),
+            ...(resource === 'products' && row!.type !== 'FINISHED' && can(me.permissions, 'bom.view') ? [{ key: 'substitutes', label: t('sub.title'), children: <Substitutes product={row!} /> }] : []),
             ...(resource === 'work-centers' && can(me.permissions, 'bom.cost')
               ? [{ key: 'rate', label: t('rate.title'), children: <HourlyRate id={id!} /> }]
               : []),

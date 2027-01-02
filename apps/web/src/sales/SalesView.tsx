@@ -63,7 +63,12 @@ export function SalesView({ kind, doc, ordered }: { kind: SalesKind; doc: Row; o
               title: t('f.salesQuantity'),
               width: 130,
               align: 'right',
-              render: (_, l) => <span className="num">{`${grouped(l.quantity)} ${l.unitCode}`}</span>,
+              render: (_, l) => (
+                <>
+                  <span className="num nowrap">{`${grouped(l.quantity)} ${l.unitCode}`}</span>
+                  {l.deliveryDate && <small className="block muted num nowrap">{t('batch.due', { date: l.deliveryDate })}</small>}
+                </>
+              ),
             },
             ...(ordered
               ? [

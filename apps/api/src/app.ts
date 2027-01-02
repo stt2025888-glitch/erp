@@ -30,7 +30,11 @@ import { PlanController, PlanService } from './finance/plan.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
 import { MonthCheckController, MonthCheckService } from './finance/month-check.js';
 import { PaymentRequestsController, PaymentRequestsService } from './finance/requests.js';
+import { ClaimsController, ClaimsService } from './finance/claims.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
+import { GapsController, GapsService } from './master/gaps.js';
+import { SubstitutesController, SubstitutesService } from './bom/substitutes.js';
+import { CustomerPricesController, CustomerPricesService } from './sales/customer-prices.js';
 import { PricesController, PricesService } from './sales/prices.js';
 import { InquiriesController, InquiriesService } from './sales/inquiries.js';
 import { SalesFilesController, SalesFilesService } from './sales/files.js';
@@ -93,6 +97,9 @@ import { QueriesController } from './system/queries.js';
     CompanyImagesController,
     SimilarCustomersController,
     PricesController,
+    CustomerPricesController,
+    SubstitutesController,
+    GapsController,
     InquiriesController,
     SalesFilesController,
     SamplesController,
@@ -137,6 +144,7 @@ import { QueriesController } from './system/queries.js';
     ReturnReceivingController,
     ExpensesController,
     PaymentRequestsController,
+    ClaimsController,
     MonthCheckController,
     SupplierPerformanceController,
     PaymentsController,
@@ -162,6 +170,9 @@ import { QueriesController } from './system/queries.js';
     CompanyImagesService,
     SimilarCustomersService,
     PricesService,
+    CustomerPricesService,
+    SubstitutesService,
+    GapsService,
     InquiriesService,
     SalesFilesService,
     SamplesService,
@@ -202,6 +213,7 @@ import { QueriesController } from './system/queries.js';
     ReturnsService,
     ExpensesService,
     PaymentRequestsService,
+    ClaimsService,
     MonthCheckService,
     SupplierPerformanceService,
     PaymentsService,

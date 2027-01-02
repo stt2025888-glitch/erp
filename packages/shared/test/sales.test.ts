@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountInWords, belowMargin, multiply, salesTotals, splitPayment, subtractDecimal, wholeCartons } from '../src/index.js';
+import { amountInWords, belowMargin, convertPrice, multiply, salesTotals, splitPayment, subtractDecimal, wholeCartons } from '../src/index.js';
 
 describe('金额', () => {
   it('凑整箱:已经是整箱的不变,小数也准', () => {
@@ -65,4 +65,11 @@ describe('一笔付款分给几张订单', () => {
     expect(subtractDecimal('0.05', '0.1')).toBe('-0.05');
     expect(subtractDecimal('3', '3')).toBe('0');
   });
+});
+
+it('换币种时按两个汇率换算单价,四舍五入', () => {
+  expect(convertPrice('3.2', { from: '7.1', to: '7.8' }, 4)).toBe('2.9128'); // 2.91282…
+  expect(convertPrice('22.72', { from: '1', to: '7.1' }, 4)).toBe('3.2');
+  expect(convertPrice('1', { from: '7.1', to: '0.046' }, 0)).toBe('154'); // 154.3
+  expect(convertPrice('3.2', { from: '7.1', to: '7.1' }, 6)).toBe('3.2');
 });

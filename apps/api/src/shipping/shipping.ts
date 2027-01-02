@@ -365,6 +365,7 @@ export class ShippingService {
             ordered: d.ordered,
             shipped: d.shipped,
             reserved: d.reserved,
+            deliveryDate: dayOf(l.deliveryDate ?? o.deliveryDate),
             /** 还要出的,减掉已经通知仓库的 */
             left: D.max(new D(d.remaining).minus(planned), 0).toFixed(),
             most: most.toFixed(),

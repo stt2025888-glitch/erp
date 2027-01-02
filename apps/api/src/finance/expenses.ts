@@ -248,20 +248,27 @@ export class ExpensesService {
   async void(actor: Actor, id: string, body: unknown) {
     const { version, reason } = parse(voidSchema, body);
     return this.db.$transaction(async (tx) => {
-      if (!idField().safeParse(id).success) throw notFound();
-      await tx.$queryRaw`SELECT id FROM "Expense" WHERE id = ${id}::uuid FOR UPDATE`;
-      const before = await this.find(tx, id);
-      if (before.status === 'VOID') throw new AppError(422, 'salesStatus');
-      if (before.payments.length) throw new AppError(422, 'expensePaid');
-      await checkOpenDate(tx, dayOf(before.date)!, 'reason');
-      const { count } = await tx.expense.updateMany({
-        where: { id, version, status: 'VALID' },
-        data: { status: 'VOID', version: { increment: 1 }, voidReason: reason, voidedByName: actor.name, voidedAt: new Date() },
-      });
-      if (count === 0) throw conflict();
-      await writeAudit(tx, actor, { entity: 'expenses', entityId: id, label: `${before.code} ${before.payeeName}`, action: 'VOID', changes: { reason: [null, reason] } });
-      return serialize(await this.find(tx, id));
+      // 报销单生成的费用要从报销单作废,不然两边对不上
+      if (idField().safeParse(id).success && (await tx.expenseClaimLine.count({ where: { expenseId: id } }))) throw new AppError(422, 'expenseFromClaim');
+      return this.cancel(tx, actor, id, reason, version);
     });
+  }
+
+  /** 在已有的事务里作废一笔费用。作废报销单也用它 */
+  async cancel(tx: Tx, actor: Actor, id: string, reason: string, version?: number) {
+    if (!idField().safeParse(id).success) throw notFound();
+    await tx.$queryRaw`SELECT id FROM "Expense" WHERE id = ${id}::uuid FOR UPDATE`;
+    const before = await this.find(tx, id);
+    if (before.status === 'VOID') throw new AppError(422, 'salesStatus');
+    if (before.payments.length) throw new AppError(422, 'expensePaid');
+    await checkOpenDate(tx, dayOf(before.date)!, 'reason');
+    const { count } = await tx.expense.updateMany({
+      where: { id, version, status: 'VALID' },
+      data: { status: 'VOID', version: { increment: 1 }, voidReason: reason, voidedByName: actor.name, voidedAt: new Date() },
+    });
+    if (count === 0) throw conflict();
+    await writeAudit(tx, actor, { entity: 'expenses', entityId: id, label: `${before.code} ${before.payeeName}`, action: 'VOID', changes: { reason: [null, reason] } });
+    return serialize(await this.find(tx, id));
   }
 
   private async find(client: Db | Tx, id: string): Promise<Full> {

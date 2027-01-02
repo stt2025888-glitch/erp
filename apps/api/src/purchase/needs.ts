@@ -25,7 +25,7 @@ export class NeedsService {
     const [lines, boms, totals, pendingRows, incoming, making, materials, minimums] = await Promise.all([
       this.db.salesLine.findMany({
         where: { document: { kind: 'ORDER', status: 'EFFECTIVE' } },
-        select: { id: true, productId: true, quantity: true, document: { select: { code: true, deliveryDate: true } } },
+        select: { id: true, productId: true, quantity: true, deliveryDate: true, document: { select: { code: true, deliveryDate: true } } },
       }),
       this.db.bom.findMany({ where: { status: 'ACTIVE' }, include: { lines: { orderBy: { position: 'asc' } } } }),
       stockTotals(this.db),
@@ -56,7 +56,7 @@ export class NeedsService {
     };
     for (const l of lines) {
       const left = new D(l.quantity).minus(shipped.get(l.id) ?? 0);
-      if (left.greaterThan(0)) add(l.productId, left, dayOf(l.document.deliveryDate), [l.document.code]);
+      if (left.greaterThan(0)) add(l.productId, left, dayOf(l.deliveryDate ?? l.document.deliveryDate), [l.document.code]);
     }
     // 已经下达的生产单还没领的料。这些产品算“在做”,不再按 BOM 往下重复算
     for (const m of materials) add(m.productId, m.quantity, dayOf(m.dueDate), [m.salesOrderCode || m.code]);

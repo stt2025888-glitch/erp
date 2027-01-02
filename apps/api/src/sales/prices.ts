@@ -1,17 +1,20 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Patch, Post, Query } from '@nestjs/common';
-import { currencyCode as currencyField, id as idField, adjustPrice, isZero, PRICE_ADJUST_MAX, priceAdjustSchema, priceSchema, type PriceTier } from '@erp/shared';
+import { currencyCode as currencyField, id as idField, adjustPrice, can, day, isZero, PRICE_ADJUST_MAX, priceAdjustSchema, priceSchema, type PriceTier } from '@erp/shared';
 import { z } from 'zod';
 import { diff, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
+import { ownerScope } from '../auth/scope.js';
 import { Db } from '../db.js';
+import { dayOf } from '../decimal.js';
 import { AppError, conflict, fieldError, isUniqueViolation, notFound, parse } from '../errors.js';
+import { agreedPrices } from './customer-prices.js';
 
 // 产品的标准售价,每种币种可以按数量分几档。只给报价时参考,不自动改单据。规则见 docs/sales.md
 
 const PRODUCT_PRICES = 'product-prices';
 /** 还没设过的币种 version 是 0 */
 const target = z.object({ currencyCode: currencyField(), version: z.number().int().min(0) });
-const catalogQuery = z.object({ q: z.string().trim().max(100).default(''), currencyCode: currencyField().optional(), categoryId: idField().optional() });
+const catalogQuery = z.object({ q: z.string().trim().max(100).default(''), currencyCode: currencyField().optional(), categoryId: idField().optional(), customerId: idField().optional(), only: z.literal('agreed').optional(), today: day().default(() => dayOf(new Date())!) });
 const adjustQuery = z.object({ currencyCode: currencyField() });
 const describe = (list: PriceTier[], currencyCode: string) => list.map((p) => `≥ ${p.minQuantity}: ${p.unitPrice} ${currencyCode}`);
 /** 一次最多印这么多个产品 */
@@ -27,12 +30,17 @@ export class PricesService {
   }
 
   /** 给客户看的产品目录:启用的成品,加上选的币种的标准售价。不含成本 */
-  async catalog(query: unknown) {
-    const { q, currencyCode, categoryId } = parse(catalogQuery, query);
+  /** 带客户时是给他的价目表:有协议价的印协议价,没有的印标准价。only 只印有协议价的 */
+  async catalog(actor: Actor, query: unknown) {
+    const { q, currencyCode, categoryId, customerId, only, today } = parse(catalogQuery, query);
+    const customer = customerId && can(actor.permissions, 'customer.view') ? await this.db.customer.findFirst({ where: { id: customerId, ...ownerScope(actor, 'customer') }, select: { id: true, name: true } }) : null;
+    if (customerId && !customer) throw notFound();
+    const agreed = new Map(customer && currencyCode ? (await agreedPrices(this.db, { customerId: customer.id, currencyCode, date: today })).map((r) => [r.productId, r]) : []);
     const contains = { contains: q, mode: 'insensitive' as const };
     const where = {
       active: true,
       type: 'FINISHED',
+      ...(only && { id: { in: [...agreed.keys()] } }),
       ...(categoryId && { categoryId }),
       ...(q && { OR: [{ code: contains }, { nameZh: contains }, { nameEn: contains }, { spec: contains }, { specEn: contains }] }),
     };
@@ -52,7 +60,7 @@ export class PricesService {
         select: { nameZh: true, nameEn: true, addressZh: true, addressEn: true, phone: true, email: true, logoId: true },
       }),
     ]);
-    return { seller: { ...company, logoId: company.logoId ?? '' }, items: items.map(({ prices, ...p }) => ({ ...p, tiers: prices[0]?.tiers ?? [] })), total };
+    return { seller: { ...company, logoId: company.logoId ?? '' }, customer: customer?.name ?? null, items: items.map(({ prices, ...p }) => ({ ...p, tiers: agreed.get(p.id)?.tiers ?? prices[0]?.tiers ?? [], agreed: agreed.has(p.id), validTo: agreed.get(p.id)?.validTo ?? null })), total };
   }
 
   /** 批量调价要选的:启用的产品里,设了这种币种标准售价的 */
@@ -159,8 +167,8 @@ export class PricesController {
 
   @Need('product.view', 'quotation.view')
   @Get('catalog')
-  catalog(@Query() query: unknown) {
-    return this.prices.catalog(query);
+  catalog(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    return this.prices.catalog(actor, query);
   }
 
   @Need('sales.price')

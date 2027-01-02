@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Post, Query } from '@nestjs/common';
-import { day, followUpSchema, id as idField } from '@erp/shared';
+import { can, day, followUpSchema, id as idField, type Permission } from '@erp/shared';
 import { z } from 'zod';
 import { diff, writeAudit, type Actor } from '../audit.js';
 import { CurrentActor, Need } from '../auth/auth.guard.js';
@@ -50,6 +50,26 @@ export class FollowUpsService {
       take: 200,
     });
     return rows.map((r) => serialize(r, actor));
+  }
+
+  /** 和这个客户之间发生过的事,按日期倒着排在一起。没有权限看的那一种不列;草稿和作废的不列 */
+  async timeline(actor: Actor, customerId: string) {
+    await this.customer(this.db, actor, customerId);
+    const see = (p: Permission) => can(actor.permissions, p);
+    const mine = Prisma.sql`"customerId" = ${customerId}::uuid`;
+    const none = Prisma.sql`NULL::text AS amount, '' AS currency`;
+    const parts = [
+      Prisma.sql`SELECT 'followUp' AS kind, id, date, "createdAt" AS at, '' AS code, content AS text, NULL::text AS amount, '' AS currency FROM "CustomerFollowUp" WHERE status = 'VALID' AND ${mine}`,
+      see('inquiry.view') && Prisma.sql`SELECT 'inquiry', id, date, "createdAt", code, need, ${none} FROM "Inquiry" WHERE status <> 'VOID' AND ${mine}`,
+      see('sample.view') && Prisma.sql`SELECT 'sample', id, "sentDate", "createdAt", code, concat_ws(' ', courier, "trackingNo"), ${none} FROM "Sample" WHERE status <> 'VOID' AND "sentDate" IS NOT NULL AND ${mine}`,
+      see('quotation.view') && Prisma.sql`SELECT 'quotation', id, date, "createdAt", code, "customerRef", trim_scale(total)::text, "currencyCode" FROM "SalesDocument" WHERE kind = 'QUOTATION' AND status IN ('EFFECTIVE', 'DONE') AND ${mine}`,
+      see('order.view') && Prisma.sql`SELECT 'order', id, date, "createdAt", code, "customerRef", trim_scale(total)::text, "currencyCode" FROM "SalesDocument" WHERE kind = 'ORDER' AND status IN ('EFFECTIVE', 'DONE') AND ${mine}`,
+      see('order.view') && Prisma.sql`SELECT 'receipt', d.id, r.date, r."createdAt", d.code, r.reference, trim_scale(r.amount)::text, r."currencyCode" FROM "SalesReceipt" r JOIN "SalesDocument" d ON d.id = r."documentId" WHERE r.status = 'VALID' AND d."customerId" = ${customerId}::uuid`,
+      see('shipment.view') && Prisma.sql`SELECT 'shipment', id, "shippedOn", "createdAt", code, '', trim_scale(total)::text, "currencyCode" FROM "Shipment" WHERE status = 'SHIPPED' AND ${mine}`,
+      see('shipment.view') && Prisma.sql`SELECT 'return', id, "doneOn", "createdAt", code, reason, trim_scale(total)::text, "currencyCode" FROM "CustomerReturn" WHERE status = 'DONE' AND ${mine}`,
+      see('quality.view') && Prisma.sql`SELECT 'quality', id, date, "createdAt", code, title, ${none} FROM "QualityCase" WHERE status <> 'VOID' AND ${mine}`,
+    ].filter((x): x is Prisma.Sql => Boolean(x));
+    return this.db.$queryRaw`SELECT kind, id, date::text AS date, code, text, amount, currency FROM (${Prisma.join(parts, ' UNION ALL ')}) x ORDER BY x.date DESC, at DESC, id LIMIT 200`;
   }
 
   /** 该联系了的客户:最近一次跟进里约的日期已经到了。只提醒负责人和写记录的人,不然老板会看到所有人的 */
@@ -199,6 +219,12 @@ export class FollowUpsController {
   @Get('customer/:id')
   ofCustomer(@CurrentActor() actor: Actor, @Param('id') id: string) {
     return this.followUps.ofCustomer(actor, id);
+  }
+
+  @Need('customer.view')
+  @Get('timeline/:id')
+  timeline(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.followUps.timeline(actor, id);
   }
 
   @Need('customer.edit')

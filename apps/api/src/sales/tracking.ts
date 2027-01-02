@@ -48,6 +48,7 @@ export class TrackingService {
         SELECT * FROM unnest(${stock.map((s) => s.id)}::uuid[], ${stock.map((s) => s.free.toFixed())}::text[]::numeric[]) AS f("productId", quantity)
       ), line AS (
         SELECT l."documentId",
+          coalesce(l."deliveryDate", d."deliveryDate") AS due,
           l.quantity * (100 - d."tolerancePercent") / 100 - coalesce(o.quantity, 0) + coalesce(a.quantity, 0) AS need,
           coalesce(r.quantity, 0) AS reserved, coalesce(f.quantity, 0) AS free, coalesce(b.quantity, 0) + coalesce(m.quantity, 0) AS coming,
           greatest(b.date, m.date) AS "comingDate"
@@ -76,7 +77,7 @@ export class TrackingService {
           ) y WHERE y.quantity > 0 GROUP BY 1
         ) m ON m."salesLineId" = l.id
       ), step AS (
-        SELECT "documentId", "comingDate", CASE
+        SELECT "documentId", "comingDate", due, CASE
             WHEN need <= 0 THEN 'SHIPPED' WHEN reserved >= need THEN 'READY' WHEN reserved + free >= need THEN 'FREE'
             WHEN reserved + free + coming >= need THEN 'ARRANGED' ELSE 'NONE' END AS step
         FROM line
@@ -84,13 +85,15 @@ export class TrackingService {
         SELECT "documentId", count(*)::int AS lines,
           count(*) FILTER (WHERE step = 'SHIPPED')::int AS shipped, count(*) FILTER (WHERE step = 'READY')::int AS ready,
           count(*) FILTER (WHERE step = 'FREE')::int AS free, count(*) FILTER (WHERE step = 'ARRANGED')::int AS arranged,
-          count(*) FILTER (WHERE step = 'NONE')::int AS none, max("comingDate") FILTER (WHERE step = 'ARRANGED') AS "comingDate"
+          count(*) FILTER (WHERE step = 'NONE')::int AS none, max("comingDate") FILTER (WHERE step = 'ARRANGED') AS "comingDate",
+          min(due) FILTER (WHERE step <> 'SHIPPED') AS due, min(due) FILTER (WHERE step = 'NONE') AS "noneDue",
+          bool_or("comingDate" > due) FILTER (WHERE step = 'ARRANGED') AS "comingLate"
         FROM step GROUP BY 1
       ), x AS (
-        SELECT p.id, p.code, p."customerId", p."customerName", p."customerRef", p."ownerName", p."deliveryDate"::text, s.lines, s.shipped, s.ready, s.free, s.arranged, s.none,
+        SELECT p.id, p.code, p."customerId", p."customerName", p."customerRef", p."ownerName", s.due::text AS "deliveryDate", s.lines, s.shipped, s.ready, s.free, s.arranged, s.none,
           s."comingDate"::text, p.deposit > 0 AS "needsDeposit", p.deposit > p.received AS "depositDue", p.overdue > 0 AS overdue,
-          CASE WHEN p."deliveryDate" < ${today}::date THEN 'LATE' WHEN s."comingDate" < ${today}::date THEN 'OVERDUE_IN' WHEN s."comingDate" > p."deliveryDate" THEN 'COMING_LATE'
-            WHEN s.none > 0 AND p."deliveryDate" <= ${today}::date + 14 THEN 'NOT_ARRANGED' END AS risk,
+          CASE WHEN s.due < ${today}::date THEN 'LATE' WHEN s."comingDate" < ${today}::date THEN 'OVERDUE_IN' WHEN s."comingLate" THEN 'COMING_LATE'
+            WHEN s."noneDue" <= ${today}::date + 14 THEN 'NOT_ARRANGED' END AS risk,
           k.title AS "taskTitle", k."dueDate"::text AS "taskDue"
         FROM (${await receivableRows(this.db, scope, { customerId, q, open: true }, today)}) p
         JOIN sums s ON s."documentId" = p.id AND s.shipped < s.lines

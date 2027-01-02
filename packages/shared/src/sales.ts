@@ -27,7 +27,7 @@ export const SALES_ACTIONS = ['SUBMIT', 'APPROVE', 'REJECT', 'WITHDRAW', 'VOID',
 /** 报价没成交的原因 */
 export const LOSS_REASONS = ['PRICE', 'TERMS', 'DELIVERY', 'PRODUCT', 'COMPETITOR', 'CANCELLED', 'SILENT', 'OTHER'] as const;
 export type LossReason = (typeof LOSS_REASONS)[number];
-export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT', 'OVERDUE'] as const;
+export const APPROVAL_REASONS = ['MARGIN', 'ZERO_PRICE', 'CREDIT', 'OVERDUE', 'HOLD'] as const;
 export type SalesKind = (typeof SALES_KINDS)[number];
 export type SalesStatus = (typeof SALES_STATUSES)[number];
 export type SalesAction = (typeof SALES_ACTIONS)[number];
@@ -47,6 +47,8 @@ const salesLine = z.object({
   /** 客户自己的货号 */
   customerItemNo: optionalText(100),
   remark: optionalText(500),
+  /** 分批交货时这一行自己的交期,只有订单用。空的按整张订单的 */
+  deliveryDate: day().nullish().transform((v) => v ?? null),
 });
 const charge = z.object({
   id: id(),
@@ -88,12 +90,15 @@ export function missingForSubmit(kind: SalesKind, v: SalesInput) {
   const until = kind === 'quotations' ? 'validUntil' : 'deliveryDate';
   if (!v[until]) missing.push({ path: until, code: 'required' });
   else if (v[until]! < v.date) missing.push({ path: until, code: 'beforeDate' });
+  if (kind === 'orders') {
+    v.lines.forEach((l, i) => l.deliveryDate && l.deliveryDate < v.date && missing.push({ path: `lines.${i}.deliveryDate`, code: 'beforeDate' }));
+  }
   return missing;
 }
 
 /** 能放附件的单据 */
 export const SALES_FILE_KINDS = [
-  'quotations', 'orders', 'inquiries', 'samples', 'purchase-orders', 'shipments', 'customer-returns', 'payments', 'expenses', 'inspections',
+  'quotations', 'orders', 'inquiries', 'samples', 'purchase-orders', 'shipments', 'customer-returns', 'payments', 'expenses', 'inspections', 'expense-claims',
 ] as const;
 export type SalesFileKind = (typeof SALES_FILE_KINDS)[number];
 /** 单据的附件:图片、PDF、Excel(xlsx)和 Word(docx)。每个最多 10 MB */
@@ -181,6 +186,17 @@ export const priceSchema = z.object({
     .transform((list) => list.toSorted((a, b) => compareDecimal(a.minQuantity, b.minQuantity)))
     .refine((list) => list.every((p, i) => i === 0 || compareDecimal(p.minQuantity, list[i - 1]!.minQuantity) > 0), 'duplicate'),
 });
+/** 客户协议价:同一段时间、同一种币种,一次可以登记几个产品,每个产品可以分几档数量 */
+export const customerPriceSchema = z
+  .object({
+    currencyCode: currencyCode(),
+    validFrom: day(),
+    validTo: day().nullish().transform((v) => v ?? null),
+    note: optionalText(500),
+    items: z.array(z.object({ id: id(), productId: id(), tiers: priceSchema.shape.tiers.refine((list) => list.length > 0, 'required') })).min(1, 'required').max(200, 'range'),
+  })
+  .refine((v) => !v.validTo || v.validTo >= v.validFrom, { path: ['validTo'], error: 'validToEarly' })
+  .refine((v) => new Set(v.items.map((x) => x.productId)).size === v.items.length, { path: ['items'], error: 'duplicate' });
 export const PRICE_ADJUST_MAX = 500;
 /** 批量调价:勾选的产品,这种币种的每一档都涨或降同样的百分比 */
 export const priceAdjustSchema = z
@@ -199,6 +215,13 @@ export function adjustPrice(unitPrice: string, p: { direction: 'UP' | 'DOWN'; pe
   // 单价 6 位小数 × 百分比 4 位,再去掉多出来的位数
   const drop = 10n ** BigInt(10 - p.decimals);
   return fromInteger((toInteger(unitPrice, 6) * factor + drop / 2n) / drop, p.decimals);
+}
+/** 换币种时换算单价:原价 × 原币汇率 ÷ 新币汇率,四舍五入到 places 位。两个汇率都是对本位币的 */
+export function convertPrice(price: string, rates: { from: string; to: string }, places: number) {
+  // 两个汇率的小数位一样,互相抵消
+  const top = toInteger(price, 6) * toInteger(rates.from, 8) * 10n ** BigInt(places);
+  const bottom = toInteger(rates.to, 8) * 1_000_000n;
+  return fromInteger((top * 2n + bottom) / (bottom * 2n), places);
 }
 /** 要赚到 marginPercent 时的外币单价:成本 ÷ (1 − 利润率) ÷ 汇率,第 4 位小数向上取整。利润率要小于 100 */
 export function priceForMargin(p: { cost: string; rate: string; marginPercent: string }) {

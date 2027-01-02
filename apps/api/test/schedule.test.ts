@@ -258,4 +258,22 @@ describe('工时、每小时成本和排程页面', () => {
     expect((await ok(maker.get(`/production/work?from=${addDays(on, 1)}&to=${addDays(on, 2)}`))).workers).toEqual([]);
     expect((await maker.get('/production/work')).status).toBe(422);
   });
+
+  it('车间看板:工序进度和今天报的数量对得上,没有客户和价格', async () => {
+    const r = await rack();
+    await ok(standard(r));
+    const o = await release(await draft(r.item, '200'));
+    const report = (quantity: string, worker: string) => ok(maker.post(`/production/orders/${o.id}/reports`, { id: randomUUID(), operationId: o.operations[0].id, kind: 'REPORT', date: today, quantity, worker }));
+    await report('50', '看板甲');
+    await report('30', '看板乙');
+    const board = await ok(maker.get('/production/board'));
+    const row = board.orders.find((x: Json) => x.id === o.id);
+    expect(row.operations[0]).toMatchObject({ good: '80', today: '80' });
+    expect(row.operations[1]).toMatchObject({ good: '0', today: '0' });
+    expect(board.reports[0]).toMatchObject({ worker: '看板乙', quantity: '30', code: o.code });
+    expect(board.people).toBeGreaterThanOrEqual(2);
+    expect(board.days).toHaveLength(14);
+    expect(JSON.stringify(board)).not.toMatch(/customer|salesOrder|fee|cost/i);
+    expect((await (await ctx.as('SALES')).get('/production/board')).status).toBe(403);
+  });
 });

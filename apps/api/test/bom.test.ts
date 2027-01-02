@@ -199,6 +199,27 @@ describe('用料展开', () => {
     expect(body.totals).toMatchObject([{ missingBom: true, required: '1' }]);
   });
 
+  it('替代料:缺料时列出来;重复提交只登记一次,同一对不能重复,停用后不再提示,数据库不许改', async () => {
+    const [cup, steel, other] = [await make('FINISHED'), await make('MATERIAL'), await make('MATERIAL')];
+    const bom = await active({ productId: cup.id, lines: [line(steel.id, '2')] });
+    const body = { id: randomUUID(), substituteId: other.id, ratio: '1.25', note: '客户同意过' };
+    const add = (extra: Json = {}, client: Client = production) => client.post(`/substitutes/${steel.id}`, { ...body, ...extra });
+    expect((await Promise.all([add(), add(), add()])).map((r) => r.status)).toEqual([201, 201, 201]);
+    expect(await app.db.auditLog.count({ where: { entity: 'substitutes', entityId: steel.id } })).toBe(1);
+    expect(fieldCode(await add({ id: randomUUID() }), 'substituteId')).toBe('duplicate');
+    expect(fieldCode(await add({ id: randomUUID(), substituteId: steel.id }), 'substituteId')).toBe('bomSameMaterial');
+    expect((await add({ id: randomUUID() }, finance)).status).toBe(403);
+    const total = async () => (await app.boss.get(`/boms/${bom.id}/explosion?quantity=3`)).body.totals[0];
+    // 要 6,一件都没有;替代料要 6 × 1.25 = 7.5,按它单位的小数位进位
+    expect((await total()).substitutes).toMatchObject([{ product: { id: other.id }, available: '0' }]);
+    expect(Number((await total()).substitutes[0].required)).toBeGreaterThanOrEqual(7.5);
+    await expect(app.db.materialSubstitute.update({ where: { id: body.id }, data: { ratio: '9' } })).rejects.toThrow(/locked/);
+    expect((await production.post(`/substitutes/${steel.id}/${body.id}/stop`, {})).status).toBe(200);
+    expect((await production.post(`/substitutes/${steel.id}/${body.id}/stop`, {})).status).toBe(409);
+    expect((await total()).substitutes).toBeUndefined();
+    expect((await add({ id: randomUUID() })).status).toBe(201);
+  });
+
   it('按用到的料反查', async () => {
     const [cup, steel] = [await make('FINISHED'), await make('MATERIAL')];
     const bom = await draft({ productId: cup.id, lines: [line(steel.id, '1')] });

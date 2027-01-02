@@ -13,6 +13,7 @@ import { SourceSelect } from '../master/fields';
 import { RemoteSelect, type RemoteSelectProps } from '../RemoteSelect';
 import { grouped, Info } from '../ui';
 import { DateItem, localToday, type CustomerOption } from './common';
+import { SampleEmail } from './EmailModal';
 import type { SalesStart } from './SalesDrawer';
 import { SalesFiles } from './SalesFiles';
 import { SampleStatusTag } from './SamplesPage';
@@ -46,6 +47,7 @@ export function SampleDrawer({
   const [editing, setEditing] = useState(id === null);
   const [dirty, setDirty] = useState(false);
   const [step, setStep] = useState<Step | null>(null);
+  const [writing, setWriting] = useState(false);
   const [newSampleId] = useState(newId);
   const [form] = Form.useForm();
   const { submit, busy, failure, clearFailure, clearErrors } = useSubmit(form);
@@ -126,6 +128,7 @@ export function SampleDrawer({
                   </Button>
                 )}
                 {canEdit && ['SENT', 'CLOSED'].includes(row.status) && <Button onClick={() => onAgain(row.id)}>{t('sample.again')}</Button>}
+                {canEdit && ['SENT', 'CLOSED'].includes(row.status) && <Button onClick={() => setWriting(true)}>{t('email.title')}</Button>}
               </div>
               {row.result === 'APPROVED' && can('quotation.edit') && <Button onClick={quote}>{t('inquiry.quote')}</Button>}
               {row.status !== 'VOID' && (
@@ -190,6 +193,7 @@ export function SampleDrawer({
           />
         )
       )}
+      {writing && row && <SampleEmail row={row} onClose={() => setWriting(false)} />}
       {step && row && <StepModal step={step} row={row} onClose={() => setStep(null)} />}
     </Drawer>
   );
