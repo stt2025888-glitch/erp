@@ -35,6 +35,7 @@ model User {
   department         Department?      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   logins             LoginLog[]
   qualityCases       QualityCase[]
+  qualityTasks    QualityTask[]
   salesTargets       SalesTarget[]
   commissionRates    CommissionRate[]
 
@@ -950,6 +951,8 @@ model QualityCase {
   assignee        User?          @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
   notes           QualityNote[]
   files           QualityFile[]
+  report          QualityReport?
+  tasks           QualityTask[]
 
   @@index([date])
   @@index([customerId])
@@ -971,6 +974,47 @@ model QualityNote {
   case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
 
   @@index([caseId, createdAt])
+}
+
+// 整改事项:方案里要落实的每件事,谁做、哪天前做好。结案以后也可以继续做
+model QualityTask {
+  id            String      @id @db.Uuid
+  caseId        String      @db.Uuid
+  title         String
+  assigneeId    String      @db.Uuid
+  dueDate       DateTime    @db.Date
+  // TODO 要做;DONE 做好了;VOID 不做了
+  status        String      @default("TODO")
+  doneDate      DateTime?   @db.Date
+  doneByName    String      @default("")
+  version       Int         @default(1)
+  createdById   String      @db.Uuid
+  createdByName String
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @db.Timestamptz(3)
+  case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  assignee      User        @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+
+  @@index([caseId])
+  @@index([assigneeId, status, dueDate])
+}
+
+// 给客户的英文处理报告。中文内容在 QualityCase 里,这里只放英文
+model QualityReport {
+  caseId        String      @id @db.Uuid
+  title         String      @default("")
+  description   String      @default("")
+  containment   String      @default("")
+  rootCause     String      @default("")
+  corrective    String      @default("")
+  preventive    String      @default("")
+  // 写英文时的中文原文。中文后来改了,就提醒英文也要改
+  basis         Json
+  version       Int         @default(1)
+  updatedByName String
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @db.Timestamptz(3)
+  case          QualityCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
 }
 
 // 照片和 PDF 存在数据库里,备份数据库就全部备份了。移除只是不再显示,内容保留

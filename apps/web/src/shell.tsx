@@ -50,6 +50,7 @@ import { CompanyPage } from './pages/CompanyPage';
 import { HomePage } from './pages/HomePage';
 import { RolesPage } from './pages/RolesPage';
 import { UsersPage } from './pages/UsersPage';
+import { QualityReportPrint } from './quality/QualityReportPrint';
 import { QualityPage } from './quality/QualityPage';
 import { StatsPage } from './quality/StatsPage';
 import { NeedsPage } from './purchase/NeedsPage';
@@ -282,6 +283,7 @@ export function Root() {
       <Route path="/print/catalog" element={<CatalogPrint />} />
       <Route path="/print/statement/:id" element={<StatementPrint />} />
       <Route path="/print/supplier-statement/:id" element={<SupplierStatementPrint />} />
+      <Route path="/print/quality-report/:id" element={<QualityReportPrint />} />
       <Route path="/print/sample/:id" element={<SamplePrint />} />
       <Route path="/print/:kind/:id" element={<SalesPrint />} />
       <Route path="*" element={<Shell />} />

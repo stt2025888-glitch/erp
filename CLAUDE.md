@@ -45,7 +45,7 @@ scripts           升级演练、压力测试,demo-operations.mjs 往演示系�
 - 会影响同一个客户欠款或订单数量的操作(订单、发货、退货、收款、退款)先 `lockCustomer`,一个一个来。锁账日期以前的单据不能再增加或作废(`checkOpenDate`)。
 - 单据列表用 `web/src/ListPage.tsx`,打印页用 `PrintFrame`,提交表单用 `useSubmit`。
 - 汇总类的查询要按几万行数据考虑:用一条 SQL 算完,不要逐张单据查。数据库连接关掉了 JIT(`api/src/db.ts`),不然小查询会慢几百毫秒。
-- 质量反馈的规则在 `docs/quality.md`。状态流程在 `shared/quality.ts` 的 `QUALITY_FLOW`,前后端共用。照片存在数据库里,只按文件内容判断格式。使用者决定先不接 AI,没有要求前不要加。
+- 质量反馈的规则在 `docs/quality.md`，包括追溯、整改事项和给客户的处理报告（内部内容不能印上去）。状态流程在 `shared/quality.ts` 的 `QUALITY_FLOW`,前后端共用。照片存在数据库里,只按文件内容判断格式。使用者决定先不接 AI,没有要求前不要加。
 - 错误只返回代码,文字在 `i18n.ts` 的 `err.*`,中英文都要有。文字的名称不能和别的模块重复,后面的会盖掉前面的(有测试)。
 
 ## 数据库迁移

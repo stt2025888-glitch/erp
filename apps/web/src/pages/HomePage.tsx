@@ -65,6 +65,7 @@ export function HomePage() {
           <OverduePayables />
           <PurchaseTodo />
           <QualityTodo />
+          <QualityTasks />
           <Drafts />
         </div>
         <div className="home-side">
@@ -607,6 +608,31 @@ function QualityTodo() {
           <TitleCell mark title={r.title} sub={`${r.code} · ${t(`quality.status.${r.status}` as Key)}`} />
           <span className="push">
             <DueDate row={r} />
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+/** 分给自己、还没做好的整改事项 */
+function QualityTasks() {
+  const { t } = useI18n();
+  const allowed = useCan()('quality.view');
+  const list = useQuery({
+    queryKey: ['quality', 'tasks', 'mine'],
+    queryFn: () => api<{ items: Row[]; total: number }>('GET', '/quality/tasks/mine'),
+    enabled: allowed,
+  });
+  if (!list.data?.total) return null;
+  return (
+    <section className="panel panel-pad">
+      <Head title={`${t('qtask.home')} (${list.data.total})`} to="/quality-cases?status=ACTIONS" />
+      {list.data.items.map((k) => (
+        <Link className="news" key={k.id} to={`/quality-cases?open=${k.caseId}`}>
+          <TitleCell mark title={k.title} sub={`${k.case.code} · ${k.case.title}`} />
+          <span className="push">
+            <DaysLeft date={k.dueDate} />
           </span>
         </Link>
       ))}

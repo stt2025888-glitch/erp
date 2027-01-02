@@ -96,6 +96,15 @@ const COLUMNS = {
     amount('f.taxBase', 'base'), amount('f.refund', 'refund'), text('f.submittedOn', 'submittedOn'), text('f.approvedOn', 'approvedOn'), text('f.refundedOn', 'refundedOn'), amount('f.refundedAmount', 'refundedAmount'),
     text('f.filedOn', 'filedOn'), text('f.filedPlace', 'filedPlace'), text('f.statusNote', 'statusNote'), text('f.remark', 'remark'),
   ],
+  'quality-cases': [
+    text('f.code', 'code'), text('f.feedbackDate', 'date'), status('quality.status'), text('f.caseTitle', 'title'), text('f.customer', 'customerName'), text('f.orderId', 'orderCode'),
+    text('export.productCode', 'productCode'), ['f.product', (r, _, locale) => localName(locale, { nameZh: r.productNameZh, nameEn: r.productNameEn })], text('f.batchNo', 'batchNo'),
+    amount('f.defectQuantity', 'quantity'), text('f.unitCode', 'unitCode'),
+    ['f.defectTypeId', (r, _, locale) => localName(locale, { nameZh: r.defectTypeZh, nameEn: r.defectTypeEn })], ['f.severity', (r, t) => t(`quality.severity.${r.severity}` as Key)],
+    text('f.caseDescription', 'description'), text('f.assigneeId', 'assigneeName'), text('f.dueDate', 'dueDate'),
+    ['f.causeType', (r, t) => (r.causeType ? t(`quality.cause.${r.causeType}` as Key) : null)], text('f.rootCause', 'rootCause'), text('f.corrective', 'corrective'), text('f.containment', 'containment'), text('f.preventive', 'preventive'),
+    ['qreport.closed', (r) => r.closedAt?.slice(0, 10) ?? null],
+  ],
 } satisfies Partial<Record<ExportName, Column[]>>;
 
 export type OperationExport = keyof typeof COLUMNS;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { BulbOutlined, CheckOutlined, CopyOutlined, DownOutlined, EditOutlined, HistoryOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { App, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, type FormInstance } from 'antd';
+import { BulbOutlined, FileTextOutlined, CheckOutlined, CopyOutlined, DownOutlined, EditOutlined, HistoryOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { App, AutoComplete, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, type FormInstance } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link } from 'react-router';
@@ -22,6 +22,8 @@ import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit, useCopy } from '../forms';
 import { errorText, isKey, localName, useI18n, type Key } from '../i18n';
+import { Tasks } from './Tasks';
+import { Trace } from './Trace';
 import { DateItem } from '../sales/common';
 import { grouped, Info, Monogram, Person } from '../ui';
 import {
@@ -109,6 +111,7 @@ function FeedbackForm({ form, failed, onOrder, assign, children }: { form: FormI
   const defectTypes = useLookups().data?.defectTypes ?? [];
   const customerId = Form.useWatch('customerId', form) as string | undefined;
   const orderId = Form.useWatch('orderId', form) as string | undefined;
+  const productId = Form.useWatch('productId', form) as string | undefined;
   const defectTypeId = Form.useWatch('defectTypeId', form) as string | undefined;
   const [more, setMore] = useState(false);
   // “其他”放最后
@@ -141,7 +144,7 @@ function FeedbackForm({ form, failed, onOrder, assign, children }: { form: FormI
             <InputNumber stringMode min="0" style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="batchNo" label={t('f.batchNo')}>
-            <Input />
+            <BatchInput customerId={customerId} productId={productId} orderId={orderId} />
           </Form.Item>
           <div className="both">
             <DateItem name="date" label="f.feedbackDate" required />
@@ -197,6 +200,25 @@ function FeedbackForm({ form, failed, onOrder, assign, children }: { form: FormI
         </div>
       </section>
     </div>
+  );
+}
+
+/** 批次可以自己打,也可以从给这个客户出过的批次里选 */
+function BatchInput({ customerId, productId, orderId, ...props }: { id?: string; value?: string; onChange?: (v: string) => void; customerId?: string; productId?: string; orderId?: string }) {
+  const query = new URLSearchParams({ customerId: customerId ?? '', productId: productId ?? '', ...(orderId && { orderId }) }).toString();
+  const found = useQuery({
+    queryKey: ['quality', 'batches', query],
+    queryFn: () => api<{ batchNo: string; code: string; shippedOn: string }[]>('GET', `/quality/options/batches?${query}`),
+    enabled: Boolean(customerId && productId),
+  });
+  return (
+    <AutoComplete
+      {...props}
+      popupMatchSelectWidth={300}
+      value={props.value ?? ''}
+      showSearch={{ filterOption: (typed, o) => String(o?.value).includes(typed.trim().toUpperCase()) }}
+      options={customerId && productId ? found.data?.map((b) => ({ value: b.batchNo, label: <span className="num">{b.batchNo} <small className="muted">{`${b.code} · ${b.shippedOn}`}</small></span> })) : []}
+    />
   );
 }
 
@@ -482,6 +504,11 @@ export function QualityDrawer({ id, around, still, onGo, onClose }: { id: string
                 <Button type="text" icon={<RightOutlined />} disabled={at === around.length - 1} aria-label={t('quality.following')} title={t('quality.following')} onClick={() => discard(dirty, () => onGo(around[at + 1]!))} />
               </span>
             )}
+            {!editing && status !== 'VOID' && (
+              <Button icon={<FileTextOutlined />} href={`/print/quality-report/${id}`} target="_blank" aria-label={t('qreport.open')}>
+                <span className="wide-only">{t('qreport.open')}</span>
+              </Button>
+            )}
             {!editing && (
               <Button icon={<HistoryOutlined />} type={history ? 'primary' : 'default'} ghost={history} aria-pressed={history} aria-label={t('ui.history')} onClick={() => setHistory(!history)}>
                 <span className="wide-only">{t('ui.history')}</span>
@@ -539,11 +566,13 @@ export function QualityDrawer({ id, around, still, onGo, onClose }: { id: string
                     <CasePhotos row={row} stage="SOLUTION" editable={solving} paste={!history && solving} />
                   </SolutionCard>
                 )}
+                {status !== 'OPEN' && <Tasks row={row} editable={(canEdit || canSolve) && status !== 'VOID'} me={me.id} />}
                 {(replying || row.customerReply) && (
                   <ReplyCard row={row} section={reply} editable={replying} save={saveReply} onReload={reload(reply)} />
                 )}
               </div>
               <aside>
+                <Trace row={row} />
                 <Notes row={row} canWrite={(canEdit || canSolve) && status !== 'VOID'} />
               </aside>
             </div>
