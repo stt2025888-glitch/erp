@@ -111,6 +111,8 @@ export function SensitiveAccess({ roles }: { roles: Row[] }) {
     const found = new Map<string, { name: string; roles: string[] }>();
     for (const r of active.filter((x) => x.permissions.includes(p)))
       for (const u of names(r)) found.set(u.id, { name: u.name, roles: [...(found.get(u.id)?.roles ?? []), localName(locale, r as never)] });
+    for (const u of active.flatMap(names).filter((x) => x.temporary?.includes(p)))
+      if (!found.get(u.id)?.roles.includes(t('grant.short'))) found.set(u.id, { name: u.name, roles: [...(found.get(u.id)?.roles ?? []), t('grant.short')] });
     return [...found.values()];
   };
   return (

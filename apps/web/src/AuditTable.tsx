@@ -25,6 +25,7 @@ function show(t: T, value: unknown, field = ''): string {
       .join(', ');
   }
   const text = String(value);
+  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(text)) return dayjs(text).format('YYYY-MM-DD HH:mm');
   if (field in CODES) return translated(t, `${CODES[field]}.${text}`, text);
   for (const prefix of ['type', 'trigger', 'operation', 'expense.type', 'calendar']) if (isKey(`${prefix}.${text}`)) return t(`${prefix}.${text}` as Key);
   return text;

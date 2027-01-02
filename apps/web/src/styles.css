@@ -460,7 +460,7 @@ a.bar:hover { background: #f6f9fd; }
 .act { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 12.5px; background: #eef2f7; color: #41546a; }
 .act-CREATE, .act-APPROVE, .act-CHANGE_APPROVE, .act-COMPLETE, .act-ACTIVATE, .act-EFFECTIVE, .act-QUALITY_CLOSE { background: #e0f2ea; color: #1c7a51; }
 .act-EXPORT, .act-UPDATE, .act-CHANGE, .act-SUBMIT, .act-CHANGE_SUBMIT, .act-QUALITY_SUBMIT, .act-ASSIGN { background: #e2edfa; color: #1a5fb4; }
-.act-DEACTIVATE, .act-REJECT, .act-CHANGE_REJECT, .act-VOID, .act-LOCKED, .act-QUALITY_REJECT, .act-QUALITY_REOPEN, .act-QUALITY_VOID, .act-FILE_REMOVE { background: #fae7e3; color: #b0452f; }
+.act-DEACTIVATE, .act-REJECT, .act-CHANGE_REJECT, .act-VOID, .act-LOCKED, .act-GRANT_STOP, .act-QUALITY_REJECT, .act-QUALITY_REOPEN, .act-QUALITY_VOID, .act-FILE_REMOVE { background: #fae7e3; color: #b0452f; }
 .changes .from { color: #8494a4; text-decoration: line-through; }
 .changes > div { display: flex; gap: 8px; }
 .changes .field { flex: none; color: var(--soft); }

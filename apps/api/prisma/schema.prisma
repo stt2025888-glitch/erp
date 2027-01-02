@@ -37,10 +37,29 @@ model User {
   qualityCases       QualityCase[]
   salesTargets       SalesTarget[]
   commissionRates    CommissionRate[]
+  grants             TemporaryGrant[]
 
   inquiries Inquiry[]
 
   @@index([departmentId])
+}
+
+// 临时授权:几天内多给一个人几项权限,到时间自动失效。登记后不能改,只能提前收回,由触发器保护
+model TemporaryGrant {
+  id            String    @id @db.Uuid
+  userId        String    @db.Uuid
+  permissions   String[]
+  startsAt      DateTime  @db.Timestamptz(3)
+  endsAt        DateTime  @db.Timestamptz(3)
+  note          String    @default("")
+  createdById   String    @db.Uuid
+  createdByName String
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  stoppedAt     DateTime? @db.Timestamptz(3)
+  stoppedByName String    @default("")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, endsAt])
 }
 
 // 部门决定“本部门”的数据范围。只有一层,不做上下级
