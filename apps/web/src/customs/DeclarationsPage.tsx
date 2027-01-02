@@ -25,6 +25,18 @@ export function DeclarationsPage() {
       search={t('declaration.search')}
       emptyText={t('declaration.empty')}
       newLabel={can('customs.edit') ? t('declaration.new') : undefined}
+      tools={(tools) => (
+        <>
+          <Link to="/customs-stats">
+            <Button>{t('customs-stats')}</Button>
+          </Link>
+          {can('customs.edit') && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => tools.change({ open: 'new' }, false)}>
+              {t('declaration.new')}
+            </Button>
+          )}
+        </>
+      )}
       status={{ label: t('sales.notVoid'), options: [...DECLARATION_STATUSES.map((s) => ({ value: s, label: t(`declaration.status.${s}`) })), { value: 'all', label: t('ui.all') }] }}
       filters={(tools) => (
         <>

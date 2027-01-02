@@ -46,7 +46,7 @@ const full = { shipment: { include: { lines: goods } }, supplier: { select: { co
 type Full = Prisma.BookingGetPayload<{ include: typeof full }>;
 
 /** 货代的报价等于成本,只给能做单证或能看费用的人 */
-const seesQuotes = (actor: Actor) => can(actor.permissions, 'customs.edit') || can(actor.permissions, 'expense.view');
+export const seesQuotes = (actor: Actor) => can(actor.permissions, 'customs.edit') || can(actor.permissions, 'expense.view');
 
 const contentOf = (b: Full): BookingInput => ({
   shipmentId: b.shipmentId,

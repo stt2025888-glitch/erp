@@ -260,6 +260,17 @@ test('退税跟踪 → 申报 → 审核 → 到账', async () => {
   await shot(page, '备案单证目录');
 });
 
+test('出口汇总:金额、退税和货代', async () => {
+  const { page } = boss;
+  await page.goto('/declarations');
+  await page.getByRole('link', { name: '出口汇总' }).click();
+  await expect(page.locator('.stat-hero')).toContainText('12,480'); // 已到账的退税
+  await expect(page.locator('.bar', { hasText: '9617001900' })).toBeVisible();
+  await page.goto(`/customs-stats?from=${day(-30)}&to=${day(10)}`); // 货代按开船日期算,这票 5 天后开船
+  await expect(page.getByRole('row', { name: /蓝海示例货代/ })).toContainText('报 1 次，选中 1 次');
+  await shot(page, '出口汇总');
+});
+
 test('从税务平台的清单导入发票:录过的跳过,对上采购单', async () => {
   const maker = (await boss.get('/master/suppliers?q=SUP-KET')).items[0];
   const cup = await boss.make('products', { code: 'CUP-88', type: 'FINISHED', nameZh: '玻璃水杯', nameEn: 'Glass tumbler', unitCode: 'PCS' });

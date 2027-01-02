@@ -13,6 +13,7 @@ import { config } from './config.js';
 import { BookingsController, BookingsService } from './customs/bookings.js';
 import { CreditsController, CreditsService } from './customs/credits.js';
 import { PlanningController, PlanningService } from './customs/planning.js';
+import { CustomsStatsController, CustomsStatsService } from './customs/stats.js';
 import { CustomsController, CustomsService } from './customs/common.js';
 import { DeclarationsController, DeclarationsService } from './customs/declarations.js';
 import { DocumentsController, DocumentsService } from './customs/documents.js';
@@ -86,6 +87,7 @@ import { QueriesController } from './system/queries.js';
     BookingsController,
     CreditsController,
     PlanningController,
+    CustomsStatsController,
     CustomsController,
     DeclarationsController,
     DocumentsController,
@@ -159,6 +161,7 @@ import { QueriesController } from './system/queries.js';
     BookingsService,
     CreditsService,
     PlanningService,
+    CustomsStatsService,
     CustomsService,
     DeclarationsService,
     DocumentsService,
