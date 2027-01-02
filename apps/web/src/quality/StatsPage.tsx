@@ -1,4 +1,4 @@
-import { BulbOutlined } from '@ant-design/icons';
+import { BulbOutlined, SendOutlined } from '@ant-design/icons';
 import { DatePicker, Result, Segmented, Skeleton } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -28,6 +28,10 @@ interface Stats {
   severities: Group[];
   products: Group[];
   customers: Group[];
+  repeats: Group[];
+  solvers: Group[];
+  shipments: number;
+  perHundred: string | null;
 }
 
 /** 汇总分析。每个数字都能点进列表看明细 */
@@ -60,12 +64,12 @@ export function StatsPage() {
   const s = stats.data;
   const day = (d: dayjs.Dayjs) => d.format('YYYY-MM-DD');
   const share = (n: number) => `${Math.round((n / Math.max(1, s!.total)) * 100)}%`;
-  const bars = (title: Key, list: Group[], param: string, name: (g: Group) => string = (g) => localName(locale, g), long = false) => (
+  const bars = (title: Key, list: Group[], param: string | ((g: Group) => Record<string, string>), name: (g: Group) => string = (g) => localName(locale, g), long = false) => (
     <section className="panel panel-pad">
       <h2>{t(title)}</h2>
       {list.length === 0 && <p className="muted">{t('quality.stat.none')}</p>}
       {list.map((g) => (
-        <Link className={long ? 'bar long' : 'bar'} key={g.id} to={to_({ [param]: g.id })} title={t('quality.stat.count', { name: name(g), n: g.count })}>
+        <Link className={long ? 'bar long' : 'bar'} key={g.id} to={to_(typeof param === 'string' ? { [param]: g.id } : param(g))} title={t('quality.stat.count', { name: name(g), n: g.count })}>
           <span>{name(g)}</span>
           <span className="bar-track">
             <i style={{ width: share(g.count) }} />
@@ -130,6 +134,13 @@ export function StatsPage() {
               <Stat to={to_({ status: 'CLOSED' })} value={s.closed} name={t('quality.stat.closed')} />
               <Stat value={s.averageDays ?? '–'} name={t('quality.stat.days')} />
             </div>
+            {/* 发货太少时比例没有意义 */}
+            {s.perHundred && s.shipments >= 10 && (
+              <p>
+                <SendOutlined />
+                {t('qstat.perHundred', { shipments: s.shipments, n: s.perHundred })}
+              </p>
+            )}
             {type && (
               <p>
                 <BulbOutlined />
@@ -156,6 +167,9 @@ export function StatsPage() {
             {bars('quality.stat.causeTypes', s.causeTypes, 'causeType', (g) => t(`quality.cause.${g.id}` as Key))}
             {bars('quality.stat.products', s.products, 'productId', undefined, true)}
             {bars('quality.stat.customers', s.customers, 'customerId', undefined, true)}
+            {s.repeats.length > 0 &&
+              bars('qstat.repeats', s.repeats, (g) => ({ productId: g.id.split('|')[0]!, defectTypeId: g.id.split('|')[1]! }), undefined, true)}
+            {s.solvers.length > 0 && bars('qstat.solvers', s.solvers, 'assigneeId')}
           </div>
         </>
       )}
