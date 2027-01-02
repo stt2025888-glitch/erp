@@ -62,6 +62,7 @@ import { CostsPage } from './sales/CostsPage';
 import { ReceivablesPage } from './sales/ReceivablesPage';
 import { SalesPage } from './sales/SalesPage';
 import { InquiriesPage } from './sales/InquiriesPage';
+import { GapsPage } from './master/GapsPage';
 import { WeekPage } from './sales/WeekPage';
 import { SalesComparePage } from './sales/SalesComparePage';
 import { CommissionPage } from './sales/CommissionPage';
@@ -158,6 +159,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
       { key: 'sample-stock', permission: 'stock.edit', element: <SampleStockPage /> },
       { key: 'trace', permission: 'stock.view', element: <TracePage /> },
       master('products'),
+      { key: 'data-check', permission: 'product.view', element: <GapsPage />, inside: 'products' },
       master('warehouses'),
       master('locations'),
     ],

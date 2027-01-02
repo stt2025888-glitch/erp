@@ -687,3 +687,24 @@ it('暂停接单的客户:新订单要审批,报价不用;只有能设额度的�
   const next = await draft(c.id, [{ productId: p.id, quantity: '1' }]);
   expect((await ok(act(next.id, 'SUBMIT', sales))).status).toBe('EFFECTIVE');
 });
+
+it('资料检查:列出没填的项目,用过的排前面;看不到成本的人不列成本,看不到别人的客户', async () => {
+  const mark = randomUUID().slice(0, 8);
+  const full = await ctx.boss.make('products', product({ nameZh: `齐 ${mark}`, nameEn: 'Full', hsCode: '96170019', qtyPerCarton: '10', cartonGrossWeight: '5', cartonNetWeight: '4', cartonVolume: '0.05' }));
+  const poor = await ctx.boss.make('products', product({ nameZh: `缺 ${mark}`, nameEn: '', hsCode: '' }));
+  const get = async (path: string, client: Client = ctx.boss) => ok(client.get(`/master-gaps/${path}`));
+  const all = await get(`products?q=${mark}`);
+  expect(all.items.map((x: Json) => x.id)).toEqual([poor.id, full.id]);
+  expect(all.items[0].missing).toEqual(['nameEn', 'hsCode', 'packing', 'image', 'price', 'cost']);
+  expect(all.items[1].missing).toEqual(['image', 'price', 'cost']);
+  expect(all.counts.find((x: Json) => x.name === 'nameEn').count).toBe(1);
+  expect((await get(`products?q=${mark}&missing=hsCode`)).total).toBe(1);
+  expect((await get(`products?q=${mark}`, sales)).items[0].missing).not.toContain('cost');
+  const c = await buyer({ name: `Gap ${mark}`, tradeTerm: null });
+  await draft(c.id, [{ productId: poor.id, quantity: '1' }]);
+  expect((await get(`customers?q=${mark}`, sales)).items).toMatchObject([{ id: c.id, used: false }]);
+  expect((await get(`customers?q=${mark}`, sales)).items[0].missing).toContain('tradeTerm');
+  expect((await get(`customers?q=${mark}`, await ctx.as('SALES'))).total).toBe(0);
+  expect((await sales.get('/master-gaps/users')).status).toBe(404);
+  await get('suppliers');
+});

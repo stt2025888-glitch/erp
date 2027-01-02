@@ -26,6 +26,7 @@ import { OverviewController, OverviewService } from './finance/overview.js';
 import { PlanController, PlanService } from './finance/plan.js';
 import { PaymentsController, PaymentsService } from './finance/payments.js';
 import { ProfitController, ProfitService } from './finance/profit.js';
+import { GapsController, GapsService } from './master/gaps.js';
 import { SubstitutesController, SubstitutesService } from './bom/substitutes.js';
 import { CustomerPricesController, CustomerPricesService } from './sales/customer-prices.js';
 import { PricesController, PricesService } from './sales/prices.js';
@@ -85,6 +86,7 @@ import { QueriesController } from './system/queries.js';
     PricesController,
     CustomerPricesController,
     SubstitutesController,
+    GapsController,
     InquiriesController,
     SalesFilesController,
     SamplesController,
@@ -147,6 +149,7 @@ import { QueriesController } from './system/queries.js';
     PricesService,
     CustomerPricesService,
     SubstitutesService,
+    GapsService,
     InquiriesService,
     SalesFilesService,
     SamplesService,

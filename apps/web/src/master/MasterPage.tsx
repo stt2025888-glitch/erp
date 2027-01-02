@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { EditOutlined, ImportOutlined, PercentageOutlined, PictureOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { AuditOutlined, EditOutlined, ImportOutlined, PercentageOutlined, PictureOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { can, differencePercent, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
@@ -100,6 +100,11 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
           <Button icon={<PictureOutlined />} href={`/print/catalog?${new URLSearchParams({ q: params.get('q') ?? '', categoryId: params.get('categoryId') ?? '' })}`} target="_blank">
             {t('catalog.open')}
           </Button>
+        )}
+        {(resource === 'products' || resource === 'customers' || resource === 'suppliers') && canEdit && allowed('product.view') && (
+          <Link to={`/data-check?kind=${resource}`}>
+            <Button icon={<AuditOutlined />}>{t('data-check')}</Button>
+          </Link>
         )}
         {resource === 'products' && allowed('sales.price') && (
           <Button icon={<PercentageOutlined />} onClick={() => setAdjusting(true)}>
