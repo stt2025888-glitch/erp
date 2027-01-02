@@ -50,6 +50,7 @@ let boss: Page;
 let sales: Page;
 let tech: Page;
 let orderCode: string;
+let bottleId: string;
 
 test.beforeAll(async ({ browser }) => {
   const open = async () => {
@@ -90,6 +91,7 @@ test.beforeAll(async ({ browser }) => {
   const buyer = await make('customers', { code: 'HL-01', name: 'Harbor Living Ltd.', country: 'GB', currencyCode: 'USD', ownerId, contacts: [{ id: randomUUID(), name: 'Emma Clark' }] });
   const second = await make('customers', { code: 'OB-02', name: 'Olive & Birch AB', country: 'SE', currencyCode: 'USD', ownerId });
   const bottle = await make('products', { code: 'VB-500', type: 'FINISHED', nameZh: '保温杯 500ml', nameEn: 'Vacuum bottle 500ml', unitCode: 'PCS' });
+  bottleId = bottle.id;
   const box = await make('products', { code: 'LB-900', type: 'FINISHED', nameZh: '玻璃饭盒 900ml', nameEn: 'Glass lunch box 900ml', unitCode: 'PCS' });
   await make('exchange-rates', { currencyCode: 'USD', date: '2026-01-03', rate: '7.1' }).catch(() => undefined);
   const today = new Date().toISOString().slice(0, 10);
@@ -273,10 +275,9 @@ test('开生产单和打印任务单时,提醒以前出过的质量问题', asyn
   await shot(boss, '11-以前出过的问题');
   // 真的开一张来打印,用完作废,不影响别的测试
   const request = boss.context().request;
-  const cases = await (await request.get('/api/quality/cases')).json();
   const order = randomUUID();
   const date = new Date().toISOString().slice(0, 10);
-  const made = await request.post('/api/production/orders', { data: { id: order, date, productId: cases.items.find((c: { productCode: string }) => c.productCode === 'VB-500').productId, quantity: '100', materials: [], operations: [{ id: randomUUID(), name: '装配', type: 'INHOUSE' }] } });
+  const made = await request.post('/api/production/orders', { data: { id: order, date, productId: bottleId, quantity: '100', materials: [], operations: [{ id: randomUUID(), name: '装配', type: 'INHOUSE' }] } });
   expect(made.ok(), await made.text()).toBeTruthy();
   const step = async (action: string, note = '') => {
     const { version } = await (await request.get(`/api/production/orders/${order}`)).json();
