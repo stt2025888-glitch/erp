@@ -90,6 +90,10 @@ const COLUMNS = {
     text('f.lcNo', 'lcNo'), status('lc.status'), text('f.customer', 'customerName'), text('f.issuingBank', 'issuingBank'), ['orders', (r) => r.orders.join(', ')],
     text('f.currencyCode', 'currencyCode'), amount('f.amount', 'amount'), amount('lc.presentedTotal', 'presented'), text('f.latestShipment', 'latestShipment'), text('f.lcExpiresOn', 'expiresOn'), text('f.presentBy', 'presentBy'),
   ],
+  'supplier-performance': [
+    text('f.code', 'code'), text('f.supplier', 'name'), ['perf.orders', (r) => number(String(r['orders']))], amount('perf.amount', 'amount'), ['perf.onTime', (r) => (r.onTimePercent === null ? '' : `${r.onTimePercent}%`)], ['perf.lateLines', (r) => number(String(r['late']))], amount('perf.lateDays', 'lateDays'),
+    ['perf.returned', (r) => (r.returnPercent === null ? '' : `${r.returnPercent}%`)], ['perf.inspections', (r) => number(String(r['inspections']))], ['perf.failed', (r) => number(String(r['failed']))],
+  ],
   'tax-invoices': [
     text('f.taxInvoiceNo', 'invoiceNo'), text('f.invoiceDate', 'date'), status('finance.status'), ['f.invoiceKind', (r, t) => t(`taxInvoice.kind.${r.kind}` as Key)], text('f.supplier', 'supplierName'),
     ['purchase-orders', (r) => r.orders.join(', ')], ['f.invoiceName', (r) => r.goods.join(', ')],
