@@ -286,6 +286,34 @@ describe('进项发票', () => {
     expect((await buyer.get(`/tax-invoices/${again.id}`)).status).toBe(200);
     expect((await invoice(vendor, [line], {}, buyer)).status).toBe(403);
   });
+
+  it('导入前对一遍:录过没有、哪家供应商、每行是哪张采购单的货', async () => {
+    const [vendor, rival, p] = [await ctx.boss.make('suppliers', { ...supplier(), taxNo: '91330000TEST88888X' }), await ctx.boss.make('suppliers', supplier()), await goods()];
+    const [first, second] = [await buy(vendor, p.id, '100', '11.3'), await buy(vendor, p.id, '50', '11.3')];
+    const name = first.lines[0].nameZh;
+    const line = { nameZh: `*金属制品*${name}`, spec: '', quantity: '100', amount: '1000', tax: '130' };
+    const entry = (invoiceNo: string, lines: Json[], extra: Json = {}) => ({ invoiceNo, kind: 'SPECIAL', date: today, sellerName: 'x', sellerTaxNo: '', lines, ...extra });
+    const match = (invoices: Json[], client = finance) => client.post('/tax-invoices/match', { invoices });
+    const old = await ok(invoice(rival, [{ productId: p.id, quantity: '1', amount: '10' }]));
+    const found = (await ok(
+      match([
+        entry(old.invoiceNo, [line], { sellerName: rival.name }),
+        entry('26000000000000008801', [line], { sellerTaxNo: ' 91330000test88888x ' }),
+        // 第一张采购单已经配完,剩下的配第二张;超过没开票数量的不配
+        entry('26000000000000008802', [{ ...line, quantity: '30', amount: '400', tax: '52' }, { ...line, quantity: '30', amount: '300', tax: '39' }], { sellerName: ` ${vendor.name} ` }),
+        entry('26000000000000008803', [line], { sellerName: '没登记过的厂' }),
+        entry('26000000000000008804', [{ ...line, nameZh: '运费', quantity: null }], { supplierId: vendor.id }),
+      ]),
+    )) as unknown as Json[];
+    expect(found[0]).toMatchObject({ recordedId: old.id });
+    expect(found[1]).toMatchObject({ recordedId: null, supplier: { id: vendor.id }, lines: [{ purchaseLineId: first.lines[0].id, productId: p.id, orderCode: first.code, sure: true, samePrice: true }] });
+    expect(found[2]!.supplier.id).toBe(vendor.id);
+    expect(found[2]!.lines[0]).toMatchObject({ purchaseLineId: second.lines[0].id, sure: false, samePrice: false });
+    expect(found[2]!.lines[1]).toBeNull();
+    expect(found[3]).toMatchObject({ supplier: null, lines: [null] });
+    expect(found[4]).toMatchObject({ supplier: { id: vendor.id }, lines: [null] });
+    expect((await match([entry('26000000000000008805', [line])], await ctx.as('PURCHASE'))).status).toBe(403);
+  });
 });
 
 describe('出口退税', () => {

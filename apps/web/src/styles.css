@@ -179,6 +179,7 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .inline-list > span { display: inline-flex; align-items: center; gap: 4px; }
 .line-title { margin: 0 0 12px; }
 .line-title .code-chip { margin-left: 8px; }
+.tax-match { display: grid; gap: 4px; min-width: 240px; }
 .lc-issues { margin: 0; padding-left: 18px; }
 .lc-issues .error { color: var(--red); }
 .lc-pre { white-space: pre-line; }
