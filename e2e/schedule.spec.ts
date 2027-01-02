@@ -40,6 +40,9 @@ test('建工作中心和放假的日子;每小时成本只有能看成本的人�
   await drawer(page).getByLabel('每天能做几小时').fill('16');
   await pick(page, '平时休息', '不休息');
   await button(page, '保存').click();
+  // 新建保存后抽屉会收起来,再从列表打开看
+  await expect(page.locator('.ant-drawer')).toHaveCount(0);
+  await page.getByText('焊接组').click();
   await expect(drawer(page).getByText('不休息')).toBeVisible();
   await expect(drawer(page).getByRole('tab', { name: '每小时成本' })).toHaveCount(0);
 
@@ -48,7 +51,8 @@ test('建工作中心和放假的日子;每小时成本只有能看成本的人�
   await page.keyboard.press('Enter');
   await drawer(page).getByLabel('备注').fill('国庆');
   await button(page, '保存').click();
-  await expect(drawer(page).getByText('放假').first()).toBeVisible();
+  await expect(page.locator('.ant-drawer')).toHaveCount(0);
+  await expect(page.getByRole('row', { name: /2099-10-01.*放假.*国庆/ })).toBeVisible();
 
   const b = boss.page;
   await b.goto('/work-centers');
