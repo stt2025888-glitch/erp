@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DeleteOutlined, PlusOutlined, SnippetsOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, PrinterOutlined, SnippetsOutlined } from '@ant-design/icons';
 import { App, Button, Form, Input, InputNumber, Modal, Skeleton, Table } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { customerPriceSchema, type BomProduct, type PriceTier } from '@erp/shared';
@@ -36,6 +36,11 @@ export function CustomerPrices({ customer }: { customer: Row }) {
         {canEdit && (
           <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>
             {t('agreed.add')}
+          </Button>
+        )}
+        {list.data.length > old && can('product.view') && (
+          <Button icon={<PrinterOutlined />} href={`/print/catalog?${new URLSearchParams({ customerId: customer.id, currency: customer.currencyCode, only: 'agreed' })}`} target="_blank">
+            {t('catalog.priceList')}
           </Button>
         )}
         {old > 0 && (

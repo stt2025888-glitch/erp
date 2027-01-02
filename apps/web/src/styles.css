@@ -889,3 +889,5 @@ small.late { color: #b0452f; }
 .week-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-top: 18px; align-items: start; }
 .week-head { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
 .week-head small { font-weight: 400; font-size: 13px; }
+.timeline article > :first-child { flex: none; white-space: nowrap; }
+.timeline article > :last-child:not(div) { margin-left: auto; }

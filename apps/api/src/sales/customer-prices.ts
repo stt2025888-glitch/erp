@@ -12,7 +12,7 @@ import { MasterService } from '../master/master.service.js';
 const toDate = (d: string) => new Date(`${d}T00:00:00Z`);
 
 /** 这一天对这个客户有效的协议价。几份都有效时用开始日期最晚的,同一天开始的用后登记的 */
-export async function agreedPrices(client: Db | Tx, p: { customerId: string; currencyCode: string; productIds: string[]; date: string }) {
+export async function agreedPrices(client: Db | Tx, p: { customerId: string; currencyCode: string; productIds?: string[]; date: string }) {
   const at = toDate(p.date);
   const rows = await client.customerPrice.findMany({
     where: { customerId: p.customerId, currencyCode: p.currencyCode, productId: { in: p.productIds }, stoppedAt: null, validFrom: { lte: at }, OR: [{ validTo: null }, { validTo: { gte: at } }] },

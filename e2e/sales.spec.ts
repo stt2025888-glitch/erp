@@ -731,8 +731,28 @@ test('协议价:老板登记,业务员填单价时看到,点一下用上;换币�
   await expect(drawer(sales).getByText('单价还是原来的数字')).toBeVisible();
   await shot(sales, '换币种');
   await button(sales, '按汇率换算').click();
-  await expect(drawer(sales).getByLabel('单价')).toHaveValue('22.72');
-  await expect(drawer(sales).locator('.totals .grand')).toContainText('2,272 CNY');
+  await expect(drawer(sales).getByLabel('单价')).toHaveValue(/^22\.7(2|949)$/); // 汇率 7.1,或 phase1 录的 7.1234
+  await expect(drawer(sales).locator('.totals .grand')).toContainText(/2,27(2|9.49) CNY/);
+});
+
+test('给客户打印价目表;时间线把跟进和单据排在一起', async () => {
+  await sales.goto('/customers?q=NW-01');
+  await sales.getByRole('link', { name: /Nordwind/ }).click();
+  await sales.getByRole('tab', { name: '跟进' }).click();
+  await drawer(sales).getByText('和单据一起看').click();
+  await expect(drawer(sales).locator('.timeline').getByText('报价', { exact: true }).first()).toBeVisible();
+  await shot(sales, '客户时间线');
+  await sales.getByRole('tab', { name: '协议价' }).click();
+  const opened = sales.waitForEvent('popup');
+  await drawer(sales).getByRole('link', { name: '打印价目表' }).click();
+  const list = await opened;
+  await expect(list.getByText('PRICE LIST')).toBeVisible();
+  await expect(list.locator('.sheet')).toContainText('Prepared for Nordwind');
+  await expect(list.locator('.catalog')).toContainText('3.2');
+  await shot(list, '客户价目表');
+  await list.getByText('只印有协议价的').click();
+  await expect(list).not.toHaveURL(/only=/);
+  await list.close();
 });
 
 test('从买过的产品再下一单,分两批交货', async () => {

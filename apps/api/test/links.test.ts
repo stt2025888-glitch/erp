@@ -727,3 +727,31 @@ it('汇率变差的报价:低 2% 以上、还有效、没下单的才提醒', as
   expect(await list()).toEqual([q.id]);
   expect((await ok(sales.get(`/sales/quotations/${q.id}`))).rateDrop).toEqual({ id: q.id, rate: '9.7', date: dayFrom(-2), percent: '3.0', less: '300' });
 });
+
+it('给客户的价目表:有协议价的印协议价,没有的印标准价;看不到别人的客户', async () => {
+  const mark = randomUUID().slice(0, 8);
+  const [a, b] = [await ctx.boss.make('products', product({ type: 'FINISHED', nameZh: `甲 ${mark}` })), await ctx.boss.make('products', product({ type: 'FINISHED', nameZh: `乙 ${mark}` }))];
+  for (const p of [a, b]) await ok(ctx.boss.patch(`/product-prices/${p.id}`, { currencyCode: 'USD', version: 0, tiers: [{ minQuantity: '1', unitPrice: '9' }] }));
+  const c = await buyer();
+  await ok(ctx.boss.post(`/customer-prices/${c.id}`, { currencyCode: 'USD', validFrom: today, validTo: dayFrom(30), items: [{ id: randomUUID(), productId: a.id, tiers: [{ minQuantity: '1', unitPrice: '7' }] }] }));
+  const get = (extra = '', client: Client = sales) => client.get(`/product-prices/catalog?q=${mark}&currencyCode=USD&customerId=${c.id}&today=${today}${extra}`);
+  const all = await ok(get());
+  expect(all.customer).toBe(c.name);
+  expect(all.items.map((x: Json) => [x.tiers[0].unitPrice, x.agreed, x.validTo])).toEqual([['7', true, dayFrom(30)], ['9', false, null]]);
+  expect((await ok(get('&only=agreed'))).items.map((x: Json) => x.id)).toEqual([a.id]);
+  expect((await get('', await ctx.as('SALES'))).status).toBe(404);
+  expect((await ok(sales.get(`/product-prices/catalog?q=${mark}&currencyCode=USD`))).items.map((x: Json) => x.tiers[0].unitPrice)).toEqual(['9', '9']);
+});
+
+it('客户的时间线:跟进和单据按日期排在一起,草稿不列,没权限的不列', async () => {
+  const c = await buyer();
+  const p = await ctx.boss.make('products', product());
+  await ok(sales.post('/follow-ups', { id: randomUUID(), customerId: c.id, date: dayFrom(-70), kind: 'CALL', content: '第一次打电话' }));
+  const o = await draft(c.id, [{ productId: p.id, quantity: '2' }]);
+  const line = async (client: Client = sales) => (await ok(client.get(`/follow-ups/timeline/${c.id}`))) as unknown as Json[];
+  expect((await line()).map((x) => x.kind)).toEqual(['followUp']);
+  await ok(act(o.id, 'SUBMIT'));
+  await ok(ctx.boss.post('/sales-receipts', { id: randomUUID(), documentId: o.id, date: dayFrom(-50), amount: '5' }));
+  expect(await line(ctx.boss)).toMatchObject([{ kind: 'receipt', amount: '5', id: o.id }, { kind: 'order', amount: '20', currency: 'USD', code: o.code }, { kind: 'followUp', text: '第一次打电话' }]);
+  expect((await (await ctx.as('SALES')).get(`/follow-ups/timeline/${c.id}`)).status).toBe(404);
+});
