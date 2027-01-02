@@ -45,7 +45,7 @@ export function useSubmit(form: FormInstance) {
     setBusy(true);
     try {
       const result = await send();
-      if (saved) void message.success(t('ui.saved'));
+      if (saved) void message.success({ key: 'saved', content: t('ui.saved') });
       await queryClient.invalidateQueries();
       return { result };
     } catch (e) {
@@ -97,7 +97,7 @@ export function useAction() {
   return async (run: () => Promise<unknown>) => {
     try {
       await run();
-      void message.success(t('ui.saved'));
+      void message.success({ key: 'saved', content: t('ui.saved') });
       return true;
     } catch (e) {
       if (!(e instanceof ApiFailure)) throw e;
@@ -105,6 +105,21 @@ export function useAction() {
       return false;
     } finally {
       await queryClient.invalidateQueries();
+    }
+  };
+}
+
+/** 复制一段文字 */
+export function useCopy() {
+  const { t } = useI18n();
+  const { message } = App.useApp();
+  return async (text: string) => {
+    try {
+      // 没有 HTTPS 的内网地址上 navigator.clipboard 不存在
+      await navigator.clipboard.writeText(text);
+      void message.success(t('quality.copied'));
+    } catch {
+      void message.info(t('quality.copyFailed'));
     }
   };
 }

@@ -1,4 +1,4 @@
-import { BulbOutlined } from '@ant-design/icons';
+import { BulbOutlined, SendOutlined } from '@ant-design/icons';
 import { DatePicker, Result, Segmented, Skeleton } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router';
 import { SEVERITIES } from '@erp/shared';
 import { api } from '../api';
 import { errorText, localName, useI18n, type Key } from '../i18n';
+import { everyMonth, MonthChart, Ring, Stat } from '../stats';
 import { PageHead } from '../ui';
 import { CustomerSelect, localToday, ProductSelect } from './common';
 
@@ -27,6 +28,10 @@ interface Stats {
   severities: Group[];
   products: Group[];
   customers: Group[];
+  repeats: Group[];
+  solvers: Group[];
+  shipments: number;
+  perHundred: string | null;
 }
 
 /** 汇总分析。每个数字都能点进列表看明细 */
@@ -59,12 +64,12 @@ export function StatsPage() {
   const s = stats.data;
   const day = (d: dayjs.Dayjs) => d.format('YYYY-MM-DD');
   const share = (n: number) => `${Math.round((n / Math.max(1, s!.total)) * 100)}%`;
-  const bars = (title: Key, list: Group[], param: string, name: (g: Group) => string = (g) => localName(locale, g), long = false) => (
+  const bars = (title: Key, list: Group[], param: string | ((g: Group) => Record<string, string>), name: (g: Group) => string = (g) => localName(locale, g), long = false) => (
     <section className="panel panel-pad">
       <h2>{t(title)}</h2>
       {list.length === 0 && <p className="muted">{t('quality.stat.none')}</p>}
       {list.map((g) => (
-        <Link className={long ? 'bar long' : 'bar'} key={g.id} to={to_({ [param]: g.id })} title={t('quality.stat.count', { name: name(g), n: g.count })}>
+        <Link className={long ? 'bar long' : 'bar'} key={g.id} to={to_(typeof param === 'string' ? { [param]: g.id } : param(g))} title={t('quality.stat.count', { name: name(g), n: g.count })}>
           <span>{name(g)}</span>
           <span className="bar-track">
             <i style={{ width: share(g.count) }} />
@@ -79,8 +84,7 @@ export function StatsPage() {
   const twelve = day(dayjs().subtract(11, 'month').startOf('month'));
   const preset = all ? 'all' : to !== today ? '' : from === yearStart ? 'year' : from === twelve ? 'months' : '';
   const [type, product] = [s?.defectTypes[0], s?.products[0]];
-  const months = s ? everyMonth(s.months, today) : [];
-  const most = Math.max(1, ...months.map((m) => m.count));
+  const months = s ? everyMonth(s.months, today, (month) => ({ month, count: 0 })) : [];
 
   return (
     <>
@@ -130,6 +134,13 @@ export function StatsPage() {
               <Stat to={to_({ status: 'CLOSED' })} value={s.closed} name={t('quality.stat.closed')} />
               <Stat value={s.averageDays ?? '–'} name={t('quality.stat.days')} />
             </div>
+            {/* 发货太少时比例没有意义 */}
+            {s.perHundred && s.shipments >= 10 && (
+              <p>
+                <SendOutlined />
+                {t('qstat.perHundred', { shipments: s.shipments, n: s.perHundred })}
+              </p>
+            )}
             {type && (
               <p>
                 <BulbOutlined />
@@ -139,24 +150,16 @@ export function StatsPage() {
             )}
           </section>
           <div className="chart-top">
-            <section className="panel panel-pad chart-months">
-              <h2>{t('quality.stat.months')}</h2>
-              <div className="columns">
-                {months.map((m) => (
-                  <Link
-                    key={m.month}
-                    to={to_({ from: `${m.month}-01`, to: day(dayjs(`${m.month}-01`).endOf('month')) })}
-                    title={t('quality.stat.count', { name: m.month, n: m.count })}
-                  >
-                    {m.count || ''}
-                    <i style={{ height: `${(m.count / most) * 84}%` }} />
-                  </Link>
-                ))}
-              </div>
-              <div className="column-names" aria-hidden>
-                {months.map((m) => <span className="num" key={m.month}><i>{m.month.slice(2, 5)}</i>{m.month.slice(5)}</span>)}
-              </div>
-            </section>
+            <MonthChart
+              title={t('quality.stat.months')}
+              months={months.map((m) => ({
+                month: m.month,
+                value: m.count,
+                label: m.count || '',
+                hint: t('quality.stat.count', { name: m.month, n: m.count }),
+                to: to_({ from: `${m.month}-01`, to: day(dayjs(`${m.month}-01`).endOf('month')) }),
+              }))}
+            />
             {bars('quality.stat.defectTypes', s.defectTypes, 'defectTypeId')}
           </div>
           <div className="chart-grid">
@@ -164,50 +167,12 @@ export function StatsPage() {
             {bars('quality.stat.causeTypes', s.causeTypes, 'causeType', (g) => t(`quality.cause.${g.id}` as Key))}
             {bars('quality.stat.products', s.products, 'productId', undefined, true)}
             {bars('quality.stat.customers', s.customers, 'customerId', undefined, true)}
+            {s.repeats.length > 0 &&
+              bars('qstat.repeats', s.repeats, (g) => ({ productId: g.id.split('|')[0]!, defectTypeId: g.id.split('|')[1]! }), undefined, true)}
+            {s.solvers.length > 0 && bars('qstat.solvers', s.solvers, 'assigneeId')}
           </div>
         </>
       )}
     </>
   );
-}
-
-function Stat({ value, name, to, late }: { value: React.ReactNode; name: string; to?: string; late?: boolean }) {
-  const content = (
-    <>
-      <b>{value}</b>
-      {name}
-    </>
-  );
-  const className = `stat${late ? ' late' : ''}`;
-  return to ? <Link className={className} to={to}>{content}</Link> : <div className={className}>{content}</div>;
-}
-
-/** 结案率的圆环 */
-function Ring({ share, text, name }: { share: number; text: string; name: string }) {
-  const length = 2 * Math.PI * 46;
-  return (
-    <div className="ring">
-      <svg viewBox="0 0 108 108" aria-hidden>
-        <circle cx="54" cy="54" r="46" />
-        {share > 0 && <circle className="value" cx="54" cy="54" r="46" strokeDasharray={`${length * share} ${length}`} transform="rotate(-90 54 54)" />}
-      </svg>
-      <span>
-        <b className="num">{text}</b>
-        {name}
-      </span>
-    </div>
-  );
-}
-
-/** 没有反馈的月份也要占一格。至少显示 12 个月,最多 24 个月 */
-function everyMonth(list: Stats['months'], today: string) {
-  const counts = new Map(list.map((m) => [m.month, m.count]));
-  const last = [today.slice(0, 7), list.at(-1)?.month ?? ''].sort().at(-1)!;
-  const result: Stats['months'] = [];
-  for (let d = dayjs(`${last}-01`); result.length < 24; d = d.subtract(1, 'month')) {
-    const month = d.format('YYYY-MM');
-    if (result.length >= 12 && month < (list[0]?.month ?? last)) break;
-    result.unshift({ month, count: counts.get(month) ?? 0 });
-  }
-  return result;
 }

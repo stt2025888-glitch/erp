@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { chooseOption } from './helpers';
 
 // 物料清单从头走到尾:录半成品和成品的 BOM → 生效 → 展开 → 加工费 → 新版本。排在 phase1 之后跑,单独跑也可以
 test.describe.configure({ mode: 'serial' });
@@ -13,8 +14,7 @@ const pick = async (label: string, nth: number, search: string) => {
   const box = drawer().getByRole('combobox', { name: label }).nth(nth);
   await box.click();
   if (await box.isEditable()) await box.fill(search);
-  await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: search }).first().click();
-  await expect(boss.locator('.ant-select-dropdown:visible')).toHaveCount(0); // 等它收起来,免得下一次点到这里
+  await chooseOption(boss, search);
 };
 const confirm = (name: string) => boss.locator('.ant-modal').getByRole('button', { name }).click();
 
@@ -107,8 +107,9 @@ test('用料展开', async () => {
   await boss.getByRole('tab', { name: '用料展开' }).click();
   await boss.getByLabel('要做的数量').fill('1000');
   // 钢板 1000 × 0.35 × 1.03 = 360.5,外箱 1000/24 → 42
-  await expect(drawer().getByText('360.5')).toHaveCount(2);
-  await expect(drawer().getByText('42', { exact: true })).toHaveCount(2);
+  // 合计里的数量和还缺的数量,加上展开里的那一行
+  await expect(drawer().getByText('360.5')).toHaveCount(3);
+  await expect(drawer().getByText('42', { exact: true }).first()).toBeVisible();
   await boss.getByLabel('要做的数量').fill('0');
   await expect(drawer().getByText('必须大于 0')).toBeVisible();
 });
@@ -137,6 +138,9 @@ test('生效后建立新版本,旧版本变成历史', async () => {
   await button(boss, '生效').click();
   await confirm('生效');
   await expect(drawer().getByText('用料和工序已锁定')).toBeVisible();
+  await boss.getByRole('tab', { name: '版本对比' }).click();
+  await expect(drawer().locator('.diff-new', { hasText: '48' })).toBeVisible();
+  if (process.env.SHOTS) await boss.screenshot({ path: `${process.env.SHOTS}/BOM版本对比.png` });
 
   await boss.goto('/boms?status=RETIRED');
   await expect(boss.getByRole('row', { name: /BC-500.*V1.*历史版本/ })).toBeVisible();
@@ -150,4 +154,75 @@ test('按用到的料反查', async () => {
   await boss.locator('.ant-select-item-option').filter({ hasText: 'ST-304' }).first().click();
   await expect(boss.getByRole('row', { name: /BT-500/ })).toBeVisible();
   await expect(boss.getByRole('row', { name: /BC-500/ })).toHaveCount(0);
+});
+
+test('批量换料:给用到的产品建草稿', async () => {
+  const res = await boss.context().request.post('/api/master/products', {
+    data: { id: randomUUID(), code: 'ST-316', type: 'MATERIAL', nameZh: '316 不锈钢板', unitCode: 'KG', spec: '0.5mm' },
+  });
+  expect(res.ok()).toBeTruthy();
+  const modal = boss.locator('.ant-modal');
+  await button(boss, '批量换料').click(); // 旧料带出上一步筛选的 ST-304
+  await expect(modal.getByText('BT-500')).toBeVisible();
+  const to = modal.getByRole('combobox', { name: '换成' });
+  await to.click();
+  await to.fill('ST-316');
+  await boss.locator('.ant-select-item-option').filter({ hasText: 'ST-316' }).first().click();
+  await modal.getByLabel('用量倍数').fill('1.1');
+  if (process.env.SHOTS) await boss.screenshot({ path: `${process.env.SHOTS}/批量换料.png`, animations: 'disabled' });
+  await modal.getByRole('button', { name: '建立 1 份草稿' }).click();
+  await expect(modal.getByText('建好 1 份草稿')).toBeVisible();
+  await modal.getByRole('button', { name: '打开草稿' }).click();
+  await expect(drawer().getByText('BT-500 杯身 V2')).toBeVisible();
+  await expect(drawer().getByLabel('用量')).toHaveValue('0.385');
+});
+
+test('按 BOM 估算成本,采用后保存', async () => {
+  const { request } = boss.context();
+  for (const [code, cost] of [['ST-304', '18.5'], ['GX-01', '0.12']]) {
+    const { items } = await (await request.get(`/api/sales-costs?q=${code}`)).json();
+    expect((await request.patch(`/api/sales-costs/${items[0].id}`, { data: { version: items[0].version, cost } })).ok()).toBeTruthy();
+  }
+  const row = (code: string) => boss.getByRole('row').filter({ hasText: code });
+  const modal = boss.locator('.ant-modal');
+  await boss.goto('/sales-costs');
+  await expect(row('ST-304').getByRole('button', { name: '按 BOM 算' })).toHaveCount(0);
+  await row('BC-500').getByRole('button', { name: '按 BOM 算' }).click();
+  await expect(modal.getByText(/还没有参考成本，算出来偏低：ZX-24/)).toBeVisible();
+  await expect(modal.getByRole('button', { name: '用这个成本' })).toBeDisabled();
+  if (process.env.SHOTS) await boss.screenshot({ path: `${process.env.SHOTS}/按BOM估算成本.png`, animations: 'disabled' });
+  await modal.getByRole('button', { name: '取 消' }).or(modal.getByRole('button', { name: '取消' })).click();
+  await row('ZX-24').getByRole('textbox').or(row('ZX-24').getByRole('spinbutton')).fill('6');
+  await row('ZX-24').getByRole('button', { name: '保存' }).click();
+  await saved(boss);
+  await row('BC-500').getByRole('button', { name: '按 BOM 算' }).click();
+  await modal.getByRole('button', { name: '用这个成本' }).click();
+  await row('BC-500').getByRole('button', { name: '保存' }).click();
+  await expect(row('BC-500').getByRole('button', { name: '按 BOM 算' })).toBeVisible();
+});
+
+test('复制产品,再把 BOM 复制给新产品', async () => {
+  await boss.goto('/products?q=BC-500');
+  await boss.getByText('BC-500').first().click();
+  await button(boss, '复制').click();
+  await expect(drawer().getByText(/^内容从“BC-500/)).toBeVisible();
+  await expect(drawer().getByLabel('编号')).toHaveValue('');
+  await drawer().getByLabel('编号').fill('BC-500R');
+  await drawer().getByLabel('中文名称').fill('保温杯 500ml 红色');
+  await button(boss, '保存').click();
+  await expect(boss.locator('.ant-drawer-open')).toHaveCount(0);
+
+  await boss.goto('/boms?q=BC-500');
+  await boss.locator('.ant-table-row').first().click();
+  await button(boss, '复制给其他产品').click();
+  await expect(drawer().getByText(/^用料和工序从“BC-500/)).toBeVisible();
+  const quantities = await drawer().getByLabel('用量').count();
+  expect(quantities).toBeGreaterThan(1);
+  await drawer().getByLabel('产品', { exact: true }).click();
+  await boss.keyboard.type('BC-500R');
+  await boss.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'BC-500R' }).click();
+  if (process.env.SHOTS) await boss.screenshot({ path: `${process.env.SHOTS}/BOM复制给其他产品.png` });
+  await button(boss, '保存').click();
+  await expect(drawer().getByText(/^BC-500R .*V1$/)).toBeVisible();
+  await expect(drawer().getByLabel('用量')).toHaveCount(quantities);
 });

@@ -42,7 +42,7 @@ export function BomView({ bom }: { bom: Row }) {
               title: t('f.component'),
               render: (_, l) => (
                 <TitleCell
-                  mark={<ProductMark type={l.product.type} />}
+                  mark={<ProductMark type={l.product.type} imageId={l.product.imageId} />}
                   title={localName(locale, l.product)}
                   sub={[l.product.code, l.product.spec].filter(Boolean).join(' · ')}
                 />

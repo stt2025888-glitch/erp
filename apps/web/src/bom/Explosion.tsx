@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { InputNumber, Result, Table, Tag } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { BomExplosion, BomNode, BomProduct, BomTotal } from '@erp/shared';
-import { api, ApiFailure, type Row } from '../api';
+import { Link } from 'react-router';
+import { api, ApiFailure, useCan, type Row } from '../api';
 import { errorText, localName, useI18n, type Key } from '../i18n';
 import { grouped } from '../ui';
 
 /** 做若干个产品要用多少料:逐层展开,加上最底层合计。计算都在后端 */
 export function Explosion({ bom }: { bom: Row }) {
   const { t, locale } = useI18n();
+  const canMake = useCan()('production.edit');
   const [typed, setTyped] = useState<string | null>(bom.outputQty);
   const [quantity, setQuantity] = useState<string>(bom.outputQty);
   useEffect(() => {
@@ -67,6 +69,11 @@ export function Explosion({ bom }: { bom: Row }) {
         <div className="muted" style={{ marginTop: 10 }}>
           {fieldFailure ? errorText(t, fieldFailure) : t('hint.required')}
         </div>
+        {bom.status === 'ACTIVE' && canMake && quantity !== '' && !failure && (
+          <Link to={`/production-orders?open=new&${new URLSearchParams({ productId: bom.productId, quantity })}`} style={{ display: 'inline-block', marginTop: 10 }}>
+            {t('bom.makeThis')}
+          </Link>
+        )}
       </section>
       {failure && !fieldFailure ? (
         <Result status="warning" title={errorText(t, failure.code)} />
@@ -126,12 +133,29 @@ export function Explosion({ bom }: { bom: Row }) {
                     render: (_, r) => (
                       <>
                         {name(r.product)} {r.missingBom && missing}
+                        {r.substitutes?.map((s) => (
+                          <small className="block muted" key={s.product.id}>
+                            {t('sub.use', { name: `${s.product.code} ${localName(locale, s.product)}`, required: `${grouped(s.required)} ${s.product.unitCode}`, available: grouped(s.available) })}
+                          </small>
+                        ))}
                       </>
                     ),
                   },
                   { title: t('f.spec'), width: 200, render: (_, r) => r.product.spec },
                   type,
                   required,
+                  ...(result.data?.totals.some((x) => x.available !== undefined)
+                    ? [
+                        { title: t('stock.available'), width: 130, align: 'right' as const, render: (_: unknown, r: BomTotal) => <span className="num">{grouped(r.available ?? '0')}</span> },
+                        { title: t('bom.incoming'), width: 130, align: 'right' as const, render: (_: unknown, r: BomTotal) => <span className="num muted">{r.incoming === '0' ? '' : grouped(r.incoming ?? '0')}</span> },
+                        {
+                          title: t('bom.short'),
+                          width: 140,
+                          align: 'right' as const,
+                          render: (_: unknown, r: BomTotal) => (r.short === '0' ? <span className="muted">{t('bom.enough')}</span> : <span className="code-chip warn num">{grouped(r.short ?? '0')}</span>),
+                        },
+                      ]
+                    : []),
                 ]}
               />
             </section>

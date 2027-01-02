@@ -1,15 +1,15 @@
 import { useState } from 'react';
-import { CopyOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { CopyOutlined, EditOutlined, PlusOutlined, SafetyOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Col, Drawer, Form, Input, Result, Row as GridRow, Skeleton, Table, Tabs, Tag } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { BOSS_ROLE, roleSchema, type AuditEntry } from '@erp/shared';
+import { BOSS_ROLE, completePermissions, isSensitive, roleSchema, type Permission, type AuditEntry } from '@erp/shared';
 import { api, newId, useCan, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, isKey, localName, useI18n } from '../i18n';
 import { Info, PageHead, Person, StatusTag, TitleCell } from '../ui';
-import { PermissionPicker, PermissionView } from './permissions';
+import { compareWithPreset, PermissionPicker, PermissionView, PresetGap, SensitiveAccess } from './permissions';
 
 /** 列表里只写能用哪些资料,能修改的用蓝色 */
 function Summary({ permissions }: { permissions: string[] }) {
@@ -35,6 +35,7 @@ export function RolesPage() {
   const [params, setParams] = useSearchParams();
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<Row[]>('GET', '/roles') });
   const [copied, setCopied] = useState<Row | null>(null);
+  const [who, setWho] = useState(false);
   const open = params.get('open');
   const show = (id: string | null, copy: Row | null = null) => {
     setCopied(copy);
@@ -45,6 +46,9 @@ export function RolesPage() {
   return (
     <>
       <PageHead title={t('roles')} note={roles.data && t('ui.total', { n: roles.data.length })}>
+        <Button icon={<SafetyOutlined />} onClick={() => setWho(true)}>
+          {t('perm.who')}
+        </Button>
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => show('new')}>
             {t('act.new')}
@@ -76,17 +80,29 @@ export function RolesPage() {
                 </a>
               ),
             },
-            { title: t('f.permissions'), render: (_, r) => <Summary permissions={r.permissions} /> },
+            { title: t('f.permissions'), render: (_, r) => {
+              const gap = canEdit && r.active && compareWithPreset(r as never, roles.data as never);
+              return (
+                <>
+                  <Summary permissions={r.permissions} />
+                  {gap && <small className="rate-stale block">{t('roles.fewer', { name: localName(locale, gap.preset as never), n: gap.missing.length })}</small>}
+                </>
+              );
+            } },
             { title: t('f.userCount'), width: 100, align: 'right', dataIndex: 'userCount' },
             { title: t('ui.status'), width: 100, render: (_, r) => <StatusTag active={r.active} /> },
           ]}
         />
       </div>
+      <Drawer open={who} size={820} title={t('perm.who')} onClose={() => setWho(false)}>
+        {who && roles.data && <SensitiveAccess roles={roles.data} />}
+      </Drawer>
       {open && (
         <RoleDrawer
           key={`${open}${copied?.id ?? ''}`}
           role={open === 'new' ? null : (roles.data?.find((r) => r.id === open) ?? undefined)}
           loading={roles.isPending}
+          roles={roles.data ?? []}
           refetch={roles.refetch}
           copied={copied}
           onCopy={(r) => show('new', r)}
@@ -101,6 +117,7 @@ export function RolesPage() {
 function RoleDrawer({
   role,
   loading,
+  roles,
   refetch,
   copied,
   onCopy,
@@ -108,6 +125,7 @@ function RoleDrawer({
 }: {
   role: Row | null | undefined;
   loading: boolean;
+  roles: Row[];
   refetch: () => Promise<{ data?: Row[] }>;
   copied: Row | null;
   onCopy: (role: Row) => void;
@@ -183,6 +201,14 @@ function RoleDrawer({
     });
   };
 
+  const ticked: Permission[] | undefined = Form.useWatch('permissions', form);
+  /** 不是老板的人勾不了敏感权限,就不列 */
+  const gapOf = (r: Row) => {
+    const gap = compareWithPreset(r as never, roles as never);
+    const missing = gap?.missing.filter((p) => me.isBoss || !isSensitive(p)) ?? [];
+    return gap && missing.length ? { preset: gap.preset as never, missing } : null;
+  };
+
   const edit = editing && (
     <>
       <FailureAlert code={failure} onReload={role ? () => void reload() : undefined} />
@@ -224,6 +250,16 @@ function RoleDrawer({
         <section className="form-card">
           <h2>{t('f.permissions')}</h2>
           <p className="permission-note">{t('roles.sensitiveHint')}</p>
+          {role && (
+            <PresetGap
+              gap={gapOf({ ...role, permissions: ticked ?? editing.permissions })}
+              onAdd={(missing) => {
+                const now: Permission[] = form.getFieldValue('permissions');
+                form.setFieldValue('permissions', completePermissions([...now, ...missing]));
+                setDirty(true);
+              }}
+            />
+          )}
           <Form.Item name="permissions">
             <PermissionPicker isBoss={me.isBoss} />
           </Form.Item>
@@ -250,6 +286,7 @@ function RoleDrawer({
       </section>
       <section className="form-card">
         <h2>{t('f.permissions')}</h2>
+        {can('role.edit') && <PresetGap gap={gapOf(role)} />}
         <PermissionView permissions={role.permissions} />
       </section>
     </>

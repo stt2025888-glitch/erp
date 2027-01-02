@@ -19,31 +19,36 @@ const activeInput = versionInput.extend({ active: z.boolean() });
 
 type Action = 'view' | 'edit';
 
+/** 只有日期、没有时间的字段 */
+const DAYS = new Set(['date', 'effectiveFrom']);
+
 /** 数据库类型转成接口格式:Decimal → 字符串,日期 → YYYY-MM-DD */
 const serialize = (row: Row): Row =>
   Object.fromEntries(
     Object.entries(row).map(([key, value]) => {
       if (value instanceof Prisma.Decimal) return [key, value.toFixed()];
-      if (value instanceof Date) return [key, key === 'date' ? value.toISOString().slice(0, 10) : value.toISOString()];
+      if (value instanceof Date) return [key, DAYS.has(key) ? value.toISOString().slice(0, 10) : value.toISOString()];
       return [key, value];
     }),
   );
 
 const toDatabase = (input: Row): Row =>
-  'date' in input ? { ...input, date: new Date(`${input.date}T00:00:00Z`) } : input;
+  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, DAYS.has(key) ? new Date(`${value}T00:00:00Z`) : value]));
 
 /** 所有基础资料共用的读写流程。各资料的特殊规则写在 registry.ts */
 @Injectable()
 export class MasterService {
   constructor(private readonly db: Db) {}
 
-  async list(resource: ResourceKey, actor: Actor, query: Row) {
+  /** take 给导出用:不分页,从头取这么多条 */
+  async list(resource: ResourceKey, actor: Actor, query: Row, take?: number) {
     const rules = this.authorize(resource, actor, 'view');
     const { page, pageSize, q, active } = parse(listQuery, query);
 
     const where: Row = { AND: [rules.scope?.(actor) ?? {}] };
     if (active !== 'all') where.active = active === 'true';
-    if (q) where.OR = rules.search.map((field) => ({ [field]: { contains: q, mode: 'insensitive' } }));
+    if (q) where.OR = rules.search.map((field): Row => ({ [field]: { contains: q, mode: 'insensitive' } }));
+    if (q && rules.contactsIn) where.OR.push({ id: { in: await this.byContact(rules.contactsIn, q) } });
     for (const field of rules.filters ?? []) {
       const value = query[field];
       if (typeof value !== 'string' || value === '') continue;
@@ -57,17 +62,17 @@ export class MasterService {
         where,
         include: rules.include,
         orderBy: [...rules.orderBy, { id: 'asc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: take ? 0 : (page - 1) * pageSize,
+        take: take ?? pageSize,
       }),
       model.count({ where }),
     ]);
     return { items: items.map(serialize), total };
   }
 
-  async get(resource: ResourceKey, actor: Actor, id: string) {
+  async get(resource: ResourceKey, actor: Actor, id: string, client: Db | Tx = this.db) {
     this.authorize(resource, actor, 'view');
-    return this.find(this.db, resource, actor, id);
+    return this.find(client, resource, actor, id);
   }
 
   async history(resource: ResourceKey, actor: Actor, id: string) {
@@ -179,6 +184,19 @@ export class MasterService {
       });
       return row;
     });
+  }
+
+  /** 收到邮件或电话时,按联系人找是哪家。电话只比数字,空格和横线不一样也找得到 */
+  private async byContact(table: 'Customer' | 'Supplier', q: string) {
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const digits = /^[\d\s()+./-]+$/.test(q) ? q.replace(/\D/g, '') : '';
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT id FROM ${Prisma.raw(`"${table}"`)} WHERE EXISTS (
+        SELECT 1 FROM jsonb_array_elements(contacts) c
+        WHERE c->>'name' ILIKE ${like} OR c->>'email' ILIKE ${like}
+           OR (${digits.length >= 5} AND regexp_replace(c->>'phone', '\\D', '', 'g') LIKE ${`%${digits}%`}))
+      LIMIT 1000`;
+    return rows.map((r) => r.id);
   }
 
   private authorize(resource: ResourceKey, actor: Actor, action: Action) {

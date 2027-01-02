@@ -29,7 +29,7 @@ export class QueriesController {
   async lookups(@CurrentActor() actor: Actor) {
     const orderBy = { code: 'asc' } as const;
     const named = { id: true, code: true, nameZh: true, nameEn: true, active: true } as const;
-    const [currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, users, roles] = await Promise.all([
+    const [currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, productCategories, workCenters, users, roles] = await Promise.all([
       this.db.currency.findMany({ orderBy, select: { ...named, decimals: true, symbol: true } }),
       this.db.unit.findMany({ orderBy, select: { ...named, decimals: true } }),
       this.db.port.findMany({ orderBy, select: { ...named, country: true } }),
@@ -37,6 +37,8 @@ export class QueriesController {
       this.db.warehouse.findMany({ orderBy, select: { ...named, type: true } }),
       this.db.department.findMany({ orderBy, select: named }),
       this.db.defectType.findMany({ orderBy, select: named }),
+      this.db.productCategory.findMany({ orderBy, select: named }),
+      this.db.workCenter.findMany({ orderBy, select: named }),
       this.db.user
         .findMany({
           orderBy: { name: 'asc' },
@@ -49,7 +51,23 @@ export class QueriesController {
             .then((rows) => rows.map(({ permissions, ...r }) => ({ ...r, restricted: permissions.some(isSensitive) })))
         : Promise.resolve([]),
     ]);
-    return { currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, users, roles };
+    return { currencies, units, ports, paymentTerms, warehouses, departments, defectTypes, productCategories, workCenters, users, roles };
+  }
+
+  /** 首页用:每种启用的外币最新的一条汇率和它的上一条 */
+  @Need('rate.view')
+  @Get('current-rates')
+  currentRates() {
+    return this.db.$queryRaw`
+      SELECT code AS "currencyCode", date::text, trim_scale(rate)::text AS rate, trim_scale(previous)::text AS previous FROM (
+        SELECT c.code, r.date, r.rate,
+               lead(r.rate) OVER w AS previous, row_number() OVER w AS n
+        FROM "ExchangeRate" r
+        JOIN "Currency" c ON c.code = r."currencyCode" AND c.active
+        JOIN "Company" b ON b."baseCurrencyCode" = r."baseCurrencyCode"
+        WHERE r.active
+        WINDOW w AS (PARTITION BY c.code ORDER BY r.date DESC)
+      ) latest WHERE n = 1 ORDER BY date DESC, code`;
   }
 
   /** 只列出这个人有权限看的那些资料的记录,登记在 shared/audit.ts */

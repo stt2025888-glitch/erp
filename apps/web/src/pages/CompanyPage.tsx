@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Alert, Button, Col, Form, Input, Result, Row as GridRow, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { companySchema } from '@erp/shared';
-import { api, useCan, type Row } from '../api';
+import { api, newId, useCan, type Row } from '../api';
 import { FailureAlert, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
+import { ImagePicker } from '../ImagePicker';
 import { SourceSelect } from '../master/fields';
 import { PageHead } from '../ui';
 
@@ -26,6 +27,13 @@ const SECTIONS: { title: Key; fields: [string, number][] }[] = [
       ['taxNo', 8],
     ],
   },
+  {
+    title: 'company.remarks',
+    fields: [
+      ['quotationRemark', 24],
+      ['orderRemark', 24],
+    ],
+  },
 ];
 
 export function CompanyPage() {
@@ -40,8 +48,14 @@ export function CompanyPage() {
   });
   const chosen = Form.useWatch('baseCurrencyCode', form) as string | undefined;
   const data = company.data;
+  // 换图会重新读取资料:还没保存的文字要留着,只更新没动过的栏位
+  const loaded = useRef<Row>({});
   useEffect(() => {
-    if (data) form.setFieldsValue(data);
+    if (!data) return;
+    const typed = form.getFieldsValue() as Row;
+    const kept = Object.entries(typed).filter(([k, v]) => k in loaded.current && v !== loaded.current[k]);
+    form.setFieldsValue({ ...data, ...Object.fromEntries(kept) });
+    loaded.current = data;
   }, [data, form]);
 
   if (company.error) return <Result status="warning" title={errorText(t, company.error.message)} />;
@@ -60,7 +74,8 @@ export function CompanyPage() {
           code={failure}
           onReload={() => {
             clearFailure();
-            void company.refetch();
+            loaded.current = {};
+            void company.refetch().then(({ data }) => data && form.setFieldsValue(data));
           }}
         />
         <Form form={form} layout="vertical" disabled={!canEdit} onFinish={save}>
@@ -71,7 +86,7 @@ export function CompanyPage() {
                 {section.fields.map(([name, span]) => (
                   <Col xs={24} md={span} key={name}>
                     <Form.Item name={name} label={t(`f.${name}` as Key)} required={name === 'nameZh'}>
-                      <Input />
+                      {name.endsWith('Remark') ? <Input.TextArea autoSize={{ minRows: 3, maxRows: 12 }} maxLength={2000} /> : <Input />}
                     </Form.Item>
                   </Col>
                 ))}
@@ -106,6 +121,27 @@ export function CompanyPage() {
             </Button>
           )}
         </Form>
+        <section className="form-card" style={{ marginTop: 18 }}>
+          <h2>{t('company.print')}</h2>
+          <GridRow gutter={[24, 24]} style={{ paddingBottom: 22 }}>
+            {(['LOGO', 'SEAL'] as const).map((kind) => {
+              const imageId = data[kind === 'LOGO' ? 'logoId' : 'sealId'] as string | null;
+              return (
+                <Col xs={24} md={12} key={kind}>
+                  <ImagePicker
+                    src={imageId && `/api/company-images/${imageId}`}
+                    alt={t(`company.${kind}`)}
+                    text={t(`company.${kind}.text`)}
+                    removeText={t('photo.removeTitle')}
+                    keepTransparent
+                    path={(name) => `/company-images?${new URLSearchParams({ kind, version: String(data.version), id: newId(), name })}`}
+                    onRemove={canEdit ? () => api('POST', '/company-images/remove', { kind, version: data.version }) : undefined}
+                  />
+                </Col>
+              );
+            })}
+          </GridRow>
+        </section>
       </div>
     </>
   );

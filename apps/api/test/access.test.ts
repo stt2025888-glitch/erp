@@ -32,7 +32,7 @@ const setDepartment = async (userId: string, departmentId: string | null) =>
 describe('敏感权限只有老板能给', () => {
   it('管理员不能建立、分配或修改带敏感权限的角色', async () => {
     const admin = await app.as('ADMIN');
-    for (const p of ['bom.cost', 'sales.margin', 'sales.approve', 'customer.viewAll', 'customer.viewDept', 'customer.credit', 'user.edit', 'role.edit']) {
+    for (const p of ['bom.cost', 'sales.margin', 'sales.approve', 'order.complete', 'customer.viewAll', 'customer.viewDept', 'customer.credit', 'user.edit', 'role.edit']) {
       expect((await makeRole(admin, [p])).status, p).toBe(403);
     }
     const plain = await makeRole(admin, ['product.view']);
@@ -166,6 +166,25 @@ describe('客户移交', () => {
     expect(log[0]).toMatchObject({ action: 'HANDOVER', changes: { customerCount: [2, 0] } });
   });
 
+  it('还没有客户的询盘也一起交,作废的不动', async () => {
+    const [from, to] = [await app.as('SALES'), await app.as('SALES')];
+    const inquiry = async () => {
+      const id = randomUUID();
+      const res = await from.post('/inquiries', { id, date: '2026-06-01', replyBy: '2026-06-02', companyName: 'New Co', need: 'cups' });
+      expect(res.status).toBe(201);
+      return id;
+    };
+    const [open, voided] = [await inquiry(), await inquiry()];
+    expect((await from.post(`/inquiries/${voided}/void`, { version: 1, reason: 'x' })).status).toBe(200);
+    const users = (await app.boss.get('/users')).body as unknown as Json[];
+    expect(users.find((u) => u.id === from.userId)).toMatchObject({ customerCount: 0, inquiryCount: 1 });
+    const res = await app.boss.post(`/users/${from.userId}/handover`, { toUserId: to.userId });
+    expect(res.body).toEqual({ moved: 0, inquiries: 1 });
+    expect((await from.get(`/inquiries/${open}`)).status).toBe(404);
+    expect((await to.get(`/inquiries/${open}`)).body).toMatchObject({ version: 2 });
+    expect((await to.get(`/inquiries/${voided}`)).status).toBe(404);
+  });
+
   it('不能交给已停用的账号', async () => {
     const [from, to] = [await app.as('SALES'), await app.as('SALES')];
     await app.boss.post(`/users/${to.userId}/active`, { version: 1, active: false });
@@ -265,5 +284,43 @@ describe('操作记录和接口权限', () => {
     expect(await call('signedIn', [])).toBe(true);
     await expect(call('both', ['customer.view'])).rejects.toMatchObject({ status: 403 });
     expect(await call('both', ['customer.view', 'customer.viewAll'])).toBe(true);
+  });
+});
+
+describe('临时授权', () => {
+  it('只有老板能给;时间到了才有、过了就没有;能提前收回;拿着敏感临时权限的账号管理员不能动', async () => {
+    const admin = await app.as('ADMIN');
+    const sales = await app.as('SALES');
+    const made = { id: sales.userId };
+    const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    const body = { id: randomUUID(), permissions: ['sales.approve'], startsAt: at(0), endsAt: at(3), note: '出差' };
+    const give = (extra: Json = {}, client: Client = app.boss, to = made.id) => client.post(`/users/${to}/grants`, { ...body, ...extra });
+    const now = async () => ((await sales.get('/auth/me')).body.permissions as string[]).includes('sales.approve');
+    expect((await give({}, admin)).status).toBe(403);
+    expect((await give({}, sales)).status).toBe(403);
+    expect((await give({ permissions: ['user.edit'] })).status).toBe(422);
+    expect((await give({ permissions: ['*'] })).status).toBe(422);
+    expect((await give({ startsAt: at(-3), endsAt: at(-1) })).body.fields[0].code).toBe('grantOver');
+    expect((await give({ endsAt: at(200) })).body.fields[0].code).toBe('range');
+    // 以后才开始的:现在还没有,但账号已经只有老板能动
+    const later = randomUUID();
+    expect((await give({ id: later, startsAt: at(1) })).status).toBe(201);
+    expect(await now()).toBe(false);
+    expect((await admin.post(`/users/${made.id}/password`, { version: (await user(made.id)).version, password: 'temporary-pass-2' })).status).toBe(403);
+    expect((await Promise.all([give(), give()])).map((r) => r.status)).toEqual([201, 201]);
+    expect(await app.db.auditLog.count({ where: { entityId: made.id, action: 'GRANT' } })).toBe(2);
+    expect(await now()).toBe(true);
+    const listed = (await app.boss.get('/users')).body.find((u: Json) => u.id === made.id);
+    expect(listed).toMatchObject({ restricted: true, grants: [{ id: body.id }, { id: later }] });
+    const roles = (await app.boss.get('/roles')).body as Json[];
+    expect(roles.find((r) => r.code === 'SALES')!.users.find((u: Json) => u.id === made.id).temporary).toContain('sales.approve');
+    await expect(app.db.temporaryGrant.update({ where: { id: body.id }, data: { endsAt: new Date(at(50)) } })).rejects.toThrow(/locked/);
+    expect((await admin.post(`/users/${made.id}/grants/${body.id}/stop`, {})).status).toBe(403);
+    expect((await app.boss.post(`/users/${made.id}/grants/${body.id}/stop`, {})).status).toBe(204);
+    expect((await app.boss.post(`/users/${made.id}/grants/${body.id}/stop`, {})).status).toBe(409);
+    expect(await now()).toBe(false);
+    // 过期的自动没有
+    await app.db.temporaryGrant.create({ data: { id: randomUUID(), userId: made.id, permissions: ['sales.approve'], startsAt: new Date(at(-3)), endsAt: new Date(at(-1)), createdById: made.id, createdByName: 'x' } });
+    expect(await now()).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { BOM_PRODUCT_TYPES, can, type ResourceKey } from '@erp/shared';
+import { BOM_PRODUCT_TYPES, can, cartonVolume, type ResourceKey } from '@erp/shared';
 import { diff, writeAudit, type Actor } from '../audit.js';
 import { ownerScope } from '../auth/scope.js';
 import { lockAccess, type Tx } from '../db.js';
@@ -19,6 +19,8 @@ export interface ResourceRules {
   model: string;
   /** 列表关键字搜索的字段 */
   search: string[];
+  /** 有联系人的表:关键字也搜索联系人的姓名、邮箱和电话 */
+  contactsIn?: 'Customer' | 'Supplier';
   /** 列表允许的精确筛选 */
   filters?: string[];
   orderBy: Record<string, 'asc' | 'desc'>[];
@@ -51,6 +53,25 @@ const rejectSubcontractLocation = async (tx: Tx, warehouseId: string) => {
   if (warehouse?.type === 'SUBCONTRACT') throw new AppError(422, 'systemWarehouse');
 };
 
+/** 有过进出库记录后,单位、批次和序列号设置都不能再改,否则旧流水对不上 */
+const checkStockHistory = async (tx: Tx, input: Row, existing: Row) => {
+  const changed = (['unitCode', 'trackBatch', 'trackSerial'] as const).find((f) => input[f] !== existing[f]);
+  if (!changed) return;
+  // 和库存过账的锁互斥
+  await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${existing.id}::uuid FOR NO KEY UPDATE`;
+  if (await tx.stockMove.findFirst({ where: { productId: existing.id } })) throw fieldError(changed, 'productHasStock');
+};
+
+/** 仓位里还有货时不能停用,否则这些货看不到也出不去 */
+const rejectStocked = async (tx: Tx, { id }: Row) => {
+  // id 是仓位或整个仓库。锁住仓位:正在往里面入库的(外键会加共享锁)要等它完成
+  await tx.$queryRaw`SELECT id FROM "Location" WHERE ${id}::uuid IN (id, "warehouseId") ORDER BY id FOR UPDATE`;
+  const stocked = await tx.stockBalance.findFirst({
+    where: { quantity: { gt: 0 }, location: { OR: [{ id }, { warehouseId: id }] } },
+  });
+  if (stocked) throw new AppError(422, 'locationHasStock');
+};
+
 /** 产品在 BOM 或报价、订单里时(作废的不算),改单位会让数量变成错的;有 BOM 的也不能变成原料 */
 const checkProductUse = async (tx: Tx, input: Row, existing: Row) => {
   const unitChanged = input.unitCode !== existing.unitCode;
@@ -72,16 +93,19 @@ const checkProductUse = async (tx: Tx, input: Row, existing: Row) => {
   }
 };
 
-/** 客户的负责人必须有“查看客户”权限,否则客户交给他之后,他自己打不开,别的业务员也看不到 */
-export const canOwnCustomers = (user: { roles: { role: { active: boolean; permissions: string[] } }[] }) =>
-  user.roles.some(({ role }) => role.active && can(role.permissions, 'customer.view'));
+/** 客户的负责人必须是业务人员:看得到客户,而且能做报价或订单。否则客户交给他之后没有人能跟进 */
+export const canOwnCustomers = (user: { roles: { role: { active: boolean; permissions: string[] } }[] }) => {
+  const permissions = user.roles.flatMap(({ role }) => (role.active ? role.permissions : []));
+  return can(permissions, 'customer.view') && (can(permissions, 'quotation.edit') || can(permissions, 'order.edit'));
+};
 export const ownerRoles = { roles: { select: { role: { select: { active: true, permissions: true } } } } } as const;
 
 export const RULES: Record<ResourceKey, ResourceRules> = {
   customers: {
     model: 'customer',
-    search: ['code', 'name', 'shortName'],
-    filters: ['country', 'ownerId', 'currencyCode'],
+    search: ['code', 'name', 'shortName', 'website'],
+    contactsIn: 'Customer',
+    filters: ['country', 'ownerId', 'currencyCode', 'source', 'level'],
     orderBy: byCode,
     include: { owner: { select: { name: true } }, paymentTerm: { select: { code: true, nameZh: true, nameEn: true } } },
     references: {
@@ -106,6 +130,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
       if (!can(actor.permissions, 'customer.credit') && input.creditLimit !== before) {
         throw fieldError('creditLimit', 'creditPermission');
       }
+      if (!can(actor.permissions, 'customer.credit') && input.holdReason !== (existing?.holdReason ?? '')) throw fieldError('holdReason', 'creditPermission');
       // 额度按客户的币种算,改币种等于改额度:100 万日元会变成 100 万美元
       if (before !== null && input.currencyCode !== existing!.currencyCode && !can(actor.permissions, 'customer.credit')) {
         throw fieldError('currencyCode', 'creditCurrency');
@@ -117,6 +142,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
   suppliers: {
     model: 'supplier',
     search: ['code', 'name', 'nameEn', 'shortName'],
+    contactsIn: 'Supplier',
     filters: ['country', 'currencyCode', 'isMaterial', 'isSubcontract'],
     orderBy: byCode,
     include: { paymentTerm: { select: { code: true, nameZh: true, nameEn: true } } },
@@ -136,6 +162,7 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
       const location = await tx.location.findUnique({ where: { supplierId: row.id } });
       if (location) {
         if (location.active !== active) {
+          if (!active) await rejectStocked(tx, location);
           await tx.location.update({
             where: { id: location.id },
             data: { active, version: { increment: 1 } },
@@ -155,11 +182,17 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
   products: {
     model: 'product',
     search: ['code', 'nameZh', 'nameEn', 'spec', 'barcode', 'hsCode'],
-    filters: ['type', 'unitCode'],
+    filters: ['type', 'unitCode', 'categoryId'],
     orderBy: byCode,
-    references: { unitCode: { model: 'unit', key: 'code', label: 'code' } },
+    references: { unitCode: { model: 'unit', key: 'code', label: 'code' }, categoryId: { model: 'productCategory', key: 'id', label: 'nameZh' } },
     async beforeSave({ tx, input, existing }) {
-      if (existing) await checkProductUse(tx, input, existing);
+      if (existing) {
+        await checkProductUse(tx, input, existing);
+        await checkStockHistory(tx, input, existing);
+      }
+      if (input.cartonVolume === null && input.cartonLength && input.cartonWidth && input.cartonHeight) {
+        input.cartonVolume = cartonVolume(input.cartonLength, input.cartonWidth, input.cartonHeight);
+      }
       if (!input.trackSerial) return;
       const unit = await tx.unit.findUnique({ where: { code: input.unitCode } });
       if (unit && unit.decimals > 0) throw fieldError('trackSerial', 'serialNeedsWholeUnit');
@@ -173,7 +206,10 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     orderBy: byCode,
     include: { _count: { select: { locations: { where: { active: true } } } } },
     beforeSave: rejectSubcontractWarehouse,
-    beforeSetActive: rejectSubcontractWarehouse,
+    async beforeSetActive({ tx, existing, active }) {
+      await rejectSubcontractWarehouse({ existing });
+      if (!active) await rejectStocked(tx, existing);
+    },
     label: codeAndName('nameZh'),
   },
 
@@ -189,7 +225,10 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     references: { warehouseId: { model: 'warehouse', key: 'id', label: 'code' } },
     immutable: ['warehouseId'],
     beforeSave: ({ tx, input }) => rejectSubcontractLocation(tx, input.warehouseId),
-    beforeSetActive: ({ tx, existing }) => rejectSubcontractLocation(tx, existing.warehouseId),
+    async beforeSetActive({ tx, existing, active }) {
+      await rejectSubcontractLocation(tx, existing.warehouseId);
+      if (!active) await rejectStocked(tx, existing);
+    },
     label: (row) => row.code,
   },
 
@@ -209,6 +248,13 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
       return { baseCurrencyCode };
     },
     label: (row) => `${row.currencyCode}/${row.baseCurrencyCode} ${row.date}`,
+  },
+
+  'refund-rates': {
+    model: 'refundRate',
+    search: ['hsCode', 'nameZh', 'basis', 'remark'],
+    orderBy: [{ hsCode: 'asc' }, { effectiveFrom: 'desc' }],
+    label: (row) => `${row.hsCode} ${row.nameZh} ${row.effectiveFrom}`,
   },
 
   currencies: {
@@ -265,11 +311,33 @@ export const RULES: Record<ResourceKey, ResourceRules> = {
     label: codeAndName('bankName'),
   },
 
+  'product-categories': {
+    model: 'productCategory',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    label: codeAndName('nameZh'),
+  },
+
   'defect-types': {
     model: 'defectType',
     search: ['code', 'nameZh', 'nameEn'],
     orderBy: byCode,
     label: codeAndName('nameZh'),
+  },
+
+  'work-centers': {
+    model: 'workCenter',
+    search: ['code', 'nameZh', 'nameEn'],
+    orderBy: byCode,
+    label: codeAndName('nameZh'),
+  },
+
+  'calendar-days': {
+    model: 'calendarDay',
+    search: ['remark'],
+    filters: ['kind'],
+    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    label: (row) => row.date,
   },
 
   departments: {

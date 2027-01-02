@@ -7,11 +7,21 @@ import { api, newId, useCan, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, localName, useI18n, type Key } from '../i18n';
+import { useLocation, useNavigate } from 'react-router';
 import { BomStatusTag } from './BomPage';
+import { Compare } from './CompareView';
 import { Explosion } from './Explosion';
 import { Fees } from './Fees';
+import { StandardTimes } from '../production/Times';
 import { ProductSelect } from './ProductSelect';
 import { BomView } from './BomView';
+
+/** 从另一个产品的 BOM 带来的内容 */
+interface Copied {
+  title: string;
+  values: Row;
+  products: BomProduct[];
+}
 
 const byId = (products: BomProduct[]) => Object.fromEntries(products.map((p) => [p.id, p]));
 
@@ -29,13 +39,18 @@ export function BomDrawer({
 }) {
   const { t, locale } = useI18n();
   const { modal } = App.useApp();
-  const canCost = useCan()('bom.cost');
+  const can = useCan();
+  const canCost = can('bom.cost');
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
   const [feesDirty, setFeesDirty] = useState(false);
+  const [timesDirty, setTimesDirty] = useState(false);
   const [newBomId] = useState(newId);
   const [copyId] = useState(newId);
-  const [known, setKnown] = useState<Record<string, BomProduct>>({});
+  const navigate = useNavigate();
+  const { state } = useLocation() as { state: { copied?: Copied } | null };
+  const [copied] = useState(id === null ? state?.copied : undefined);
+  const [known, setKnown] = useState<Record<string, BomProduct>>(() => byId(copied?.products ?? []));
   const { submit, busy, failure, clearFailure, clearErrors } = useSubmit(form);
   const act = useAction();
 
@@ -48,6 +63,11 @@ export function BomDrawer({
     staleTime: 0,
   });
   const row = record.data;
+  const versions = useQuery({
+    queryKey: ['boms', 'versions', row?.productId],
+    queryFn: async () => (await api<{ items: Row[] }>('GET', `/boms?productId=${row!.productId}&status=all&pageSize=100`)).items.filter((v) => v.status !== 'VOID' || v.id === id),
+    enabled: Boolean(row),
+  });
   const editable = canEdit && (id === null || row?.status === 'DRAFT');
 
   const [loaded, setLoaded] = useState<Row | null>(null);
@@ -79,7 +99,7 @@ export function BomDrawer({
   };
 
   const close = () => {
-    if (!dirty && !feesDirty) return onClose();
+    if (!dirty && !feesDirty && !timesDirty) return onClose();
     modal.confirm({
       title: t('ui.unsavedTitle'),
       content: t('ui.unsavedText'),
@@ -105,6 +125,19 @@ export function BomDrawer({
     if (await act(() => api('POST', `/boms/${id}/copy`, { id: copyId }))) onOpen(copyId);
   };
 
+  /** 相近的产品用料差不多:带着用料和工序去新建,选产品、改几行就行。加工费不带 */
+  const copyToOther = () => {
+    const ids = new Map<string, string>(row!.operations.map((o: Row) => [o.id, newId()]));
+    const values = {
+      outputQty: row!.outputQty,
+      operations: row!.operations.map(({ name, type, supplierId, remark, id: old }: Row) => ({ id: ids.get(old), name, type, supplierId, remark })),
+      lines: row!.lines.map(({ productId, quantity, scrapPercent, remark, operationId }: Row) => ({
+        id: newId(), productId, quantity, scrapPercent, remark, operationId: operationId && ids.get(operationId),
+      })),
+    };
+    void navigate('/boms?open=new', { state: { copied: { title, values, products: row!.lines.map((l: Row) => l.product) } satisfies Copied } });
+  };
+
   const details = !editable ? (
     <>
       {canEdit && row && ['ACTIVE', 'RETIRED'].includes(row.status) && (
@@ -114,11 +147,12 @@ export function BomDrawer({
     </>
   ) : (
     <>
+      {copied && <Alert type="info" showIcon title={t('bom.copiedFrom', { name: copied.title })} style={{ marginBottom: 16 }} />}
       <FailureAlert code={failure} onReload={() => void reload()} />
       <Form
         form={form}
         layout="vertical"
-        initialValues={id === null ? { outputQty: '1', lines: [{ id: newId(), scrapPercent: '0' }], operations: [] } : undefined}
+        initialValues={id === null ? (copied?.values ?? { outputQty: '1', lines: [{ id: newId(), scrapPercent: '0' }], operations: [] }) : undefined}
         onFinish={save}
         onValuesChange={(changed: Row) => {
           setDirty(true);
@@ -168,7 +202,7 @@ export function BomDrawer({
       size={1120}
       className="record-drawer"
       onClose={close}
-      mask={{ closable: !dirty && !feesDirty }}
+      mask={{ closable: !dirty && !feesDirty && !timesDirty }}
       title={title}
       extra={row && <BomStatusTag status={row.status} />}
       footer={
@@ -189,6 +223,7 @@ export function BomDrawer({
             </div>
             <>
               <Button onClick={close}>{t(editable ? 'act.cancel' : 'act.close')}</Button>
+              {row && !dirty && <Button onClick={copyToOther}>{t('bom.copyToOther')}</Button>}
               {row && row.status !== 'DRAFT' && (
                 <Button type={row.status === 'ACTIVE' ? 'primary' : 'default'} onClick={() => void copy()}>
                   {t('bom.copy')}
@@ -226,6 +261,16 @@ export function BomDrawer({
               disabled: dirty,
               children: <Explosion bom={row!} />,
             },
+            ...((versions.data?.length ?? 0) > 1
+              ? [
+                  {
+                    key: 'compare',
+                    label: <span title={dirty ? t('bom.saveFirst') : undefined}>{t('bom.compare')}</span>,
+                    disabled: dirty,
+                    children: <Compare bom={row!} versions={versions.data!} />,
+                  },
+                ]
+              : []),
             ...(canCost
               ? [
                   {
@@ -233,6 +278,16 @@ export function BomDrawer({
                     label: <span title={dirty ? t('bom.saveFirst') : undefined}>{t('bom.fees')}</span>,
                     disabled: dirty,
                     children: <Fees bom={row!} onDirty={setFeesDirty} />,
+                  },
+                ]
+              : []),
+            ...(can('production.view')
+              ? [
+                  {
+                    key: 'times',
+                    label: <span title={dirty ? t('bom.saveFirst') : undefined}>{t('times.title')}</span>,
+                    disabled: dirty,
+                    children: <StandardTimes bom={row!} onDirty={setTimesDirty} />,
                   },
                 ]
               : []),

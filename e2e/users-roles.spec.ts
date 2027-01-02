@@ -85,6 +85,20 @@ test('复制业务员角色,加上查看本部门客户,连带权限自动勾选
   await shot(boss, '角色列表');
 });
 
+test('自己建的角色比预设角色少了权限时提醒,可以一次勾上', async () => {
+  await boss.getByRole('link', { name: /^业务主管/ }).click();
+  await expect(drawer(boss).getByText('管理本部门的客户,做报价和订单').first()).toBeVisible();
+  await expect(drawer(boss).getByText(/和预设角色/)).toHaveCount(0);
+  await button(boss, '编辑').click();
+  await boss.getByRole('group', { name: '样品单' }).getByLabel('查看', { exact: true }).uncheck();
+  await expect(drawer(boss).getByText(/和预设角色“业务员”比，这个角色少了 2 项权限/)).toBeVisible();
+  await shot(boss, '角色和预设对比');
+  await button(boss, '一起勾上').click();
+  await expect(drawer(boss).getByText(/和预设角色/)).toHaveCount(0);
+  await expect(boss.getByRole('group', { name: '样品单' }).getByLabel(/^新建和修改/)).toBeChecked();
+  await button(boss, '取消').click();
+});
+
 test('给用户换角色和部门,资料卡列出能用的功能', async () => {
   await boss.goto(`/users?open=${ids.bo}`);
   await button(boss, '编辑').click();
@@ -140,6 +154,30 @@ test('系统管理员不能动有敏感权限的角色和账号,能看到登录�
   await expect(admin.locator('.ant-spin-spinning')).toHaveCount(0);
   await expect(admin.getByRole('link', { name: /安然/ })).toBeVisible();
   await shot(admin, '用户列表');
+});
+
+test('临时授权:老板外出时让同事代审批,一览里看得到,收回后就没有', async () => {
+  await boss.goto(`/users?open=${ids.bo}`);
+  await button(boss, '更多操作').or(boss.getByRole('button', { name: /更多操作/ })).first().click();
+  await boss.getByRole('menuitem', { name: '临时授权' }).click();
+  await modal(boss).getByLabel('多给哪些权限').fill('审批报价');
+  await boss.keyboard.press('Enter');
+  await boss.keyboard.press('Escape');
+  const until = new Date(Date.now() + 5 * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+  await modal(boss).getByLabel('到哪天为止').fill(until);
+  await modal(boss).getByLabel('到哪天为止').press('Enter');
+  await modal(boss).getByLabel('说明').fill('出差期间代审批');
+  await shot(boss, '临时授权');
+  await modal(boss).getByRole('button', { name: /授\s*权$/ }).click();
+  await expect(drawer(boss).getByText(/正在生效.*出差期间代审批/)).toBeVisible();
+  await boss.goto('/roles');
+  await button(boss, '谁有敏感权限').click();
+  await expect(drawer(boss).locator('.who-row').filter({ hasText: '审批报价' }).getByText(/柏林 · .*临时/)).toBeVisible();
+  await shot(boss, '谁有敏感权限');
+  await boss.goto(`/users?open=${ids.bo}`);
+  await button(boss, '收回').click();
+  await modal(boss).getByRole('button', { name: /收\s*回/ }).click();
+  await expect(drawer(boss).getByText(/正在生效/)).toHaveCount(0);
 });
 
 test('两个人同时改同一个账号,后保存的会得到提示,重新载入后可以继续', async () => {

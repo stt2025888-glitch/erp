@@ -28,21 +28,40 @@ describe('权限清单', () => {
   });
 
   it('取消查看时,连带的权限一起取消', () => {
-    expect(dependents('bom.view')).toEqual(['bom.edit', 'bom.cost']);
+    expect(dependents('bom.view')).toEqual(['bom.edit', 'bom.cost', 'production.edit']);
     expect(dependents('bom.cost')).toEqual([]);
   });
 
   it('成本、审批、全部客户和分配权限都算敏感', () => {
     expect(PERMISSIONS.filter(isSensitive)).toEqual([
+      'order.complete',
+      'order.receipt',
       'sales.approve',
+      'sales.target',
+      'sales.commission',
+      'sales.price',
       'sales.margin',
       'quality.viewAll',
+      'inspection.accept',
       'customer.viewDept',
       'customer.viewAll',
       'customer.credit',
+      'stock.cost',
+      'purchase.approve',
+      'return.approve',
+      'refund.view',
+      'refund.edit',
+      'payment.edit',
+      'payment.approve',
+      'claim.viewAll',
+      'claim.approve',
+      'period.lock',
       'bom.cost',
+      'wage.view',
+      'wage.edit',
       'user.edit',
       'role.edit',
+      'data.export',
     ]);
     expect(isSensitive('*')).toBe(true);
   });
@@ -63,7 +82,7 @@ describe('权限清单', () => {
     expect(visible()).toEqual([]);
     expect(visible('customer.view', 'order.view')).toEqual([]);
     expect(visible('customer.view', 'customer.viewAll')).toEqual(['customers']);
-    expect(visible('bom.view')).toEqual(['boms']);
+    expect(visible('bom.view')).toEqual(['boms', 'substitutes']);
     expect(visible('quality.view')).toEqual([]);
     expect(visible('quality.view', 'quality.viewAll')).toEqual(['quality-cases']);
     expect(visible('*')).toContain('bom-fees');

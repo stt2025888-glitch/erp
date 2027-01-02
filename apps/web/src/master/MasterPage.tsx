@@ -1,16 +1,31 @@
 import { useEffect, useMemo, useState } from 'react';
-import { EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { AuditOutlined, EditOutlined, ImportOutlined, PercentageOutlined, PictureOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Form, Input, Result, Segmented, Skeleton, Table, Tabs } from 'antd';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
-import { can, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { can, differencePercent, RESOURCES, type AuditEntry, type ResourceKey } from '@erp/shared';
 import { api, newId, useCan, useLookups, useMe, type Row } from '../api';
 import { AuditTable } from '../AuditTable';
+import { ExportButton } from '../ExportButton';
 import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { EmptyList, PageHead, StatusTag } from '../ui';
 import { Fields, RecordView, SourceSelect } from './fields';
+import { HourlyRate } from '../production/HourlyRate';
+import { FollowUps } from './FollowUps';
+import { ImportDrawer } from './ImportDrawer';
+import { SimilarCustomers } from './SimilarCustomers';
+import { PriceAdjustModal } from '../sales/PriceAdjustModal';
+import { PriceList } from '../sales/PriceList';
+import { ProductPhoto } from './ProductPhoto';
+import { Substitutes } from '../bom/Substitutes';
+import { Bought } from '../sales/Bought';
+import { CustomerPrices } from '../sales/CustomerPrices';
+import { Certificates } from './Certificates';
+import { Related } from './Related';
+import { isImportable } from './table';
 import { PAGES, type PageConfig } from './pages';
+import { PriceHistory } from '../purchase/PriceHistory';
 
 const PAGE_SIZE = 20;
 const EMPTY_LOOKUPS = {
@@ -21,6 +36,8 @@ const EMPTY_LOOKUPS = {
   warehouses: [],
   departments: [],
   defectTypes: [],
+  productCategories: [],
+  workCenters: [],
   users: [],
   roles: [],
 };
@@ -38,6 +55,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   const query = useMemo(() => {
     const q = new URLSearchParams(params);
     q.delete('open');
+    q.delete('tab');
     q.set('pageSize', String(PAGE_SIZE));
     return q.toString();
   }, [params]);
@@ -68,6 +86,8 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   }, [search]);
 
   const open = params.get('open');
+  const [adjusting, setAdjusting] = useState(false);
+  const [importing, setImporting] = useState(false);
   const filtered = ['q', 'active', ...filters.map((f) => f.name)].some((name) => params.get(name));
   const clear = () => {
     setSearch('');
@@ -77,12 +97,44 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
   return (
     <>
       <PageHead title={t(resource)} note={list.data && t('ui.total', { n: list.data.total })}>
+        {resource === 'products' && allowed('quotation.view') && (
+          <Button icon={<PictureOutlined />} href={`/print/catalog?${new URLSearchParams({ q: params.get('q') ?? '', categoryId: params.get('categoryId') ?? '' })}`} target="_blank">
+            {t('catalog.open')}
+          </Button>
+        )}
+        {(resource === 'products' || resource === 'customers' || resource === 'suppliers') && canEdit && allowed('product.view') && (
+          <Link to={`/data-check?kind=${resource}`}>
+            <Button icon={<AuditOutlined />}>{t('data-check')}</Button>
+          </Link>
+        )}
+        {resource === 'products' && allowed('sales.price') && (
+          <Button icon={<PercentageOutlined />} onClick={() => setAdjusting(true)}>
+            {t('price.adjust')}
+          </Button>
+        )}
+        {adjusting && <PriceAdjustModal onClose={() => setAdjusting(false)} />}
+        {isImportable(resource) && <ExportButton name={resource} query={query} />}
+        {canEdit && isImportable(resource) && (
+          <Button icon={<ImportOutlined />} onClick={() => setImporting(true)}>
+            {t('import.open')}
+          </Button>
+        )}
         {canEdit && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => change({ open: 'new' }, false)}>
             {t('act.new')}
           </Button>
         )}
       </PageHead>
+      {page.hint && (
+        <p className="page-hint">
+          {t(page.hint)}{' '}
+          {page.link && (
+            <a href={page.link.url} target="_blank" rel="noreferrer">
+              {t(page.link.label)}
+            </a>
+          )}
+        </p>
+      )}
       <div className="panel">
         <div className="panel-tools">
           <Input
@@ -100,7 +152,7 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
               source={f.source!}
               includeInactive
               allowClear
-              placeholder={t(`f.${f.name}` as Key)}
+              placeholder={t(f.label ?? (`f.${f.name}` as Key))}
               style={{ minWidth: 170 }}
               value={params.get(f.name)}
               onChange={(v) => change({ [f.name]: v })}
@@ -192,13 +244,15 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
           />
         )}
       </div>
+      {importing && isImportable(resource) && <ImportDrawer resource={resource} onClose={() => setImporting(false)} />}
       {open && (
         <RecordDrawer
           key={open}
           resource={resource}
           id={open === 'new' ? null : open}
+          tab={params.get('tab') ?? undefined}
           canEdit={canEdit}
-          onClose={() => change({ open: null }, false)}
+          onClose={() => change({ open: null, tab: null }, false)}
         />
       )}
     </>
@@ -208,11 +262,13 @@ export function MasterPage({ resource }: { resource: ResourceKey }) {
 function RecordDrawer({
   resource,
   id,
+  tab,
   canEdit,
   onClose,
 }: {
   resource: ResourceKey;
   id: string | null;
+  tab?: string;
   canEdit: boolean;
   onClose: () => void;
 }) {
@@ -258,6 +314,7 @@ function RecordDrawer({
 
   const save = async (values: Row) => {
     const schema = RESOURCES[resource].schema;
+    if (resource === 'exchange-rates' && !(await confirmRate(values))) return;
     const saved = await submit(schema, { ...loaded, ...values }, () =>
       id === null
         ? api('POST', `/master/${resource}`, { ...values, id: newRecordId })
@@ -266,6 +323,30 @@ function RecordDrawer({
     if (!saved) return;
     if (id === null) onClose();
     else backToView();
+  };
+
+  /** 汇率录错小数点会影响之后的每一张单据,所以和最近一条相差超过 10% 时先问一次 */
+  const confirmRate = async (values: Row) => {
+    const checked = RESOURCES['exchange-rates'].schema.safeParse({ ...loaded, ...values });
+    if (!checked.success) return true; // 交给表单标红
+    const { currencyCode, date, rate } = checked.data;
+    const base = me.company.baseCurrencyCode;
+    const query = new URLSearchParams({ currencyCode, baseCurrencyCode: base, pageSize: '100' });
+    const { items } = await api<{ items: Row[] }>('GET', `/master/exchange-rates?${query}`).catch(() => ({ items: [] as Row[] }));
+    const others = items.filter((r) => r.id !== id);
+    const nearest = others.find((r) => r.date <= date) ?? others.at(-1);
+    const percent = nearest ? differencePercent(rate, nearest.rate) : 0;
+    if (!nearest || percent <= 10) return true;
+    return new Promise<boolean>((resolve) =>
+      modal.confirm({
+        title: t('rates.unusualTitle', { percent }),
+        content: t('rates.unusualText', { date: nearest.date, previous: nearest.rate, rate, currency: currencyCode, base }),
+        okText: t('act.save'),
+        cancelText: t('act.continue'),
+        onOk: () => resolve(true),
+        onCancel: () => resolve(false),
+      }),
+    );
   };
 
   const backToView = () => {
@@ -300,10 +381,17 @@ function RecordDrawer({
     });
   };
 
+  // 从别的页面过来新建时(例如询盘),或者复制产品时,带来的内容
+  const { state } = useLocation() as { state: { defaults?: Row; copiedFrom?: string } | null };
+  const navigate = useNavigate();
+  /** 做相近的产品,例如换颜色或尺寸。编号和条码每个产品不同,不带过来 */
+  const copied = (from: Row) =>
+    Object.fromEntries(page.sections.flatMap((s) => s.fields.map((f) => f.name)).filter((n) => !['code', 'barcode'].includes(n)).map((n) => [n, from[n]]));
   const initial = {
     ...page.defaults,
     ...(resource === 'customers' && { ownerId: can(me.permissions, 'customer.viewAll') ? undefined : me.id }),
     ...(resource === 'exchange-rates' && { date: localToday() }),
+    ...(id === null && state?.defaults),
   };
 
   const view = row && (
@@ -311,11 +399,13 @@ function RecordDrawer({
       {page.readOnly?.(row) && (
         <Alert type="info" showIcon title={t('hint.systemWarehouse')} style={{ marginBottom: 16 }} />
       )}
+      {resource === 'products' && <ProductPhoto product={row} editable={editable} />}
       <RecordView sections={page.sections} row={row} />
     </>
   );
   const edit = (
     <>
+      {id === null && state?.copiedFrom && <Alert type="info" showIcon title={t('product.copied', { name: state.copiedFrom })} style={{ marginBottom: 16 }} />}
       <FailureAlert code={failure} onReload={() => void reload()} />
       <Form
         form={form}
@@ -327,6 +417,7 @@ function RecordDrawer({
           clearErrors(changed);
         }}
       >
+        {resource === 'customers' && <SimilarCustomers form={form} id={id} />}
         {page.sections.map((s) => (
           <section key={s.title} className="form-card">
             {page.sections.length > 1 && <h2>{t(s.title)}</h2>}
@@ -369,6 +460,9 @@ function RecordDrawer({
                 )}
               </Button>
               <Button onClick={onClose}>{t('act.close')}</Button>
+              {resource === 'products' && (
+                <Button onClick={() => void navigate('/products?open=new', { state: { defaults: copied(row), copiedFrom: page.title(row) } })}>{t('sales.copy')}</Button>
+              )}
               <Button type="primary" icon={<EditOutlined />} onClick={() => setEditing(true)}>
                 {t('act.edit')}
               </Button>
@@ -385,8 +479,28 @@ function RecordDrawer({
         edit
       ) : (
         <Tabs
+          defaultActiveKey={tab}
           items={[
             { key: 'details', label: t('ui.details'), children: view },
+            ...(resource === 'customers' ? [{ key: 'follow', label: t('follow.title'), children: <FollowUps customerId={id!} /> }] : []),
+            ...(resource === 'customers' && can(me.permissions, 'quotation.view') ? [{ key: 'agreed', label: t('agreed.title'), children: <CustomerPrices customer={row!} /> }] : []),
+            ...(resource === 'products' && can(me.permissions, 'quotation.view')
+              ? [{ key: 'prices', label: t('price.title'), children: <PriceList product={row!} /> }]
+              : []),
+            ...(resource === 'products' && can(me.permissions, 'purchase.view') ? [{ key: 'purchase-prices', label: t('prices.title'), children: <PriceHistory productId={id!} /> }] : []),
+            ...((resource === 'customers' || resource === 'products') && can(me.permissions, 'order.view')
+              ? [{ key: 'bought', label: t(resource === 'customers' ? 'bought.products' : 'bought.customers'), children: <Bought by={resource === 'customers' ? 'customerId' : 'productId'} id={id!} active={row!.active} /> }]
+              : []),
+            ...(resource === 'products' && row!.type !== 'FINISHED' && can(me.permissions, 'bom.view') ? [{ key: 'substitutes', label: t('sub.title'), children: <Substitutes product={row!} /> }] : []),
+            ...(resource === 'work-centers' && can(me.permissions, 'bom.cost')
+              ? [{ key: 'rate', label: t('rate.title'), children: <HourlyRate id={id!} /> }]
+              : []),
+            ...(resource === 'customers' || resource === 'products' || resource === 'suppliers'
+              ? [
+                  { key: 'related', label: t('ui.related'), children: <Related resource={resource} id={id!} active={row!.active} /> },
+                  { key: 'certificates', label: t('cert.tab'), children: <Certificates kind={resource} id={id!} editable={editable} /> },
+                ]
+              : []),
             { key: 'history', label: t('ui.history'), children: <History resource={resource} id={id!} /> },
           ]}
         />

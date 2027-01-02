@@ -37,8 +37,14 @@ export const isUniqueViolation = (e: unknown): e is Prisma.PrismaClientKnownRequ
 // 唯一约束 → 出错的字段。没列出的一律算在 code 字段上。
 const UNIQUE_FIELDS: [string, string][] = [
   ['ExchangeRate_active_day', 'date'],
+  ['CalendarDay_active_day', 'date'],
+  ['BankEntry_opening', 'accountId'],
   ['Customer_name_country', 'name'],
   ['Supplier_name_country', 'name'],
+  ['RefundRate_active_day', 'effectiveFrom'],
+  ['Booking_live_shipment', 'shipmentId'],
+  ['CustomsDeclaration_live_no', 'declarationNo'],
+  ['TaxInvoice_valid_no', 'invoiceNo'],
   ['username', 'username'],
 ];
 

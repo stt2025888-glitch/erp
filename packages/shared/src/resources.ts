@@ -20,6 +20,13 @@ import {
 } from './fields.js';
 
 export const INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'] as const;
+/** 客户从哪里来的 */
+export const CUSTOMER_SOURCES = ['FAIR', 'PLATFORM', 'WEBSITE', 'OUTREACH', 'REFERRAL', 'OTHER'] as const;
+export const CUSTOMER_LEVELS = ['A', 'B', 'C'] as const;
+/** 产品图片:浏览器先缩小再传 */
+export const PRODUCT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const PRODUCT_IMAGE_MAX = 2 * 1024 * 1024;
+
 export const PRODUCT_TYPES = ['FINISHED', 'SEMI', 'MATERIAL', 'PACKAGING'] as const;
 export const BALANCE_TRIGGERS = [
   'BEFORE_SHIPMENT',
@@ -61,6 +68,13 @@ const list = <T extends z.ZodType>(item: T) => z.array(item).max(50, 'range').de
  * 所有基础资料的唯一定义:字段和校验规则(前后端共用)、所需权限、自动编号前缀。
  * 后端的特殊规则在 apps/api/src/master/registry.ts,页面在 apps/web/src/master/pages.tsx。
  */
+/** 工作中心平时哪天休息:不休息、星期天、周末 */
+export const REST_RULES = ['NONE', 'SUN', 'WEEKEND'] as const;
+/** 生产日历:放假、上班 */
+export const CALENDAR_KINDS = ['REST', 'WORK'] as const;
+
+const cartonSide = () => optionalDecimal(8, 2).refine((v) => v === null || !isZero(v), 'positive');
+
 export const RESOURCES = {
   customers: {
     permission: 'customer',
@@ -75,7 +89,11 @@ export const RESOURCES = {
       tradeTerm: z.enum(INCOTERMS, { error: 'invalid' }).nullish().transform((v) => v ?? null),
       destinationPortId: optionalRef(),
       creditLimit: optionalDecimal(18, 2),
+      /** 写了原因就是暂停接单:新订单要审批 */
+      holdReason: optionalText(200),
       ownerId: ref(),
+      source: z.enum(CUSTOMER_SOURCES, { error: 'invalid' }).nullish().transform((v) => v ?? null),
+      level: z.enum(CUSTOMER_LEVELS, { error: 'invalid' }).nullish().transform((v) => v ?? null),
       taxNo: optionalText(50),
       website: optionalText(200),
       contacts: list(contact),
@@ -118,6 +136,7 @@ export const RESOURCES = {
         spec: optionalText(500),
         specEn: optionalText(500),
         unitCode: code(),
+        categoryId: optionalRef(),
         hsCode: z
           .string()
           .trim()
@@ -129,6 +148,12 @@ export const RESOURCES = {
         cartonGrossWeight: optionalDecimal(18, 4),
         cartonNetWeight: optionalDecimal(18, 4),
         cartonVolume: optionalDecimal(18, 6),
+        /** 外箱的长、宽、高,厘米。体积空着时按它算 */
+        cartonLength: cartonSide(),
+        cartonWidth: cartonSide(),
+        cartonHeight: cartonSide(),
+        minStock: optionalDecimal(18, 6),
+        minOrder: optionalDecimal(18, 4),
         trackBatch: flag().default(false),
         trackSerial: flag().default(false),
         remark: optionalText(1000),
@@ -228,10 +253,52 @@ export const RESOURCES = {
       remark: optionalText(1000),
     }),
   },
+  'product-categories': {
+    permission: 'product',
+    codePrefix: 'PC',
+    schema: z.object({ code: autoCode(), nameZh: text(100), nameEn: optionalText(100), remark: optionalText(1000) }),
+  },
   'defect-types': {
     permission: 'basic',
     codePrefix: null,
     schema: z.object({ code: code(), nameZh: text(50), nameEn: text(50), remark: optionalText(200) }),
+  },
+  'refund-rates': {
+    permission: 'refundRate',
+    codePrefix: null,
+    schema: z
+      .object({
+        /** 可以只写前几位:税率按写得最长、日期最近的那一条 */
+        hsCode: z.string({ error: 'required' }).trim().min(1, 'required').regex(/^\d{4,13}$/, 'hsCodePrefix'),
+        nameZh: text(200),
+        vatRate: decimal(5, 2).refine((v) => compareDecimal(v, '100') <= 0, 'range'),
+        refundRate: decimal(5, 2),
+        /** 以报关单上的出口日期为准 */
+        effectiveFrom: day(),
+        unit1: optionalText(20),
+        unit2: optionalText(20),
+        elements: optionalText(1000),
+        basis: optionalText(200),
+        remark: optionalText(1000),
+      })
+      .refine((v) => compareDecimal(v.refundRate, v.vatRate) <= 0, { path: ['refundRate'], error: 'refundAboveVat' }),
+  },
+  'work-centers': {
+    permission: 'production',
+    codePrefix: null,
+    schema: z.object({
+      code: code(),
+      nameZh: text(50),
+      nameEn: optionalText(50),
+      dailyHours: decimal(8, 2).refine((v) => !isZero(v), 'positive'),
+      rest: z.enum(REST_RULES, { error: 'required' }),
+      remark: optionalText(500),
+    }),
+  },
+  'calendar-days': {
+    permission: 'production',
+    codePrefix: null,
+    schema: z.object({ date: day(), kind: z.enum(CALENDAR_KINDS, { error: 'required' }), remark: optionalText(200) }),
   },
   departments: {
     permission: 'user',

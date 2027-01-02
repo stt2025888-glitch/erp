@@ -6,7 +6,8 @@ import { PrismaClient, type Prisma } from './generated/prisma/client.js';
 @Injectable()
 export class Db extends PrismaClient implements OnModuleDestroy {
   constructor() {
-    super({ adapter: new PrismaPg({ connectionString: config.databaseUrl, max: 20 }) });
+    // 查询都很短,即时编译(JIT)花的时间比省下的多,关掉
+    super({ adapter: new PrismaPg({ connectionString: config.databaseUrl, max: 20, options: '-c jit=off' }) });
   }
 
   async onModuleDestroy() {
