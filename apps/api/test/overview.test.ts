@@ -75,6 +75,20 @@ it('没有数据时也能打开;按月和按客户加总,跟订单利润一致;�
   expect(seen.payables).toEqual([{ currencyCode: 'CNY', amount: '130', overdue: '0' }]);
   expect(seen.stock).toMatchObject({ value: '60', slowCount: 0 });
 
+  // 利润表和经营概况从同一份明细加总
+  const income = await ok(finance.get(`/finance/income?year=${today.slice(0, 4)}`));
+  const month = Number(today.slice(5, 7)) - 1;
+  const part = (name: string) => income.parts.find((p: Json) => p.part === name);
+  expect(income.parts.map((p: Json) => [p.part, p.months[month]])).toEqual([['revenue', '840'], ['cost', '360'], ['direct', '70'], ['general', '100'], ['exchange', '0'], ['other', '0']]);
+  expect([income.gross.months[month], income.profit.months[month], income.profit.percent.months[month]]).toEqual(['480', '310', '36.9']);
+  expect(part('revenue').items.map((i: Json) => [i.item, i.months[month]])).toEqual([['SHIPPED', '980'], ['RETURNED', '-140']]);
+  expect(part('general').items.map((i: Json) => [i.item, i.months[month]])).toEqual([['OTHER', '100']]);
+  const old = await ok(finance.get(`/finance/income?year=${day(400).slice(0, 4)}`));
+  expect(old.parts[0].months[Number(day(400).slice(5, 7)) - 1]).toBe('210');
+  const sheet = await ok(ctx.boss.post('/exports/income-statement', { query: { year: today.slice(0, 4) } }));
+  expect(sheet.items.at(-1)).toMatchObject({ part: 'profit', item: null });
+  expect((await (await ctx.as('SALES')).get(`/finance/income?year=${today.slice(0, 4)}`)).status).toBe(403);
+
   await ok(ctx.boss.post(`/return-receiving/${back.id}/reverse`, { id: randomUUID(), date: today, reason: '收错' }));
   await ok(ctx.boss.post(`/deliveries/${b.shipment.id}/reverse`, { id: randomUUID(), date: today, reason: '没装上船' }));
   expect((await overview()).months.at(-1)).toMatchObject({ revenue: '700', cost: '300', direct: '70' });

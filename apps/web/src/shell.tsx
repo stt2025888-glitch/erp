@@ -89,6 +89,7 @@ import { StockAgingPage } from './stock/StockAgingPage';
 import { StockReportPage } from './stock/StockReportPage';
 import { StockDocumentPrint } from './stock/StockDocumentPrint';
 import { StockPage } from './stock/StockPage';
+import { IncomePage } from './finance/IncomePage';
 import { MonthCheckPage } from './finance/MonthCheckPage';
 import { SupplierPerformancePage } from './purchase/SupplierPerformancePage';
 import { ExpenseClaimPrint } from './finance/ExpenseClaimPrint';
@@ -222,6 +223,7 @@ const MENU: { group: Key; icon: React.ReactNode; pages: Page[] }[] = [
     icon: <AccountBookOutlined />,
     pages: [
       { key: 'overview', permission: OVERVIEW_PERMISSIONS, element: <OverviewPage /> },
+      { key: 'income-statement', permission: OVERVIEW_PERMISSIONS, element: <IncomePage />, inside: 'overview' },
       { key: 'money-plan', permission: CASH_PERMISSIONS, element: <PlanPage /> },
       { key: 'payables', permission: 'payment.view', element: <PayablesPage /> },
       { key: 'payable-aging', permission: 'payment.view', element: <AgingPage key="out" side="OUT" />, inside: 'payables' },

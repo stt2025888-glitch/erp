@@ -54,6 +54,7 @@ export const AUDIT_ACCESS = {
   'payment-requests': ['payment.view'],
   payables: ['payment.view'],
   'order-profit': ['sales.margin'],
+  'income-statement': ['sales.margin'],
   'sales-compare': ['order.view', 'customer.viewAll'],
   'cash-flow': CASH_PERMISSIONS,
   'bank-entries': CASH_PERMISSIONS,
