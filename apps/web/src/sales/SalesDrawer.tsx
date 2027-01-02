@@ -11,7 +11,8 @@ import { FailureAlert, useAction, useSubmit } from '../forms';
 import { errorText, useI18n, type Key } from '../i18n';
 import { OrderProgress } from '../stock/OrderProgress';
 import { grouped } from '../ui';
-import { CreditLine, localToday, OverdueLine, Reasons, SalesStatusTag } from './common';
+import { EmailModal } from './EmailModal';
+import { CreditLine, daysBetween, localToday, OverdueLine, Reasons, SalesStatusTag } from './common';
 import { LossModal } from './LossModal';
 import { Receipts } from './Receipts';
 import { OrderTasks } from './OrderTasks';
@@ -63,6 +64,7 @@ export function SalesDrawer({
   const [dirty, setDirty] = useState(false);
   const [changing, setChanging] = useState(false);
   const [losing, setLosing] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [note, setNote] = useState<NoteRequest | null>(null);
   const [showing, setShowing] = useState<'now' | 'after'>('after');
   const [newDocId] = useState(newId);
@@ -351,6 +353,7 @@ export function SalesDrawer({
         <Button onClick={() => setLosing(true)}>{t('loss.mark')}</Button>
       )}
       {canEdit && <Button onClick={copy}>{t('sales.copy')}</Button>}
+      {canEdit && ['EFFECTIVE', 'DONE'].includes(row.status) && <Button onClick={() => setWriting(true)}>{t('email.title')}</Button>}
       {(canComplete || canEdit) && row.status === 'DONE' && <Button onClick={() => confirm('REOPEN', 'reopen')}>{t('sales.reopen')}</Button>}
     </>
   );
@@ -452,6 +455,7 @@ export function SalesDrawer({
           ]}
         />
       )}
+      {writing && row && <EmailModal kind={kind} doc={row} asking={kind === 'quotations' && !row.loss && row.orders.length === 0 && daysBetween(row.date, localToday()) >= 5} onClose={() => setWriting(false)} />}
       {losing && row && <LossModal doc={row} onClose={() => setLosing(false)} />}
       {note && <NoteModal request={note} onClose={() => setNote(null)} send={(text) => setStatus(note.action, text)} />}
     </Drawer>
