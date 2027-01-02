@@ -29,6 +29,7 @@ export const paymentRequestTexts = {
   'payreq.withdraw': ['撤回', 'Withdraw'],
   'payreq.withdrawTitle': ['撤回 {name}', 'Withdraw {name}'],
   'payreq.withdrawText': ['撤回以后不能恢复，要付款就重新申请。', 'This cannot be undone. Request again if the payment is needed.'],
+  'payreq.noPrint': ['没批准和撤回的申请不用打印', 'Rejected and withdrawn requests cannot be printed'],
   'payreq.pay': ['登记付款', 'Register payment'],
   'payreq.chip.PENDING': ['申请了 {amount}，等批准', 'Requested {amount}, waiting for approval'],
   'payreq.chip.APPROVED': ['已批准 {amount}', 'Approved {amount}'],

@@ -572,10 +572,10 @@ a.bar:hover { background: #f6f9fd; }
 .entry a:focus-visible, .news:focus-visible, .steps a:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; border-radius: 10px; }
 
 .home-grid h2, .prepare h2, .home-business h2 { font-size: 16px; font-weight: 600; margin: 0; }
-.home-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 18px; align-items: start; }
-.home-grid:has(> .home-side:empty) { grid-template-columns: minmax(0, 1fr); }
-.home-side:empty { display: none; }
-.home-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+/* 要做的事很多时分成几栏,先排满左边一栏再到下一栏,不用一直往下翻 */
+.home-grid { columns: 3 370px; column-gap: 18px; }
+.home-side { display: contents; }
+.home-side > * { break-inside: avoid; margin-bottom: 18px; }
 .home-business { margin-bottom: 18px; }
 .home-business > div:last-child { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 12px; margin: 0 -12px; }
 .home-business > div:last-child > a { display: block; padding: 8px 12px; border-radius: 10px; color: var(--ink); text-decoration: none; }
@@ -623,7 +623,7 @@ small.rate-stale { color: #96660f; }
 @media (max-width: 900px) {
   .gate { grid-template-columns: 1fr; }
   .gate-side { display: none; }
-  .home-grid, .chart-grid, .chart-top, .case-layout { grid-template-columns: minmax(0, 1fr); }
+  .chart-grid, .chart-top, .case-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1100px) {
   .column-names i { display: none; }

@@ -94,6 +94,7 @@ import { MonthCheckPage } from './finance/MonthCheckPage';
 import { SupplierPerformancePage } from './purchase/SupplierPerformancePage';
 import { ExpenseClaimPrint } from './finance/ExpenseClaimPrint';
 import { ExpenseClaimsPage } from './finance/ExpenseClaimsPage';
+import { PaymentRequestPrint } from './finance/PaymentRequestPrint';
 import { PaymentRequestsPage } from './finance/PaymentRequestsPage';
 import { PieceRatesPage } from './production/PieceRatesPage';
 import { WagePrint } from './production/WagePrint';
@@ -309,6 +310,7 @@ export function Root() {
       <Route path="/print/price-requests/:id" element={<RequestPrint />} />
       <Route path="/print/inspections/:id" element={<InspectionPrint />} />
       <Route path="/board" element={<BoardPage />} />
+      <Route path="/print/payment-requests/:id" element={<PaymentRequestPrint />} />
       <Route path="/print/expense-claims/:id" element={<ExpenseClaimPrint />} />
       <Route path="/print/wages/:id" element={<WagePrint />} />
       <Route path="/print/stock-documents/:id" element={<StockDocumentPrint />} />

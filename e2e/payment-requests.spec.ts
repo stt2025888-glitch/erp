@@ -50,6 +50,10 @@ test('老板在首页看到并批准,财务按申请付款', async () => {
   await confirm(boss.page, '批准');
   await expect(drawer(boss.page).locator('.ant-alert-success')).toContainText('等付款');
 
+  await boss.page.goto((await drawer(boss.page).getByRole('link', { name: '打印' }).getAttribute('href'))!);
+  await expect(boss.page.locator('.sheet')).toContainText('壹万零捌佰元整');
+  await shot(boss.page, '98-付款申请单');
+
   const { page } = finance;
   await page.goto('/payables');
   await expect(page.locator('.panel')).toContainText('已批准 10,800');

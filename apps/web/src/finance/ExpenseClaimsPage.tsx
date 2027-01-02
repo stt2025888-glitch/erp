@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Col, Drawer, Form, Input, InputNumber, Modal, Result, Row as GridRow, Select, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
@@ -246,7 +246,7 @@ function ClaimDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             <Button onClick={onClose}>{t('act.close')}</Button>
             {['PENDING', 'APPROVED'].includes(row.status) && (
               <Link to={`/print/expense-claims/${id}`} target="_blank">
-                <Button>{t('sales.print')}</Button>
+                <Button icon={<PrinterOutlined />}>{t('sales.print')}</Button>
               </Link>
             )}
             {own && row.status === 'PENDING' && <Button onClick={() => void act(() => send('WITHDRAW'))}>{t('bx.withdraw')}</Button>}

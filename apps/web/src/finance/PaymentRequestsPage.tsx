@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DeleteOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Alert, App, AutoComplete, Button, Col, Drawer, Form, Input, InputNumber, Result, Row as GridRow, Skeleton, Table, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
@@ -229,6 +229,11 @@ function RequestDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               )}
             </div>
             <Button onClick={onClose}>{t('act.close')}</Button>
+            {['PENDING', 'APPROVED', 'PAID'].includes(row.status) && (
+              <Link to={`/print/payment-requests/${id}`} target="_blank">
+                <Button icon={<PrinterOutlined />}>{t('sales.print')}</Button>
+              </Link>
+            )}
             {row.status === 'PENDING' && approver && (
               <>
                 <Button danger onClick={() => setAsking('REJECT')}>
