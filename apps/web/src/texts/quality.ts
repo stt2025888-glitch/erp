@@ -28,6 +28,9 @@ export const qualityTexts = {
   'action.ACTION_REOPEN': ['整改事项没做好', 'Action reopened'],
   'action.ACTION_VOID': ['整改事项不做了', 'Action dropped'],
 
+  'quality.draftReplyAgain': ['按新方案重新生成', 'Write again from the new solution'],
+  'quality.replyOutdated': ['写好这份回复以后，方案又重新提交过，请核对内容。', 'The solution was submitted again after this reply was written. Please check it.'],
+
   'f.english.title': ['英文标题', 'English title'],
   'f.english.description': ['英文问题描述', 'English description'],
   'f.english.containment': ['英文临时措施', 'English containment'],

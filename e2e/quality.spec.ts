@@ -206,6 +206,13 @@ test('客户不接受就退回,改好再确认结案', async () => {
 
   await sales.reload();
   await expect(drawer(sales).getByText('换成 60 度硅胶圈，并补发 46 个')).toBeVisible();
+  // 方案改过,回复也要跟着改
+  await expect(drawer(sales).getByText('方案又重新提交过')).toBeVisible();
+  await shot(sales, '10-回复要核对');
+  await button(sales, '按新方案重新生成').click();
+  await expect(drawer(sales).getByLabel('回复内容')).toHaveValue(/补发 46 个/);
+  await drawer(sales).locator('.card-head').getByRole('button', { name: '保存' }).click();
+  await expect(drawer(sales).getByText('方案又重新提交过')).toHaveCount(0);
   await button(sales, '客户已确认，结案').click();
   await confirm(sales, '客户已确认，结案');
   await expect(drawer(sales).locator('.case-extra > .status')).toHaveText('已结案');

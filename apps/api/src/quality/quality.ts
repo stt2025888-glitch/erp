@@ -122,6 +122,8 @@ const serialize = ({ customer, assignee, ...c }: FullCase) => ({
   date: dayOf(c.date)!,
   dueDate: dayOf(c.dueDate),
   quantity: c.quantity?.toFixed() ?? null,
+  /** 写好回复以后,方案又重新提交过 */
+  replyOutdated: !!c.customerReply && !!c.repliedAt && !!c.submittedAt && c.repliedAt < c.submittedAt,
   tasks: c.tasks.map(({ assignee, ...k }) => ({ ...k, dueDate: dayOf(k.dueDate), doneDate: dayOf(k.doneDate), assigneeName: assignee.name })),
   ownerName: customer.owner.name,
   assigneeName: assignee?.name ?? null,
@@ -687,7 +689,7 @@ export class QualityService {
       if (!from.includes(existing.status)) throw new AppError(422, 'qualityStatus');
       const data = await prepare(tx, existing);
       if (Object.keys(diff({ ...existing }, { ...data })).length === 0) return serialize(existing);
-      await this.bump(tx, existing, data);
+      await this.bump(tx, existing, data.customerReply === undefined ? data : { ...data, repliedAt: new Date() });
       if (action === 'ASSIGN') {
         const { name } = await tx.user.findUniqueOrThrow({ where: { id: data.assigneeId as string } });
         await this.note(tx, actor, id, 'ASSIGN', [name, dayOf(data.dueDate as Date | null)].filter(Boolean).join(' · '));

@@ -393,6 +393,9 @@ body { background: var(--canvas); -webkit-font-smoothing: antialiased; }
 .case-trace-batch small { grid-column: 1 / -1; }
 .case-trace-batch em { color: #96660f; font-size: 12.5px; font-style: normal; }
 
+/* 回复要核对 */
+.reply-check { margin-bottom: 12px; }
+
 /* 整改事项 */
 .quality-tasks .task-row { grid-template-columns: 2fr 1.2fr 1fr auto; }
 .quality-tasks .card-head .num { color: var(--soft); font-size: 13px; }

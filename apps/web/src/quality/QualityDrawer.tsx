@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BulbOutlined, FileTextOutlined, CheckOutlined, CopyOutlined, DownOutlined, EditOutlined, HistoryOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { App, AutoComplete, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, type FormInstance } from 'antd';
+import { Alert, App, AutoComplete, Button, Drawer, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, type FormInstance } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link } from 'react-router';
@@ -828,9 +828,9 @@ function ReplyCard({ row, section, editable, save, onReload }: { row: Row; secti
       <div className="card-head">
         <h2>{t('quality.reply')}</h2>
         <span className="tags">
-          {editable && !text && row.rootCause && row.corrective && (
+          {editable && (!text || (row.replyOutdated && !section.dirty)) && row.rootCause && row.corrective && (
             <Button size="small" onClick={draft}>
-              {t('quality.draftReply')}
+              {t(text ? 'quality.draftReplyAgain' : 'quality.draftReply')}
             </Button>
           )}
           {text && (
@@ -845,6 +845,7 @@ function ReplyCard({ row, section, editable, save, onReload }: { row: Row; secti
           )}
         </span>
       </div>
+      {row.replyOutdated && !section.dirty && <Alert className="reply-check" type="warning" showIcon title={t('quality.replyOutdated')} />}
       {editable ? (
         <>
           <FailureAlert code={section.failure} onReload={() => void onReload()} />
