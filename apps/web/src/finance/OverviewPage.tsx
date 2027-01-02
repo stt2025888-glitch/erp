@@ -64,7 +64,7 @@ export function OverviewPage() {
       <PageHead title={t('overview')} note={<span className="hide-small">{t('overview.note', { base })}</span>} />
       <section className="hero stat-hero">
         <Ring share={Math.min(1, Math.max(0, Number(s.total.percent ?? 0) / 100))} text={s.total.percent === null ? '–' : `${s.total.percent}%`} name={t('overview.margin')} />
-        <div className="stats">
+        <div className="stats amounts">
           <Stat to={`/order-profit`} value={whole(now.revenue)} name={t('overview.revenueNow', { base })} />
           <Stat to={`/order-profit`} value={whole(now.profit)} name={t('overview.profitNow', { base })} late={now.profit.startsWith('-')} />
           <Stat to="/stock" value={whole(s.stock.value)} name={t('overview.stock', { base })} />
